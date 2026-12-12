@@ -59,7 +59,7 @@ export function remainingDestinationSpace(location: Occupancy, section?: Pick<St
   return room === null ? null : Math.max(0, room);
 }
 
-export function sectionRoom(section: Pick<StorageSection, "capacity" | "quantity" | "pendingQuantity">, parentRoom?: number | null) {
+export function sectionRoom<T extends Pick<StorageSection, "capacity" | "quantity" | "pendingQuantity">>(section: T, parentRoom?: number | null) {
   const own = section.capacity === null ? null : section.capacity - section.quantity - (section.pendingQuantity ?? 0);
   return own === null ? parentRoom ?? null : parentRoom == null ? own : Math.min(own, parentRoom);
 }
