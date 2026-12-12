@@ -1,3 +1,7 @@
+## Current - Admin Inventory destinations, December 12, 2026
+
+Sole laptop worker on fix/1133-admin-destination-owners from 2c596fcc for #1133. Admin pickers and filter labels distinguish destination owners. Select-all moves count other owners’ matching copies under the movement transaction and report the skipped quantity. PR #1258 passed a 1366px and 390px mixed-owner test. Both showed two Box 1 options with the respective owner names. The admin moved the three eligible copies and the receipt reported seven skipped. PostgreSQL verified all seven stayed at the other owner’s source. Filtering to that source alone reported zero moved and seven skipped on each layout. See the PR for exact-head CI and individual approval.
+
 ## Current - Reservations in placement and inventory moves, December 12, 2026
 
 Sole laptop worker on fix/1132-count-held-scanner-space from 2c596fcc for #1132 and #1149. Count other pending batches against parent and section space in acquisition preview and commit, exclude the current batch, and recheck explicit Inventory Fill operations before moving. PR #1257 passed 13 focused tests. PostgreSQL rejected a stale Fill and preserved the original stock. Both 1366px and 390px showed five available spaces and moved exactly five, leaving 65 stored and 20 held out of 85. The acquisition PostgreSQL suite verified competing reservations, stale previews, own-batch exclusion and overfill confirmation. All ten hosted jobs passed at 2dfddcae after correcting a type incompatibility. The PR records current-head CI. Individual approval is pending.

@@ -50,6 +50,7 @@ type StorageMoveInput = {
     allowedOwnerId?: string;
     sourceLocationId?: string;
     skipProtectedStacks?: boolean;
+    countOtherOwners?: boolean;
     quantityLimit?: number;
     fillRemaining?: boolean;
     selectedQuantities?: Record<string, number>;
@@ -130,7 +131,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
   });
   if (ids && rows.length !== ids.length)
     throw new LocationValidationError(
-      "Some selected inventory is no longer available or is not authorized. Refresh and select again.",
+      "Some selected inventory is unavailable or belongs to another owner. Refresh and select copies belonging to the destination owner.",
     );
   if (!rows.length) throw new LocationValidationError("No matching inventory was found.");
   if (input.selectedQuantities) {
@@ -302,6 +303,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
   if (input.offerUndo && plan.length)
     await rememberStorageMove(tx, input.actorUserId, destination, plan, partialDestinationIds);
   return {
+    ...(input.countOtherOwners ? { skippedOwnerCopies } : {}),
     movedEntries: plan.length,
     movedCards: plan.reduce((sum, entry) => sum + entry.quantity, 0),
     skippedEntries: rows.length - plan.length,

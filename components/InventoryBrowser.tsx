@@ -1767,6 +1767,7 @@ export function InventoryBrowser({
         movedCards: number;
         skippedEntries: number;
         protectedEntries?: number;
+        skippedOwnerCopies?: number;
         destinationLocationName: string;
         sourceLocationName?: string;
         refreshedLocations?: StorageLocation[];
