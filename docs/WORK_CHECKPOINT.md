@@ -1,3 +1,7 @@
+## Current - Reversible card identity, December 12, 2026
+
+PR #1188 is refreshed against main d1594bad. The merge retains the current recovery CI client installation and runs the reversible-printing backfill and replay. Six focused tests passed, including the Collector row with both catalog printings. The PR records the earlier PostgreSQL, desktop and phone evidence. Current-head CI is required for review.
+
 ## Current - Approved PR integration, December 12, 2026
 
 Brian authorized merging the 59 PRs in the readiness report and closing resolved issues. PR #1186 merged at 03c874da. The integration branch retains the other 58 original heads and reconciles their shared application and database paths. Individual PRs record feature evidence. Combined-head CI and post-merge issue reconciliation are required before handoff. Production deployment remains separate.

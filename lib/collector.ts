@@ -1,10 +1,11 @@
 import { z } from "zod";
+import { scryfallCardIdentity } from "./scryfall-card-identity";
 
 export const collectorCardSchema = z.object({
   id: z.string().min(1), oracle_id: z.string().min(1).optional(), name: z.string().min(1),
   set: z.string().regex(/^[a-z0-9]{2,8}$/), lang: z.string(), digital: z.boolean(),
   games: z.array(z.string()), layout: z.string(), type_line: z.string().optional(),
-  card_faces: z.array(z.object({type_line: z.string().optional()})).optional(),
+  card_faces: z.array(z.object({type_line: z.string().optional(), name: z.unknown().optional(), oracle_id: z.unknown().optional()})).optional(),
   oversized: z.boolean(), finishes: z.array(z.enum(["nonfoil", "foil", "etched"])).min(1),
   collector_number: z.string().optional(),
   prices: z.object({ usd: z.string().nullable().optional(), usd_foil: z.string().nullable().optional(), usd_etched: z.string().nullable().optional() }).optional(),
@@ -42,17 +43,21 @@ export function eligibleCollectorCard(card: CollectorCard) {
     !["token", "double_faced_token", "emblem", "art_series"].includes(card.layout) &&
     ![card.type_line, ...(card.card_faces ?? []).map(face => face.type_line)].some(type => /\b(Token|Emblem|Card)\b/.test(type ?? ""));
 }
-const groupKey = (card: CollectorCard) => card.oracle_id ?? `name:${card.name}`;
+const groupKey = (card: CollectorCard) => {
+  const identity = scryfallCardIdentity(card);
+  return identity.oracleId ?? `name:${identity.name}`;
+};
 function collectorTally(cards: CollectorCard[], owned: CollectorOwned[], ownerId: string) {
   const eligible = new Map(cards.filter(eligibleCollectorCard).map(card => [card.id, card]));
   const groups = new Map<string, CollectorDetailRow>();
   const variants = new Map<string, CollectorDetailRow>();
   for (const card of eligible.values()) {
     const group = groupKey(card);
-    if (!groups.has(group)) groups.set(group, {id: group, name: card.name, quantity: 0});
+    const { name } = scryfallCardIdentity(card);
+    if (!groups.has(group)) groups.set(group, {id: group, name, quantity: 0});
     for (const finish of card.finishes) {
       const id = `${card.id}:${finish}`;
-      variants.set(id, {id, name: card.name, quantity: 0, collectorNumber: card.collector_number, finish});
+      variants.set(id, {id, name, quantity: 0, collectorNumber: card.collector_number, finish});
     }
   }
   for (const item of owned) {
