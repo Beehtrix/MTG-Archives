@@ -1,4 +1,6 @@
 "use client";
+
+import { showCompletedInventoryDeletion } from "./InventoryDeleteUndoForm";
 import { storageSectionKey } from "@/lib/storage-layout";
 
 import { CardDetailDrawer } from "./CardDetailDrawer";
@@ -2258,12 +2260,12 @@ export function InventoryBrowser({
           setMessage(result.message);
           return;
         }
-        setMessage(
-          `Deleted ${result.deletedCards} cards across ${result.deletedEntries} inventory entries.${skippedProtectedMessage(result.protectedEntries)}`,
-        );
+        const confirmation = `Deleted ${result.deletedCards} cards across ${result.deletedEntries} inventory entries.${skippedProtectedMessage(result.protectedEntries)}`;
+        setMessage(confirmation);
         clearSelection();
         if (input?.itemIds) setSelected(null);
-        router.refresh();
+        if (result.undoAvailable) showCompletedInventoryDeletion(confirmation);
+        else router.refresh();
       } catch {
         setMessage("Could not verify the deletion. Refresh Inventory to check the remaining cards.");
       } finally {

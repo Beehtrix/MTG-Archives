@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { showCompletedInventoryDeletion } from "./InventoryDeleteUndoForm";
 import { useState, useTransition } from "react";
 import { LoadingSpinner } from "@/components/feedback/LoadingSpinner";
 import {
@@ -32,7 +32,6 @@ export function LocationContentsDeleteForm({
   cardCount,
   deleteAction,
 }: LocationContentsDeleteFormProps) {
-  const router = useRouter();
   const [confirmText, setConfirmText] = useState("");
   const [result, setResult] = useState<LocationContentsDeleteResult | null>(
     null,
@@ -51,7 +50,7 @@ export function LocationContentsDeleteForm({
         setResult(actionResult);
         if (actionResult.success) {
           setConfirmText("");
-          router.refresh();
+          showCompletedInventoryDeletion(actionResult.message);
         }
       } catch {
         setResult({ success: false, message: "Could not verify the deletion. Refresh the location to check its contents." });
