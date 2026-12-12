@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       // reservations, and never accept an owner ID from the browser/admin mode.
       if (mode === "grouped" || mode === "variants") {
         const detail = await readCollectorDetail(prisma, user.playerId, set, catalog.cards,
-          {mode, page, missingOnly: params.get("missing") === "1"});
+          {mode, page, missingOnly: params.get("missing") === "1"}, user.preferredPriceProvider);
         const wishes = await prisma.collectorWishlistItem.findMany({
           where: {
             ownerUserId: user.id,

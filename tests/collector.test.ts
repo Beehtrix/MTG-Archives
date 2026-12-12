@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {collectorCardSchema, collectorDetail, collectorProgress, collectorWishlistTargets, eligibleCollectorCard, type CollectorCard, type CollectorOwned} from "../lib/collector";
 import {fetchCollectorCatalog} from "../lib/collector-catalog";
+import {readCollectorDetail} from "../lib/collector-service";
 const card = (id: string, extra: Partial<CollectorCard> = {}): CollectorCard => ({id, oracle_id: "oracle", name: "Test Card", set: "tst", lang: "en", digital: false, games: ["paper"], layout: "normal", type_line: "Creature — Wizard", oversized: false, finishes: ["nonfoil", "foil"], ...extra});
 const item = (id: string, extra: Partial<CollectorOwned> = {}): CollectorOwned => ({currentOwnerId: "me", quantity: 1, language: "EN", foilStatus: "NONFOIL", card: {scryfallId: id}, ...extra});
 test("grouped identity collapses art and finish, variants retain both; duplicates cannot inflate", () => {
@@ -162,4 +163,28 @@ test("a missing Collector variant retains its catalog identity and finish-specif
   const grouped = collectorDetail([print], [], "owner", { ...options, mode: "grouped" }).rows[0];
   assert.equal(grouped.scryfallId, undefined);
   assert.deepEqual(grouped.catalogPrintings, ["TST #7 Nonfoil $1.00", "TST #7 Foil $4.25"]);
+});
+
+test("Collector loads preferred prices for the visible printings and never substitutes another finish", async () => {
+  const first = card("first", { name: "A", finishes: ["nonfoil", "foil", "etched"],
+    prices: { usd: "1.0", usd_foil: "2.20", usd_etched: null } });
+  const catalog = [first, ...Array.from({length: 55}, (_, i) => card("z" + i,
+    { name: "Z " + i, oracle_id: "z" + i, finishes: ["nonfoil"] }))];
+  const queries: string[][] = [];
+  const db = {
+    inventoryItem: { findMany: async () => [] },
+    card: { findMany: async (args: { where: { scryfallId: { in: string[] } } }) => {
+      queries.push(args.where.scryfallId.in);
+      return [{ scryfallId: "first", prices: { mtgjson: { cardmarket: { foil: { retail: { EUR: { amount: 1234.567 } } } } } } }];
+    } },
+  } as unknown as Parameters<typeof readCollectorDetail>[0];
+  const options = { mode: "grouped" as const, page: 1, missingOnly: false };
+  const preferred = await readCollectorDetail(db, "owner", "tst", catalog, options, "cardmarket");
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0].length, 50);
+  assert.ok(!queries[0].includes("z54"));
+  assert.deepEqual(preferred.rows[0].catalogPrintings, ["TST Nonfoil $1.00", "TST Foil EUR 1,234.57", "TST Etched Price unavailable"]);
+  const fallback = await readCollectorDetail(db, "owner", "tst", catalog, options);
+  assert.equal(queries.length, 1);
+  assert.equal(fallback.rows[0].catalogPrintings?.[1], "TST Foil $2.20");
 });

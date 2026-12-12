@@ -31,7 +31,7 @@ export function filterNamedRows<T extends { name: string }>(
   return rows.filter((row) => normalizedListQuery(row.name).includes(needle));
 }
 
-export const listPageSizes = [10, 25, 50, 100] as const;
+export const listPageSizes = [10, 25, 50, 100, 250] as const;
 export function listPageSize(value: unknown, fallback = 25) {
   const parsed = Number(value);
   return listPageSizes.includes(parsed as (typeof listPageSizes)[number])

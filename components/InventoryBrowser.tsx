@@ -19,7 +19,8 @@ import {
   useState,
 } from "react";
 import { saveListPageSize } from "@/app/list-preferences/actions";
-import { listPageSizes } from "@/lib/list-browse";
+import { listPageInfo } from "@/lib/list-browse";
+import { ListPagination, ListPageSizeSelect } from "./ListPagination";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CardHunt } from "./CardHunt";
 import { CardHandoffDialog } from "./CardHandoffDialog";
@@ -1712,12 +1713,12 @@ export function InventoryBrowser({
   currentPage = 1,
   totalPages = 1,
   hasNextPage = false,
-  hasPreviousPage = false,
   pageHrefBase,
   sortActionPath,
   showPricing = true,
   infiniteApiPath,
   initialPageSize,
+  persistPageSize = false,
   initialBrowsingMode,
   initialSortField = "cardName",
   initialSortDirection = "asc",
@@ -1761,6 +1762,7 @@ export function InventoryBrowser({
   showPricing?: boolean;
   infiniteApiPath?: string;
   initialPageSize: number;
+  persistPageSize?: boolean;
   initialBrowsingMode: "paginated" | "infinite";
   initialSortField?: string;
   initialSortDirection?: "asc" | "desc";
@@ -1919,6 +1921,7 @@ export function InventoryBrowser({
     "all" | "85" | "fill" | "custom"
   >("all");
   const [pageSize, setPageSize] = useState(initialPageSize);
+  const [savingPageSize, setSavingPageSize] = useState(false);
   const [browsingMode, setBrowsingMode] = useState<"paginated" | "infinite">(
     initialBrowsingMode,
   );
@@ -2859,28 +2862,23 @@ export function InventoryBrowser({
           ) : null}
           <label className="inline-flex max-w-full items-center gap-2">
             <span className={filterLabelClass}>Page size:</span>
-            <select
-              aria-label={wishlistMode ? "Wishlist page size" : "Inventory page size"}
+            <ListPageSizeSelect
+              ariaLabel={wishlistMode ? "Wishlist page size" : "Inventory page size"}
               value={pageSize}
-              onChange={async (event) => {
-                const next = Number(event.target.value);
-                if (wishEditor) {
+              disabled={savingPageSize}
+              onChange={async next => {
+                if (wishEditor || persistPageSize) {
+                  setSavingPageSize(true);
                   try { await saveListPageSize(next); }
                   catch { setMessage("Could not save the page size. Try again."); return; }
+                  finally { setSavingPageSize(false); }
                 }
                 setPageSize(next);
                 setPagination({ pageIndex: 0, pageSize: next });
                 setLoadedRows(rows);
                 updateBrowseQuery({ pageSize: next });
               }}
-              className={filterSelectClass}
-            >
-              {(wishEditor ? listPageSizes : [10, 25, 50, 100, 250]).map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
+            />
           </label>
           <label className="inline-flex max-w-full items-center gap-2">
             <span className={filterLabelClass}>Browsing mode:</span>
@@ -3621,26 +3619,14 @@ export function InventoryBrowser({
         </div>
       )}
       {browsingMode === "paginated" ? (
-        <div className="flex gap-2 items-center">
-          <button
-            onClick={() => pageHref && router.push(pageHref(currentPage - 1))}
-            disabled={!hasPreviousPage}
-            className={cn(filterButtonClass, "px-2 py-1")}
-          >
-            Previous page
-          </button>
-          <span>
-            {totalMatchingCount} matching {wishlistMode ? (totalMatchingCount === 1 ? "wish" : "wishes") : (totalMatchingCount === 1 ? "card" : "cards")} · Page {currentPage} of{" "}
-            {totalPages || 1}
-          </span>
-          <button
-            onClick={() => pageHref && router.push(pageHref(currentPage + 1))}
-            disabled={!hasNextPage}
-            className={cn(filterButtonClass, "px-2 py-1")}
-          >
-            Next page
-          </button>
-        </div>
+        <ListPagination
+          label={wishlistMode ? "Wishlist" : "Inventory"}
+          page={{ ...listPageInfo(totalMatchingCount, currentPage, pageSize), page: currentPage, totalPages: totalPages || 1 }}
+          summary={`${totalMatchingCount} matching ${wishlistMode ? (totalMatchingCount === 1 ? "wish" : "wishes") : (totalMatchingCount === 1 ? "card" : "cards")} · Page ${currentPage} of ${totalPages || 1}`}
+          previousLabel="Previous page"
+          nextLabel="Next page"
+          onPage={page => router.push(pageHref(page))}
+        />
       ) : (
         <div
           ref={infiniteSentinelRef}

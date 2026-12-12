@@ -71,6 +71,7 @@ import {
 } from "@/lib/inventory-related-cards";
 import { getActiveLocationTypes } from "@/lib/location-types";
 import { addDeckCard } from "@/app/decks/actions";
+import { listPageSize } from "@/lib/list-browse";
 
 export default async function InventoryPage({
   searchParams,
@@ -111,10 +112,7 @@ export default async function InventoryPage({
 
   const displayMode: "exact" | "grouped" =
     p.displayMode === "grouped" ? "grouped" : "exact";
-  const pageSizeOptions = [10, 25, 50, 100, 250];
-  const initialPageSize = pageSizeOptions.includes(Number(p.pageSize))
-    ? Number(p.pageSize)
-    : 50;
+  const initialPageSize = listPageSize(p.pageSize, user?.listPageSize ?? 50);
   const initialBrowsingMode: "paginated" | "infinite" =
     p.browse === "infinite" ? "infinite" : "paginated";
   const sortField = p.sort || "cardName";
@@ -1181,6 +1179,7 @@ export default async function InventoryPage({
             pageHrefBase={pageHrefBase}
             infiniteApiPath="/api/inventory/list"
             initialPageSize={initialPageSize}
+            persistPageSize={Boolean(user)}
             initialBrowsingMode={initialBrowsingMode}
             initialSortField={String(sortField)}
             initialSortDirection={sortDirection}
