@@ -504,7 +504,10 @@ function makeBulkPrisma(itemsInput: any[], locationsInput: any[]) {
     deleteManyCalls: 0,
     transactionOptions: null as any,
   };
-  const matchesWhere = (item: any, where: any) => {
+  const matchesWhere = (item: any, where: any): boolean => {
+    if (where.OR && !where.OR.some((branch: any) => matchesWhere(item, branch))) return false;
+    // This fixture's trade delegates return an empty collection.
+    if (where.offeredTrades?.some || where.requestedTrades?.some || where.tradeLines?.some) return false;
     if (where.id?.in && !where.id.in.includes(item.id)) return false;
     if (where.id?.not && item.id === where.id.not) return false;
     if (where.locationId && item.locationId !== where.locationId) return false;
