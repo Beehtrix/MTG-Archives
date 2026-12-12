@@ -26,7 +26,7 @@ import {
 } from "./InventoryWorkspace";
 import { selectInventoryRows } from "@/lib/inventory-selection";
 import type { StorageLocation } from "@/lib/storage-sections";
-import { isVault } from "@/lib/storage-sections";
+import { isVault, remainingDestinationSpace } from "@/lib/storage-sections";
 import { VaultSectionMap } from "./VaultSectionMap";
 import { DeckSection } from "@prisma/client";
 import { deckFormatLabel, deckSectionLabel } from "@/lib/decks";
@@ -2061,29 +2061,12 @@ export function InventoryBrowser({
     return sum + Math.min(selectedRowQuantities[row.id] ?? row.quantity, available);
   }, 0);
   const alreadyInDestination = selectedCardsCount - movableSelectedCopies;
-  const destinationRoom = liveStorageLocations
-    .find((l) => l.id === bulkDestinationLocationId)
-    ?.sections.find((s) => s.name === bulkSection)?.capacity;
-  const currentOccupancy =
-    liveStorageLocations
-      .find((l) => l.id === bulkDestinationLocationId)
-      ?.sections.find((s) => s.name === bulkSection)?.quantity ?? 0;
-  const moveDestination = liveStorageLocations.find(
-    (location) => location.id === bulkDestinationLocationId,
-  );
-  const locationRoom =
-    moveDestination?.capacity == null
-      ? null
-      : Math.max(0, moveDestination.capacity - (moveDestination.quantity ?? 0));
-  const fillAvailable =
-    destinationRoom == null
-      ? locationRoom
-      : locationRoom === null
-        ? Math.max(0, destinationRoom - currentOccupancy)
-        : Math.min(
-            locationRoom,
-            Math.max(0, destinationRoom - currentOccupancy),
-          );
+  const moveDestination = liveStorageLocations.find(location => location.id === bulkDestinationLocationId);
+  const moveSection = moveDestination?.sections.find(section => section.name === bulkSection);
+  const destinationRoom = moveSection?.capacity;
+  const currentOccupancy = moveSection?.quantity ?? 0;
+  const heldInSection = moveSection?.pendingQuantity ?? 0;
+  const fillAvailable = moveDestination ? remainingDestinationSpace(moveDestination, moveSection) : null;
 
   const effectiveMoveLimit =
     quantityMode === "all"
@@ -3144,6 +3127,11 @@ export function InventoryBrowser({
                 />
                 <input
                   type="hidden"
+                  name="fillRemaining"
+                  value={allMatchingSelected && quantityMode === "fill" ? "1" : ""}
+                />
+                <input
+                  type="hidden"
                   name="quantityLimit"
                   value={allMatchingSelected ? effectiveMoveLimit : ""}
                 />
@@ -3325,15 +3313,15 @@ export function InventoryBrowser({
                         <p
                           className={cn(
                             "text-xs",
-                            currentOccupancy + plannedCopies > destinationRoom
+                            plannedCopies > (fillAvailable ?? Infinity)
                               ? "text-amber-500"
                               : "text-[var(--app-muted)]",
                           )}
                         >
-                          {currentOccupancy + plannedCopies} / {destinationRoom}{" "}
-                          after move
-                          {currentOccupancy + plannedCopies > destinationRoom
-                            ? ` · ${currentOccupancy + plannedCopies - destinationRoom} over capacity — may not fit`
+                          {currentOccupancy + plannedCopies} / {destinationRoom} after move
+                          {heldInSection > 0 && ` · ${heldInSection} held by batches`}
+                          {plannedCopies > (fillAvailable ?? Infinity)
+                            ? ` · ${plannedCopies - (fillAvailable ?? 0)} over available space — may not fit`
                             : ""}
                         </p>
                       )}

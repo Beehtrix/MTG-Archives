@@ -47,7 +47,19 @@ export function storageSections(
     }));
 }
 
-export function sectionRoom(section: StorageSection, parentRoom?: number | null) {
+type Occupancy = { capacity?: number | null; quantity?: number; pendingQuantity?: number };
+
+export function locationRoom(location: Occupancy) {
+  return location.capacity == null ? null : location.capacity - (location.quantity ?? 0) - (location.pendingQuantity ?? 0);
+}
+
+export function remainingDestinationSpace(location: Occupancy, section?: Pick<StorageSection, "capacity" | "quantity" | "pendingQuantity">) {
+  const parentRoom = locationRoom(location);
+  const room = section ? sectionRoom(section, parentRoom) : parentRoom;
+  return room === null ? null : Math.max(0, room);
+}
+
+export function sectionRoom(section: Pick<StorageSection, "capacity" | "quantity" | "pendingQuantity">, parentRoom?: number | null) {
   const own = section.capacity === null ? null : section.capacity - section.quantity - (section.pendingQuantity ?? 0);
   return own === null ? parentRoom ?? null : parentRoom == null ? own : Math.min(own, parentRoom);
 }

@@ -1,9 +1,6 @@
-import { sectionRoom, type StorageLocation, type StorageSection } from "./storage-sections";
+import { locationRoom as scanParentRoom, sectionRoom, type StorageLocation, type StorageSection } from "./storage-sections";
 
-export function scanParentRoom(location: StorageLocation) {
-  return location.capacity == null ? null :
-    location.capacity - (location.quantity ?? 0) - (location.pendingQuantity ?? 0);
-}
+export { scanParentRoom };
 
 export function scanSectionHasRoom(location: StorageLocation, section: StorageSection) {
   return section.capacity !== null && (sectionRoom(section, scanParentRoom(location)) ?? 0) > 0;

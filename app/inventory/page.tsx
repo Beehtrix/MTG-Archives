@@ -620,6 +620,7 @@ export default async function InventoryPage({
         actorUserId: actionUser.id,
         destinationLocationId,
         destinationLocationSection,
+        fillRemaining: selectionMode === "all" && fd.get("fillRemaining") === "1",
         quantityLimit: fd.get("quantityLimit")
           ? Number(fd.get("quantityLimit"))
           : undefined,

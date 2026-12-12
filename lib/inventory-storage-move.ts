@@ -1,3 +1,4 @@
+import { readScannerCapacity } from "./scanner-capacity";
 import { Prisma, PrismaClient, TradeStatus } from "@prisma/client";
 import { normalizeLocationSection } from "./inventory-locations";
 import { buildReservedInventoryQuantities } from "./trade-lines";
@@ -51,6 +52,7 @@ type StorageMoveInput = {
     allowedOwnerId?: string;
     sourceLocationId?: string;
     quantityLimit?: number;
+    fillRemaining?: boolean;
     selectedQuantities?: Record<string, number>;
     selectedGroups?: Array<{ itemIds: string[]; quantity: number }>;
     expectedStacks?: ExpectedStorageStack[];
@@ -98,6 +100,13 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
     destination.ownerPlayerId !== input.allowedOwnerId
   )
     throw new Error("Destination does not belong to your inventory.");
+  if (input.fillRemaining) {
+    const capacity = await readScannerCapacity(tx, {
+      locationId: destination.id, ownerPlayerId: destination.ownerPlayerId, section,
+    });
+    if (capacity.remaining === null || !input.quantityLimit || input.quantityLimit > capacity.remaining)
+      throw new Error("Available space has changed. Refresh the destination and choose Fill remaining space again.");
+  }
   const ids = input.itemIds?.length
     ? [...new Set(input.itemIds)]
     : undefined;
