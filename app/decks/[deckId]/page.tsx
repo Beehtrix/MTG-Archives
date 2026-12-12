@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/format-money";
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
@@ -670,7 +671,7 @@ export default async function DeckDetailPage({
             <DeckHealthCard
               label="Estimated value"
               value={
-                estimatedPrice == null ? "--" : `$${estimatedPrice.toFixed(2)}`
+                formatMoney(estimatedPrice)
               }
               detail={
                 inventoryCommitmentEnabled

@@ -915,16 +915,6 @@ function priceHistoryFinish(foilStatus?: string) {
   return "normal";
 }
 
-function formatHistoryMoney(
-  value: number | null | undefined,
-  currency = "USD",
-) {
-  if (value === null || value === undefined || !Number.isFinite(value))
-    return "-";
-  const prefix = currency === "USD" ? "$" : `${currency} `;
-  return `${prefix}${value.toFixed(2)}`;
-}
-
 function formatHistoryChange(
   change: CardPriceHistoryResponse["change"],
   currency: string,
@@ -933,7 +923,7 @@ function formatHistoryChange(
   const sign = change.absolute > 0 ? "+" : "";
   const percent =
     change.percent === null ? "" : ` (${sign}${change.percent.toFixed(1)}%)`;
-  return `${sign}${formatHistoryMoney(change.absolute, currency)}${percent}`;
+  return `${sign}${formatMoney(change.absolute, currency)}${percent}`;
 }
 
 function CardPriceHistoryPanel({
@@ -1041,7 +1031,7 @@ function CardPriceHistoryPanel({
                 <div className="rounded border border-[var(--app-border)] bg-[var(--app-surface-2)] p-2">
                   <div className="text-xs uppercase app-muted">Current</div>
                   <div className="font-semibold">
-                    {formatHistoryMoney(
+                    {formatMoney(
                       history.change.current,
                       history.currency,
                     )}
@@ -1050,7 +1040,7 @@ function CardPriceHistoryPanel({
                 <div className="rounded border border-[var(--app-border)] bg-[var(--app-surface-2)] p-2">
                   <div className="text-xs uppercase app-muted">Start</div>
                   <div className="font-semibold">
-                    {formatHistoryMoney(history.change.start, history.currency)}
+                    {formatMoney(history.change.start, history.currency)}
                   </div>
                 </div>
                 <div className="rounded border border-[var(--app-border)] bg-[var(--app-surface-2)] p-2">
@@ -1068,7 +1058,7 @@ function CardPriceHistoryPanel({
                   >
                     <span className="app-muted">{point.observedDate}</span>
                     <span className="font-medium">
-                      {formatHistoryMoney(point.price, history.currency)}
+                      {formatMoney(point.price, history.currency)}
                     </span>
                   </div>
                 ))}
@@ -1297,7 +1287,7 @@ function CardDetail({
     : row.foilStatus || (row.foil ? "FOIL" : "NONFOIL"));
   const priceLabel = mixedFinishes
     ? "Varies by finish"
-    : row.preferredPriceLabel || row.priceUsd || row.priceUsdFoil || row.priceUsdEtched || "-";
+    : row.preferredPriceLabel || formatMoney(Number(row.priceUsd || row.priceUsdFoil || row.priceUsdEtched || NaN));
   const legalityFormats = [
     ["Standard", legalities.standard],
     ["Pioneer", legalities.pioneer],
@@ -3532,7 +3522,7 @@ export function InventoryBrowser({
                   {row.wishlist ? <div className="mt-1 space-y-1 text-xs text-zinc-400">
                     <p>{row.wishlist.categoryLabel}</p><p>{row.wishlist.printing}</p><p>{row.wishlist.finish}</p>
                   </div> : null}
-                  {showPricing ? <div className="mt-1 text-sm">{row.preferredPriceLabel || "--"}</div> : null}
+                  {showPricing ? <div className="mt-1 text-sm">{row.preferredPriceLabel || formatMoney(null)}</div> : null}
                   {row.manaCost ||
                   row.manaFaces?.length ||
                   row.colorIdentity ? (

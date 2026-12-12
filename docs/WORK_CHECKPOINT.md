@@ -1,3 +1,7 @@
+## Current - shared price formatting, December 11, 2026
+
+Sole laptop worker on `feature/1168-shared-prices`, covering the price display portion of [#1168](https://github.com/sefaction/MTG-Archives/issues/1168). The same formatter serves card prices and financial totals in owner and public views with existing visibility rules. Currency and finish selection stay with their existing callers. See the PR for focused, CI and cumulative browser evidence. CSV export remains open.
+
 ## Current - manual Wishlist removal undo, December 11, 2026
 
 Sole laptop worker on `feature/1167-single-wish-undo`, stacked on [#1187](https://github.com/sefaction/MTG-Archives/pull/1187), for [#1167](https://github.com/sefaction/MTG-Archives/issues/1167). Both owner removal forms use the selected wish revision and the same actor-scoped receipt. The server enforces a five-minute window for single and bulk undo. Check the PR for exact-head CI, cumulative browser evidence and prerequisite merge state. Storage moves are separately under review in [#1213](https://github.com/sefaction/MTG-Archives/pull/1213). Deck moves and other removals remain open.

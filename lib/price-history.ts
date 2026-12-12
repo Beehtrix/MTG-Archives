@@ -1,3 +1,4 @@
+import { formatMoney } from "./format-money";
 import type { FoilStatus } from "@prisma/client";
 
 export type SelectedPrice = {
@@ -139,9 +140,7 @@ export function selectPreferredCardPrice(
 }
 
 export function formatSelectedPrice(price: SelectedPrice | null) {
-  if (!price) return "--";
-  const prefix = price.currency === "USD" ? "$" : `${price.currency} `;
-  return `${prefix}${price.amount.toFixed(2)}`;
+  return formatMoney(price?.amount, price?.currency);
 }
 
 export function formatPercentChange(value: number | null | undefined) {

@@ -155,8 +155,7 @@ const sortModes: Array<{ value: DeckSortMode; label: string }> = [
 ];
 
 function priceLabel(prices: unknown) {
-  const price = cardPriceNumber(prices);
-  return price == null ? "—" : `$${price.toFixed(2)}`;
+  return formatMoney(cardPriceNumber(prices));
 }
 
 function imageUri(row: DeckEditorRow) {
@@ -2602,14 +2601,10 @@ function OptimizationPreview({
                   )}
                 </td>
                 <td className="p-2">
-                  {row.current?.priceUsd == null
-                    ? "—"
-                    : `$${row.current.priceUsd.toFixed(2)}`}
+                  {formatMoney(row.current?.priceUsd)}
                 </td>
                 <td className="p-2">
-                  {row.proposed?.priceUsd == null
-                    ? "—"
-                    : `$${row.proposed.priceUsd.toFixed(2)}`}
+                  {formatMoney(row.proposed?.priceUsd)}
                 </td>
                 <td className="p-2">
                   Current owned {row.currentOwnedQuantity}/{row.quantity}
