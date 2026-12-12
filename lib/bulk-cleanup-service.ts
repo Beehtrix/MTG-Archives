@@ -1,3 +1,4 @@
+import { ordinaryTradeStock, ordinaryStockLocation, outsideSeasonStorage } from "./trade-inventory";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { handoffHash, handoffStamp } from "./card-handoff-policy";
 import { HandoffError } from "./card-handoffs";
@@ -99,6 +100,7 @@ export async function bulkStock(
   const [stock, locations] = await Promise.all([
     tx.inventoryItem.findMany({
       where: {
+        ...ordinaryTradeStock,
         currentOwnerId: owner.playerId,
         quantity: { gt: 0 },
         ...(cardIds ? { cardId: { in: cardIds } } : {}),
@@ -114,7 +116,7 @@ export async function bulkStock(
         },
       },
     }),
-    tx.inventoryLocation.findMany({ where: { ownerPlayerId: owner.playerId } }),
+    tx.inventoryLocation.findMany({ where: { ownerPlayerId: owner.playerId, ...ordinaryStockLocation } }),
   ]);
   const boxNumbers = bulkBoxNumbers(locations);
   const paths = buildLocationPathMap(locations),
@@ -328,6 +330,7 @@ export async function bulkScans(tx: BulkTx, owner: BulkOwner, batchId: string) {
   const batch = await tx.acquisitionSession.findFirst({
     where: {
       id: batchId,
+      ...outsideSeasonStorage,
       ownerPlayerId: owner.playerId,
       trashedAt: null,
       deletedAt: null,

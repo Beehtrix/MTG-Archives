@@ -561,6 +561,20 @@ export async function verifyCardHandoffs(db: PrismaClient) {
     assert.equal(new Set(results.map((r) => r.id)).size, 1);
     assert.equal(results.filter((r) => r.replay).length, 1);
     assert.equal(await quantity(f.duplicateId), 1);
+    const rejected = await request(f.duplicateId, 1);
+    trigger = "handoff_rule_" + randomUUID().replaceAll("-", "");
+    assert(/^[a-z0-9_]+$/.test(trigger));
+    await db.$executeRawUnsafe(`CREATE FUNCTION "${trigger}"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW."changedByUserId"='${owner.replaceAll("'", "''")}' THEN RAISE EXCEPTION 'fixture stock rule' USING ERRCODE='23514'; END IF;
+      RETURN NEW; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER "${trigger}" BEFORE INSERT ON "InventoryAuditLog" FOR EACH ROW EXECUTE FUNCTION "${trigger}"()`);
+    const definite = (error: unknown) => error instanceof HandoffError && error.status === 409 && error.outcomeKnown;
+    await assert.rejects(giveInventoryCard(db, actor, rejected), definite);
+    await db.$executeRawUnsafe(`DROP TRIGGER "${trigger}" ON "InventoryAuditLog"`);
+    await db.$executeRawUnsafe(`DROP FUNCTION "${trigger}"()`);
+    trigger = undefined;
+    await assert.rejects(giveInventoryCard(db, actor, rejected), definite);
+    assert.equal(await quantity(f.duplicateId), 1);
     const beforeRollback = await fingerprint(db),
       rollback = await request(f.duplicateId, 1, {
         type: "ARCHIVE",

@@ -1,3 +1,5 @@
+import { rejectedStockWrite, stockRejectionMessage } from "./stock-write-rejection";
+import { ordinaryStockLocation } from "./trade-inventory";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { locationIsBulk } from "./pull-scope";
@@ -123,9 +125,10 @@ async function bulkDestination(
       },
     });
   const ownerLocations = await tx.inventoryLocation.findMany({
-    where: { ownerPlayerId: ownerId },
+    where: { ownerPlayerId: ownerId, ...ordinaryStockLocation },
   });
   const byLocation = new Map(ownerLocations.map((row) => [row.id, row]));
+  if (!byLocation.has(target.id)) throw new HandoffError("Choose a destination outside League season storage.", 409);
   let ancestor: typeof target | undefined = target;
   const seen = new Set<string>();
   while (ancestor) {
@@ -468,6 +471,7 @@ export async function performBulkAction(
             ["40001", "40P01"].includes(String(error.meta?.code))))
       )
         continue;
+      if (rejectedStockWrite(error)) error = new HandoffError(stockRejectionMessage, 409);
       if (
         !(error instanceof HandoffError) ||
         error.status === 401 ||

@@ -136,6 +136,7 @@ enum NotificationDeliveryAttemptStatus {
 }
 
 model User {
+  handoffRejections CardHandoffRejection[]
   scanConnectorGrants          ScanConnectorGrant[]
   scannerAgents                ScannerAgent[]
   scannerPairings              ScannerPairing[]
@@ -1053,6 +1054,16 @@ model InventoryItem {
 }
 
 // An immutable handoff receipt survives later removal of either inventory lot.
+model CardHandoffRejection {
+  actorUserId String
+  actorUser   User     @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  requestId   String
+  requestHash String
+  createdAt   DateTime @default(now())
+
+  @@id([actorUserId, requestId])
+}
+
 model CardHandoff {
   id                      String   @id @default(cuid())
   actorUserId             String

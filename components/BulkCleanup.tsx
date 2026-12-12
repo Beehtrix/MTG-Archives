@@ -38,7 +38,8 @@ async function api(url: string, body?: unknown, signal?: AbortSignal) {
       : { cache: "no-store", signal },
   );
   const data = await response.json();
-  if (!response.ok)
+  // The caller validates the receipt against its frozen request before clearing it.
+  if (!response.ok && !(response.status === 409 && data.status === "REJECTED" && data.outcomeKnown === true))
     throw new Error(data.error || "Could not load bulk cleanup.");
   return data;
 }
