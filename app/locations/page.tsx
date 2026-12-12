@@ -1,3 +1,4 @@
+import { locationFormError, LocationValidationError } from "@/lib/location-validation";
 import { ServerListPagination } from "@/components/ServerListPagination";
 import { listPageSize } from "@/lib/list-browse";
 import { readLocationStock } from "@/lib/location-browser-stock";
@@ -22,7 +23,6 @@ import {
   defaultStorageLayout,
   readStorageLayout,
   storageLayoutFromForm,
-  storageSectionName,
 } from "@/lib/storage-layout";
 import { vaultSectionHref } from "@/lib/vault-navigation";
 import {
@@ -440,35 +440,41 @@ export default async function LocationsPage({
     "use server";
     const ctx = await getActionContext();
     const id = String(fd.get("locationId") || "");
-    const moved = await prisma.$transaction(async tx => {
-      const before = await lockLocationForEdit(tx, id, ctx);
-      const updated = await updateLocation(tx, {
-        id,
-        ownerPlayerId: before.ownerPlayerId,
-        name: String(fd.get("name") || ""),
-        parentLocationId: String(fd.get("parentLocationId") || "") || null,
-        description: String(fd.get("description") || "") || null,
-        type: await locationTypeNameFromForm(tx, fd, {
-          createdByUserId: ctx.user.id,
-        }),
-        storageLayout: storageLayoutFromForm(fd),
-        active: fd.get("active") === "on",
-        visibility: parseVisibility(fd.get("visibility")),
+    let moved: boolean;
+    try {
+      moved = await prisma.$transaction(async tx => {
+        const before = await lockLocationForEdit(tx, id, ctx);
+        const updated = await updateLocation(tx, {
+          id,
+          ownerPlayerId: before.ownerPlayerId,
+          name: String(fd.get("name") || ""),
+          parentLocationId: String(fd.get("parentLocationId") || "") || null,
+          description: String(fd.get("description") || "") || null,
+          type: await locationTypeNameFromForm(tx, fd, {
+            createdByUserId: ctx.user.id,
+          }),
+          storageLayout: storageLayoutFromForm(fd),
+          active: fd.get("active") === "on",
+          visibility: parseVisibility(fd.get("visibility")),
+        });
+        await tx.inventoryAuditLog.create({
+          data: {
+            changedByUserId: ctx.user.id,
+            changeType: updated.active
+              ? "location_updated"
+              : "location_deactivated",
+            beforeJson: before as any,
+            afterJson: updated as any,
+            reason: "Location updated.",
+          },
+        });
+        await rememberLocationParent(tx, ctx.user.id, before, updated);
+        return before.parentLocationId !== updated.parentLocationId;
       });
-      await tx.inventoryAuditLog.create({
-        data: {
-          changedByUserId: ctx.user.id,
-          changeType: updated.active
-            ? "location_updated"
-            : "location_deactivated",
-          beforeJson: before as any,
-          afterJson: updated as any,
-          reason: "Location updated.",
-        },
-      });
-      await rememberLocationParent(tx, ctx.user.id, before, updated);
-      return before.parentLocationId !== updated.parentLocationId;
-    });
+    } catch (error) {
+      if (error instanceof LocationParentUndoError) return { error: error.message };
+      return locationFormError(error, "Could not save the location. Check the settings and try again.");
+    }
     revalidatePath("/locations");
     revalidatePath("/inventory");
     if (moved) {
@@ -525,6 +531,7 @@ export default async function LocationsPage({
       if (source.kind !== "NORMAL" || source.systemManaged)
         throw new LocationValidationError("Use the deck return workflow for committed inventory.");
       await moveInventoryStorageBatch(prisma, {
+        offerUndo: true,
         actorUserId: ctx.user.id,
         destinationLocationId,
         sourceLocationId,
@@ -535,29 +542,6 @@ export default async function LocationsPage({
     } catch (error) {
       return locationFormError(error, "Could not move these cards. Refresh the locations and try again.");
     }
-    const source = await prisma.inventoryLocation.findUnique({
-      where: { id: sourceLocationId },
-    });
-    const destination = await prisma.inventoryLocation.findUnique({
-      where: { id: destinationLocationId },
-    });
-    if (
-      !source ||
-      !destination ||
-      source.ownerPlayerId !== destination.ownerPlayerId
-    )
-      throw new Error("Source and destination must belong to the same owner.");
-    if (source.kind !== "NORMAL" || source.systemManaged)
-      throw new Error("Use the deck return workflow for committed inventory.");
-    await moveInventoryStorageBatch(prisma, {
-      offerUndo: true,
-      actorUserId: ctx.user.id,
-      destinationLocationId,
-      sourceLocationId,
-      where: { locationId: sourceLocationId },
-      allowedOwnerId: ctx.admin ? undefined : ctx.playerId || undefined,
-      reason: "Move all inventory from one location to another.",
-    });
     revalidatePath("/locations");
     revalidatePath("/inventory");
     redirect(

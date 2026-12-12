@@ -6,6 +6,8 @@ import {
   recalculateBatchCounts, recordResolutionAttempt,
 } from "@/lib/import-csv-preview";
 import { CSV_MAX_MIB, csvUploadErrors } from "@/lib/import-csv-upload";
+import { importReviewPageSize, readImportReviewPage, readUnavailableImportLocations } from "@/lib/import-review-page";
+import { ViewerTime } from "@/components/ViewerTime";
 import { undoInventoryImport } from "@/lib/import-undo";
 import { commitImportBatch, ImportCommitInterrupted, ImportLocationReviewRequired, reviewImportLocations } from "@/lib/import-commit";
 export const dynamic = "force-dynamic";
@@ -75,6 +77,7 @@ type SearchParams = {
   locationReview?: string;
   commitInterrupted?: string;
   fallbackRows?: string;
+  uploadError?: string;
   singleCardAdded?: string;
   alreadyAdded?: string;
   addedItem?: string;
@@ -135,57 +138,6 @@ function getReturnReviewOptions(fd: FormData) {
   };
 }
 
-async function recalculateBatchCounts(batchId: string) {
-  const items = await prisma.importBatchItem.findMany({
-    where: { importBatchId: batchId },
-  });
-  const counts = getImportReviewSummary(items);
-  await prisma.importBatch.update({
-    where: { id: batchId },
-    data: {
-      matchedRows: counts.resolved + counts.committed,
-      skippedRows: counts.skipped,
-      warningRows: counts.warnings,
-      errorRows: counts.failed + counts.needsReview + counts.unresolved,
-    },
-  });
-}
-
-async function recordResolutionAttempt(
-  item: {
-    id: string;
-    status: string;
-    message: string | null;
-    parsedRowJson: unknown;
-  },
-  mode: string,
-  nextStatus: string,
-  method: string,
-  confidence: string,
-  queryUsed: string | null,
-  message: string,
-  cardId?: string | null,
-  scryfallId?: string | null,
-  candidates?: unknown,
-  error?: unknown,
-) {
-  await prisma.importResolutionAttempt.create({
-    data: {
-      importBatchItemId: item.id,
-      mode,
-      previousStatus: item.status,
-      newStatus: nextStatus,
-      resolutionMethod: method,
-      confidence,
-      queryUsed,
-      message,
-      matchedCardPrintingId: cardId ?? null,
-      matchedScryfallId: scryfallId ?? null,
-      candidatesJson: candidates ? jsonSafe(candidates) : undefined,
-      errorJson: error ? jsonSafe(error) : undefined,
-    },
-  });
-}
 function resolutionMethodFromMessage(message?: string) {
   const m = message?.toLowerCase() || "";
   if (m.includes("scryfall id")) return "scryfall_id";
@@ -801,11 +753,11 @@ export default async function ImportsPage({
   const historyWhere = isAdmin
     ? {}
     : { selectedPlayerId: userWithPlayer?.playerId ?? "__none__" };
-  const viewingHistory = params.view === "history";
+  const viewingHistory = workspaceView === "history";
+  const showHistory = viewingHistory || workspaceView === "csv";
   const historySize = listPageSize(params.pageSize, user.listPageSize ?? 25);
   const historyPage = listPageInfo(viewingHistory ? await prisma.importBatch.count({ where: historyWhere }) : 0,
     listPage(params.page), historySize);
-  const showHistory = workspaceView === "csv" || workspaceView === "history";
   const history = showHistory ? await prisma.importBatch.findMany({
     where: historyWhere,
     include: {
@@ -1737,7 +1689,7 @@ export default async function ImportsPage({
             </div>
             {review && <ServerListPagination label="Import rows" path="/imports"
               query={{batchId: selectedBatch.id, status: activeReviewFilter === "all" ? undefined : activeReviewFilter, q: reviewSearch || undefined}}
-              page={review.pagination} />}
+              page={listPageInfo(review.pagination.total, review.pagination.page, importReviewPageSize)} />}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">

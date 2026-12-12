@@ -1,3 +1,4 @@
+import { isValidImportQuantity } from "./import-review";
 import Papa from "papaparse";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -6,7 +7,7 @@ import { FoilStatus } from "@prisma/client";
 import { prisma } from "./prisma";
 import { normalizeCollectorNumber, normalizeSetCode } from "./card-import";
 import { normalizeInventoryCondition } from "./inventory-condition";
-import { finalImportStatuses } from "./import-review";
+import { readImportReviewStats } from "./import-review-page";
 import { createOrReuseImportResolutionJob, processImportResolutionJob } from "./import-resolution-job";
 
 const aliases: Record<string, string[]> = {
@@ -127,8 +128,8 @@ function parseRow(row: Record<string, string>, rowNumber: number): ParsedRow {
   const condition = parseCondition(getCell(row, "condition"));
   const language = parseLanguage(getCell(row, "language"));
   const errors = [];
-  if (!Number.isInteger(quantity) || quantity <= 0)
-    errors.push("Quantity must be a positive integer.");
+  if (!isValidImportQuantity(quantity))
+    errors.push("Quantity must be a whole number between 1 and 2,147,483,647.");
   if (!name) errors.push("Name is required.");
   return {
     quantity,
@@ -160,28 +161,15 @@ export function buildResolverQuery(parsed: ParsedRow, override?: string) {
   return parsed.name || "";
 }
 export async function recalculateBatchCounts(batchId: string) {
-  const items = await prisma.importBatchItem.findMany({
-    where: { importBatchId: batchId },
-  });
-  const matchedRows = items.filter((item) =>
-    finalImportStatuses.includes(item.status),
-  ).length;
-  const skippedRows = items.filter((item) => item.status === "skipped").length;
-  const warningRows = items.filter((item) =>
-    Boolean(
-      item.message?.toLowerCase().includes("warning") ||
-      (item.parsedRowJson as ParsedRow).warning,
-    ),
-  ).length;
-  const errorRows = items.filter(
-    (item) =>
-      item.status === "unmatched" ||
-      item.status === "ambiguous" ||
-      item.status === "error",
-  ).length;
+  const {summary: counts} = await readImportReviewStats(prisma, batchId);
   await prisma.importBatch.update({
     where: { id: batchId },
-    data: { matchedRows, skippedRows, warningRows, errorRows },
+    data: {
+      matchedRows: counts.resolved + counts.committed,
+      skippedRows: counts.skipped,
+      warningRows: counts.warnings,
+      errorRows: counts.failed + counts.needsReview + counts.unresolved,
+    },
   });
 }
 

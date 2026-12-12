@@ -2135,7 +2135,7 @@ export async function bulkDeleteInventoryItems(
       }
       markBulkMoveTiming(transactionTiming, "delete insert audit logs");
 
-      const prepareUndo = scope === "selected" && distinctItemIds?.length === 1
+      const prepareUndo = scope === "selected" && distinctItemIds?.length === 1 && rowIds.length === 1
         ? input.prepareSelectedStackUndo : undefined;
       let saveUndo: (() => Promise<void>) | undefined;
       if (prepareUndo) {

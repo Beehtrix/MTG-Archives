@@ -1,8 +1,8 @@
 "use client";
-import { PrintingPicker } from "../PrintingPicker";
 
 import { CardNameSearch, cardSearchUrl, useCardSearch } from "../CardNameSearch";
 import { useState } from "react";
+import { PrintingPicker } from "../PrintingPicker";
 
 type Printing = {
   id: string;
@@ -49,6 +49,12 @@ export function SeasonPrintingPicker({
       {error && <p role="alert">{error}</p>}
       {loading && <p role="status">Searching printings…</p>}
       {cards?.length === 0 && <p role="status">No matching printings in the catalog.</p>}
+      <PrintingPicker label="Season printings" selectedKey={selected?.id} stock={{ scope: "season", leagueId }}
+        onChoose={select}
+        options={(cards ?? []).map(card => ({
+          key: card.id, cardId: card.id, item: card, name: card.name, setCode: card.setCode,
+          number: card.collectorNumber, language: card.lang, image: card.imageUri,
+        }))} />
     </div>
   );
 }

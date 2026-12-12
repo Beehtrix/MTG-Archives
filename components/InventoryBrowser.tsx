@@ -3,6 +3,9 @@ import { storageSectionKey } from "@/lib/storage-layout";
 
 import { CardDetailDrawer } from "./CardDetailDrawer";
 import { PersonalCardDetail } from "./PersonalCardDetail";
+import { CatalogCardNameInput } from "./CatalogCardNameInput";
+import { formatMoney } from "@/lib/format-money";
+
 import { LeagueStockActions, type LeagueStockActionsProps } from "./league/LeagueStockActions";
 
 import { TradeWishlistOwnership } from "./TradeWishlistOwnership";
@@ -15,7 +18,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
+import { saveListPageSize } from "@/app/list-preferences/actions";
+import { listPageSizes } from "@/lib/list-browse";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CardHunt } from "./CardHunt";
 import { CardHandoffDialog } from "./CardHandoffDialog";
 import { INVENTORY_SORT_FIELDS } from "@/lib/inventory-sort";
@@ -62,7 +67,7 @@ import {
   SetSymbol,
 } from "./mtg/CardSymbols";
 import {
-  collectionCardGridClass,
+  collectionCardGridClass, normalizeCollectionCardSize, type CollectionCardSize,
 } from "./cardGrid";
 import {
   cn,
@@ -1841,9 +1846,19 @@ export function InventoryBrowser({
   // after hydration so a saved binder/column layout cannot rebuild the page.
   const [viewMode, setViewMode] = useCardView(wishEditor ? "wishlistViewMode" : "inventoryViewMode");
   const { moveOnlyWithSpace } = useWorkflowDefaults();
-  const [savedSize, setCardSize] = useViewPreference("inventoryCardSize");
-  const cardSize = savedSize ?? "medium";
-  const [savedColumns, setColumnVisibility] = useViewPreference("inventoryColumns");
+  const [savedSize, saveCardSize] = useViewPreference(sizeStorageKey);
+  const sizeParam = useSearchParams().get("cardSize");
+  const explicitSize = wishEditor && sizeParam;
+  function setCardSize(value: CollectionCardSize) {
+    saveCardSize(value);
+    if (explicitSize) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("cardSize", value);
+      window.history.replaceState(null, "", url);
+    }
+  }
+  const cardSize = explicitSize ? normalizeCollectionCardSize(explicitSize) : savedSize ?? wishEditor?.initialSize ?? "medium";
+  const [savedColumns, setColumnVisibility] = useViewPreference(columnsStorageKey);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 899px)");
@@ -1852,12 +1867,12 @@ export function InventoryBrowser({
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const initialColumns = wishlistMode ? wishlistDefaults : collectionPilot ? collectionDefaults : defaults;
-  const phoneDefaults = wishlistMode ? phoneWishlistDefaults : {
+  const initialColumns = wishEditor?.defaults ?? (wishlistMode ? wishlistDefaults : collectionPilot ? collectionDefaults : defaults);
+  const phoneDefaults = wishlistMode ? wishEditor?.phoneDefaults ?? phoneWishlistDefaults : {
     ...(uiMode === "public-readonly" ? phonePublicDefaults : phoneCollectionDefaults),
     locationSummary: viewMode === "compact",
   };
-  const columnVisibility = savedColumns ? { ...defaults, ...savedColumns }
+  const columnVisibility = savedColumns ? { ...(wishEditor?.defaults ?? defaults), ...savedColumns }
     : collectionPilot && narrow ? phoneDefaults : initialColumns;
   const [message, setMessage] = useState<string>("");
   const [editingStackId, setEditingStackId] = useState("");
@@ -2046,29 +2061,12 @@ export function InventoryBrowser({
     return sum + Math.min(selectedRowQuantities[row.id] ?? row.quantity, available);
   }, 0);
   const alreadyInDestination = selectedCardsCount - movableSelectedCopies;
-  const destinationRoom = liveStorageLocations
-    .find((l) => l.id === bulkDestinationLocationId)
-    ?.sections.find((s) => storageSectionKey(s.name) === storageSectionKey(bulkSection))?.capacity;
-  const currentOccupancy =
-    liveStorageLocations
-      .find((l) => l.id === bulkDestinationLocationId)
-      ?.sections.find((s) => storageSectionKey(s.name) === storageSectionKey(bulkSection))?.quantity ?? 0;
-  const moveDestination = liveStorageLocations.find(
-    (location) => location.id === bulkDestinationLocationId,
-  );
-  const locationRoom =
-    moveDestination?.capacity == null
-      ? null
-      : Math.max(0, moveDestination.capacity - (moveDestination.quantity ?? 0));
-  const fillAvailable =
-    destinationRoom == null
-      ? locationRoom
-      : locationRoom === null
-        ? Math.max(0, destinationRoom - currentOccupancy)
-        : Math.min(
-            locationRoom,
-            Math.max(0, destinationRoom - currentOccupancy),
-          );
+  const moveDestination = liveStorageLocations.find(location => location.id === bulkDestinationLocationId);
+  const moveSection = moveDestination?.sections.find(section => storageSectionKey(section.name) === storageSectionKey(bulkSection));
+  const destinationRoom = moveSection?.capacity;
+  const currentOccupancy = moveSection?.quantity ?? 0;
+  const heldInSection = moveSection?.pendingQuantity ?? 0;
+  const fillAvailable = moveDestination ? remainingDestinationSpace(moveDestination, moveSection) : null;
 
   const effectiveMoveLimit =
     quantityMode === "all"
@@ -2864,8 +2862,12 @@ export function InventoryBrowser({
             <select
               aria-label={wishlistMode ? "Wishlist page size" : "Inventory page size"}
               value={pageSize}
-              onChange={(event) => {
+              onChange={async (event) => {
                 const next = Number(event.target.value);
+                if (wishEditor) {
+                  try { await saveListPageSize(next); }
+                  catch { setMessage("Could not save the page size. Try again."); return; }
+                }
                 setPageSize(next);
                 setPagination({ pageIndex: 0, pageSize: next });
                 setLoadedRows(rows);
@@ -2873,7 +2875,7 @@ export function InventoryBrowser({
               }}
               className={filterSelectClass}
             >
-              {[10, 25, 50, 100, 250].map((size) => (
+              {(wishEditor ? listPageSizes : [10, 25, 50, 100, 250]).map((size) => (
                 <option key={size} value={size}>
                   {size}
                 </option>
@@ -3084,7 +3086,7 @@ export function InventoryBrowser({
                       return;
                     }
                     setMessage(
-                      `Moved ${result.movedCards} ${movedCardLabel(result.movedCards)} across ${result.movedEntries} ${selectionEntryLabel(result.movedEntries)} to ${result.destinationLocationName}${bulkSection ? ` / ${bulkSection}` : " (no section)"}.${skippedProtectedMessage(result.protectedEntries)}`,
+                      `Moved ${result.movedCards} ${movedCardLabel(result.movedCards)} across ${result.movedEntries} ${selectionEntryLabel(result.movedEntries)} to ${result.destinationLocationName}${bulkSection ? ` / ${bulkSection}` : " (no section)"}.${skippedProtectedMessage(result.protectedEntries)}${result.skippedOwnerCopies ? ` Skipped ${result.skippedOwnerCopies} ${movedCardLabel(result.skippedOwnerCopies)} belonging to other owners.` : ""}`,
                     );
                     if (result.refreshedLocations?.length) {
                       setLiveStorageLocations((current) => {

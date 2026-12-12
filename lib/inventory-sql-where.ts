@@ -4,9 +4,9 @@ import { Prisma } from "@prisma/client";
 // relation, field or operator sends the entire request through its Prisma path.
 const columns = {
   item: { id: "i.id", quantity: "i.quantity", cardId: 'i."cardId"', currentOwnerId: 'i."currentOwnerId"',
-    locationId: 'i."locationId"', locationSection: 'i."locationSection"', foilStatus: 'i."foilStatus"::text',
+    locationId: 'i."locationId"', locationSection: 'i."locationSection"', locationSectionKey: 'i."locationSectionKey"', foilStatus: 'i."foilStatus"::text',
     sourceType: 'i."sourceType"::text', language: "i.language", condition: "i.condition" },
-  card: { id: "c.id", name: "c.name", setCode: 'c."setCode"', collectorNumber: 'c."collectorNumber"',
+  card: { id: "c.id", name: "c.name", searchName: 'c."searchName"', setCode: 'c."setCode"', collectorNumber: 'c."collectorNumber"',
     typeLine: 'c."typeLine"', oracleText: 'c."oracleText"', setName: 'c."setName"', rarity: "c.rarity", manaValue: 'c."manaValue"' },
   location: { id: "l.id", ownerPlayerId: 'l."ownerPlayerId"', name: "l.name", normalizedName: 'l."normalizedName"',
     type: "l.type", kind: "l.kind::text", active: "l.active", visibility: "l.visibility::text" },

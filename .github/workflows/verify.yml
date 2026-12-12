@@ -316,6 +316,8 @@ jobs:
         run: npx tsx scripts/verify-import-review-pages.ts
       - name: Real database concurrency, rollback, retry, audit and undo checks
         run: npx tsx scripts/verify-import-commit.ts
+      - name: Collection value, currency and finish integrity
+        run: npx tsx scripts/verify-pricing-collection.ts
       - name: Indexed inventory text, face fallbacks and ownership
         run: npx tsx scripts/verify-inventory-query-text.ts
       - name: Card Hunt preferences, reservations, ownership and read-only conservation

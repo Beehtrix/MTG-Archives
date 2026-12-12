@@ -12,12 +12,14 @@ export function normalizeCardName(name: string) {
 export function matchesCardOrFaceName(
   canonicalName: string,
   requestedName: string,
+  faces?: unknown,
 ) {
   const canonical = normalizeCardName(canonicalName);
   const requested = normalizeCardName(requestedName);
-  return (
-    Boolean(requested) &&
-    (canonical === requested || canonical.split(" // ").includes(requested))
+  if (!requested) return false;
+  if (canonical === requested || canonical.split(" // ").includes(requested)) return true;
+  return Array.isArray(faces) && faces.some(
+    face => typeof face?.name === "string" && normalizeCardName(face.name) === requested,
   );
 }
 

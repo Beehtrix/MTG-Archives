@@ -5,6 +5,7 @@ import { useWorkflowDefaults } from "./WorkflowDefaults";
 import { defaultDeckView } from "@/lib/view-preferences";
 
 import { confirmAction } from "./feedback/confirmAction";
+import { formatMoney } from "@/lib/format-money";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { PersonalCardDetail } from "./PersonalCardDetail";

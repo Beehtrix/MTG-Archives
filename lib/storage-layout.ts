@@ -58,12 +58,12 @@ function parseStorageLayout(value: unknown, mergeLegacySections: boolean): Stora
     const section = row as Record<string, unknown>;
     const name = typeof section.name === "string" ? storageSectionName(section.name) : "";
     if (!name || name.length > 100)
-      throw new Error("Each section needs a name of 1–100 characters.");
+      throw new LocationValidationError("Each section needs a name of 1–100 characters.");
     const key = storageSectionKey(name);
     const limit = capacity(section.capacity);
     const existing = sections.get(key);
     if (existing) {
-      if (!mergeLegacySections) throw new Error("Section names must be unique.");
+      if (!mergeLegacySections) throw new LocationValidationError("Section names must be unique.");
       // Both labels now identify one section. Honor the tighter configured limit.
       if (limit !== null && (existing.capacity === null || limit < existing.capacity))
         existing.capacity = limit;

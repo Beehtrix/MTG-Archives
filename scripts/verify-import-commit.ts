@@ -514,6 +514,51 @@ async function run() {
   }
   console.log("PASS: unavailable CSV destinations need current confirmation, respect ownership and leave durable row receipts");
 
+  const held = await batch("add", [
+    {quantity: 2, section: "Offered"}, {quantity: 1, section: "Requested"},
+    {quantity: 2, section: "Race"}, {quantity: 3, section: "Released"},
+  ]);
+  await commitImportBatch(db, {...input, batchId: held.id});
+  const [offered, requested, enough, released] = (await rows(held.id)).map(row => row.inventoryItemId!);
+  const parties = {proposerPlayerId: ownerId, receiverPlayerId: openerId};
+  await db.trade.create({data:{...parties, status:"PARTIALLY_COMMITTED", offeredInventoryItemId:enough,
+    lines:{create:{side:"PROPOSER",inventoryItemId:enough,quantity:10,snapshotJson:{}}}}});
+  await db.trade.create({data:{proposerPlayerId:openerId,receiverPlayerId:ownerId,
+    requestedInventoryItemId:requested,status:"ACCEPTED_PENDING_EXCHANGE"}});
+  await db.trade.create({data:{...parties,offeredInventoryItemId:released,status:"CANCELLED"}});
+
+  // The reservation commits after undo reads the batch and before it acquires
+  // the lot lock. A transaction-wide snapshot would miss the new trade.
+  let sawBatch!: () => void, sawLock!: () => void;
+  const batchRead = new Promise<void>(resolve => { sawBatch = resolve; });
+  const locked = new Promise<void>(resolve => { sawLock = resolve; });
+  const concurrentUndo = db.$extends({query:{importBatch:{async findUnique({args,query}) {
+    const result = await query(args);
+    sawBatch();
+    return result;
+  }}}}) as unknown as PrismaClient;
+  const proposal = db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id = ${offered} FOR UPDATE`;
+    sawLock();
+    await batchRead;
+    await tx.trade.create({data:{...parties, offeredInventoryItemId:offered,
+      lines:{create:{side:"PROPOSER",inventoryItemId:offered,quantity:2,snapshotJson:{}}}}});
+  },{timeout:15000});
+  await Promise.all([proposal, locked.then(async () => {
+    assert.equal((await undoInventoryImport(concurrentUndo, held.id, userId)).blocked, 2);
+  })]);
+  const outcomes = await rows(held.id);
+  assert.deepEqual(outcomes.map(row=>row.status), ["cannot_undo","cannot_undo","undone","undone"]);
+  assert.match(outcomes[0].message ?? "", /active trades hold 2 copies/);
+  assert.match(outcomes[1].message ?? "", /active trades hold 1 cop/);
+  const remaining = await db.inventoryItem.findMany({where:{id:{in:[offered,requested,enough,released]}}});
+  const balance = new Map(remaining.map(row=>[row.id,row.quantity]));
+  assert.deepEqual([offered,requested,enough,released].map(id=>balance.get(id)), [2,1,10,0]);
+  const afterUndo = await audits();
+  assert.equal((await undoInventoryImport(db, held.id, userId)).blocked, 2);
+  assert.equal(await audits(), afterUndo);
+  console.log("PASS: undo preserves concurrent and legacy trade reservations, permits exact coverage and ignores cancelled trades");
+
   const multi = await batch("separate", Array.from({length: 205}, (_, i) => ({
     quantity: i === 204 ? 2_147_483_648 : 1,
   })));

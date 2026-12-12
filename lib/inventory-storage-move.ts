@@ -1,9 +1,9 @@
-import { readScannerCapacity } from "./scanner-capacity";
 import { LocationValidationError } from "./location-validation";
 import { storageSectionKey } from "./storage-layout";
+import { rememberStorageMove } from "./storage-move-undo";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { activeInventoryTradeStatuses, reservedInventoryStackIds } from "./inventory-reserved-stacks";
-import { rememberStorageMove } from "./storage-move-undo";
+import { readScannerCapacity } from "./scanner-capacity";
 import { normalizeLocationSection } from "./inventory-locations";
 import { buildReservedInventoryQuantities } from "./trade-lines";
 
@@ -106,7 +106,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
       locationId: destination.id, ownerPlayerId: destination.ownerPlayerId, section,
     });
     if (capacity.remaining === null || !input.quantityLimit || input.quantityLimit > capacity.remaining)
-      throw new Error("Available space has changed. Refresh the destination and choose Fill remaining space again.");
+      throw new LocationValidationError("Available space has changed. Refresh the destination and choose Fill remaining space again.");
   }
   const ids = input.itemIds?.length
     ? [...new Set(input.itemIds)]
@@ -133,7 +133,17 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
     throw new LocationValidationError(
       "Some selected inventory is unavailable or belongs to another owner. Refresh and select copies belonging to the destination owner.",
     );
-  if (!rows.length) throw new LocationValidationError("No matching inventory was found.");
+  const skippedOwnerCopies = input.countOtherOwners && !ids && input.where
+    ? (await tx.inventoryItem.aggregate({
+        where: { AND: [
+          input.where,
+          { quantity: { gt: 0 }, currentOwnerId: { not: destination.ownerPlayerId } },
+          ...(input.sourceLocationId ? [{ locationId: input.sourceLocationId }] : []),
+        ] },
+        _sum: { quantity: true },
+      }))._sum.quantity ?? 0
+    : 0;
+  if (!rows.length && !skippedOwnerCopies) throw new LocationValidationError("No matching inventory was found.");
   if (input.selectedQuantities) {
     if (input.quantityLimit !== undefined || !ids ||
         Object.keys(input.selectedQuantities).length !== rows.length ||
@@ -149,10 +159,10 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
     ? await reservedInventoryStackIds(tx, rows.map(row => row.id))
     : new Set<string>();
   for (const row of rows) {
-    if (row.location?.kind === "DECK" || row.location?.systemManaged)
-      throw new LocationValidationError(
-        "Use the deck return workflow for committed inventory.",
-      );
+    if (row.location?.kind === "DECK" || row.location?.systemManaged) {
+      if (!input.skipProtectedStacks) throw new LocationValidationError("Use the deck return workflow for committed inventory.");
+      protectedIds.add(row.id);
+    }
     const before = expected.get(row.id);
     if (
       expected.size &&

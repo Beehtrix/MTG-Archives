@@ -76,3 +76,22 @@ migration markers; `AUTO_RESOLVE_FAILED_MIGRATION` is not an implemented switch.
 Validate the resolved settings locally with `docker compose config` without
 publishing the output (it can contain credentials), then use the normal update
 procedure. No existing installed configuration is changed by this source update.
+
+### Existing application backup archives
+
+The ordinary update publishes each newly created application backup only after the archive is complete. On first listing or downloading an older archive, the application reads through it to verify completion. This can take time on a large backup share. A small hidden completion record allows subsequent listings to use the fast manifest reader. Copying or changing an archive triggers verification again. The same stop, pull and start workflow applies. Incomplete files stay on disk for diagnosis and are excluded from the backup list and retention count.
+
+
+## Inventory quantities after an ordinary update
+
+The normal web startup migrations add a database check that rejects negative Inventory quantities. Zero remains valid. If older rows already have negative quantities, startup continues and leaves their values intact. PostgreSQL logs a warning with the count and up to ten example row IDs. To list every affected row before or after updating, run this read-only query against the installation's application database.
+
+```sql
+SELECT id, quantity FROM "InventoryItem" WHERE quantity < 0 ORDER BY id;
+```
+
+Reconcile those rows against physical stock and their history before making any corrections. Once the query returns no rows, the installation administrator can mark the check validated with the command below. New writes are protected throughout.
+
+```sql
+ALTER TABLE "InventoryItem" VALIDATE CONSTRAINT "InventoryItem_quantity_nonnegative";
+```

@@ -10,7 +10,6 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   useTransition,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -37,7 +36,6 @@ import {
   updateDeckFromIndex,
 } from "@/app/decks/actions";
 
-const subscribeHydration = () => () => {};
 const ALL_FOLDERS = "all";
 const UNCATEGORIZED = "__uncategorized__";
 type Option = { value: string; label: string };
@@ -354,10 +352,6 @@ export function DeckWorkspace({
 }) {
   const router = useRouter();
   const libraryQuery = useSearchParams().toString();
-  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
-  function updatedDate(iso: string) {
-    return <time dateTime={iso}>{hydrated ? new Date(iso).toLocaleDateString() : iso.slice(0, 10)}</time>;
-  }
   const { browse, setter } = useDeckLibraryBrowse();
   const viewMode = browse.view,
     setViewMode = setter("view");
@@ -1322,7 +1316,7 @@ export function DeckWorkspace({
                         {deck.cardCount}
                       </td>
                       <td className="whitespace-nowrap p-3 text-zinc-400">
-                        {updatedDate(deck.updatedAt)}
+                        <ViewerTime value={deck.updatedAt} format="date" />
                       </td>
                       <td className="p-3">
                         <div className="flex justify-end gap-1.5">
@@ -1488,7 +1482,7 @@ export function DeckWorkspace({
                         </span>
                         <span className="rounded-md bg-black/35 px-2 py-1 backdrop-blur-[2px]">
                           Updated{" "}
-                          {updatedDate(deck.updatedAt)}
+                          <ViewerTime value={deck.updatedAt} format="date" />
                         </span>
                       </div>
                       {deck.leagueEntry ? (

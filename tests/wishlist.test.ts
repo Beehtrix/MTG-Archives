@@ -387,19 +387,11 @@ test("wishlist drawer contains granular editing and manipulation sections", () =
 test("wishlist page includes inventory-style view, advanced filter, sort, and paging controls", () => {
   const page = readFileSync("app/wishlist/page.tsx", "utf8");
   const table = readFileSync("components/WishlistTable.tsx", "utf8");
-  assert.match(table, /<CardViewSwitch/);
-  assert.match(table, /Card Size:/);
-  assert.match(table, /wishlistViewMode/);
-  assert.match(table, /wishlistCardSize/);
-  assert.match(table, /\["small", "medium", "large"\]/);
-  assert.match(table, /size\[0\]\.toUpperCase\(\) \+ size\.slice\(1\)/);
-  assert.match(table, /collectionCardGridClass\(cardSize\)/);
-  assert.match(table, /width=\{265\}/);
-  assert.match(table, /height=\{370\}/);
-  assert.match(table, /aspect-\[63\/88\]/);
-  assert.match(table, /loading="lazy"/);
-  assert.match(table, /ServerListPagination label="Wishlist"/);
-  assert.match(table, /page=\{listPageInfo\(totalRows, page, pageSize\)\}/);
+  const browser = readFileSync("components/InventoryBrowser.tsx", "utf8");
+  assert.match(browser, /<CardViewSwitch/);
+  assert.match(browser, /collectionCardGridClass\(cardSize\)/);
+  assert.match(browser, /new IntersectionObserver/);
+  assert.match(table, /infiniteApiPath="\/api\/wishlist\/list"/);
   assert.match(page, /Advanced Filters/);
   assert.doesNotMatch(page, /Trade Wants/);
   assert.doesNotMatch(page, /Trade-wanted quantity/);

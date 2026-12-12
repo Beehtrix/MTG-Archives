@@ -2,7 +2,9 @@
 
 import { CardNameSearch } from "./CardNameSearch";
 import { useWishlistPrintingSearch } from "./PrintingSearch";
-
+import { useSearchParams } from "next/navigation";
+import { ManualWishlistForm } from "./ManualWishlistForm";
+import { BrowseSubmitButton } from "./feedback/BrowseSubmitButton";
 import { InventoryBrowser, type InventoryRow } from "./InventoryBrowser";
 import { ownerWishlistRow, ownerWishFromRow, type OwnerWish as WishlistTableRow } from "@/lib/owner-wishlist-row";
 import { ownerWishOrder, ownerWishSortFields } from "@/lib/owner-wishlist-sort";
@@ -11,15 +13,15 @@ import { CardDetailDrawer } from "./CardDetailDrawer";
 import { WishlistBulkActions } from "./WishlistBulkActions";
 import { wishlistRevision, wishlistSelectionRow, type WishlistSelectionRow } from "@/lib/wishlist-selection";
 import Link from "next/link";
+import { useActionState, useMemo, useState } from "react";
 import { PrintingPicker } from "./PrintingPicker";
-import { useMemo, useState } from "react";
 import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import type {
   DeckCardSearchResult,
 } from "@/lib/deck-search";
 import type { WishlistGroup } from "@/lib/wishlist";
 import { CardManaCost, ColorIdentityIcons, SetSymbol } from "./mtg/CardSymbols";
-import type { CollectionCardSize } from "./cardGrid";
+import { normalizeCollectionCardSize, type CollectionCardSize } from "./cardGrid";
 import { SubmitButton } from "./feedback/SubmitButton";
 import { commitDeckCardToDeck } from "@/app/decks/actions";
 import {
@@ -61,23 +63,9 @@ const defaultVisibility: VisibilityState = {
   actions: true,
 };
 
-function colorIdentityLabel(value: unknown) {
-  if (Array.isArray(value)) return value.join("") || "Colorless";
-  if (typeof value === "string") return value || "Colorless";
-  return "Colorless";
-}
-
-function decksLabel(group: WishlistGroup) {
-  const names = [...new Set(group.sources.decks.map((deck) => deck.deckName))];
-  if (!names.length) return "—";
-  const visible = names.slice(0, 2).join(", ");
-  const rest = names.length - 2;
-  return rest > 0 ? `${visible} +${rest} more` : visible;
-}
-
-function getRowId(group: WishlistGroup) {
-  return group.key.replace(/[^a-zA-Z0-9_-]/g, "_");
-}
+const phoneVisibility: VisibilityState = {
+  ...defaultVisibility, decks: false, source: false, price: false, priority: false,
+};
 
 function RowActionMenu({
   row,
@@ -702,45 +690,10 @@ export function WishlistTable({
   cardSize: CollectionCardSize;
   query: Record<string, string | undefined>;
 }) {
-  const [activeViewMode, setActiveViewMode] = useCardView("wishlistViewMode");
-  const explicitSize = useSearchParams().get("cardSize");
-  const [savedSize, saveSize] = useViewPreference("wishlistCardSize");
-  const cardSize = explicitSize ? normalizeCollectionCardSize(explicitSize) : savedSize ?? initialCardSize;
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [savedColumns, setColumnVisibility] = useViewPreference("wishlistColumns");
-  const columnVisibility = savedColumns ?? defaultVisibility;
   const [selection, setSelection] = useState(new Map<string, WishlistSelectionRow>());
   const [detailRow, setDetailRow] = useState<WishlistTableRow | null>(null);
 
-  const data = useMemo<WishlistTableRow[]>(
-    () =>
-      groups.map((group) => {
-        return {
-          ...group,
-          deckNamesLabel: decksLabel(group),
-          deckNamesTitle: group.sources.decks
-            .map((deck) => deck.deckName)
-            .join(", "),
-          priorityLabel:
-            group.sources.manual
-              .map((item) => item.priority)
-              .filter(Boolean)
-              .join(", ") || "—",
-          notesLabel:
-            group.sources.manual
-              .map((item) => item.notes)
-              .filter(Boolean)
-              .join(" · ") || "—",
-          colorIdentityLabel: colorIdentityLabel(
-            (group.card as any).colorIdentity,
-          ),
-          priceLabel: formatMoney(group.estimatedPrice),
-          setLabel: `${group.card.setCode.toUpperCase()} #${group.card.collectorNumber}`,
-        };
-      }),
-    [groups],
-  );
-
+  const rows = useMemo(() => groups.map(ownerWishlistRow), [groups]);
   function selectRows(rows: WishlistGroup[], checked: boolean) {
     setSelection(current => {
       const next = new Map(current);
@@ -875,211 +828,35 @@ export function WishlistTable({
     [selection],
   );
 
-  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table manages its own stable table instance API.
-  const table = useReactTable({
-    data,
-    columns,
-    state: { sorting, columnVisibility },
-    onSortingChange: setSorting,
-    onColumnVisibilityChange: (updater) => {
-      setColumnVisibility(typeof updater === "function" ? updater(columnVisibility) : updater);
-    },
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-  });
-
-  const sizeClass = collectionCardGridClass(cardSize);
-
-  return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-zinc-400">View:</span>
-          <CardViewSwitch value={activeViewMode} onChange={setActiveViewMode} />
-          {activeViewMode === "binder" ? (
-            <>
-              <span className="ml-2 text-sm text-zinc-400">Card Size:</span>
-              {(["small", "medium", "large"] as const).map((size) => (
-                <button
-                  key={size}
-                  type="button"
-                  className={`border px-2 py-1 capitalize ${cardSize === size ? "bg-zinc-800" : ""}`}
-                  onClick={() => {
-                    saveSize(size);
-                    if (explicitSize) {
-                      const url = new URL(window.location.href);
-                      url.searchParams.set("cardSize", size);
-                      window.history.replaceState(null, "", url);
-                    }
-                  }}
-                >
-                  {size[0].toUpperCase() + size.slice(1)}
-                </button>
-              ))}
-            </>
-          ) : null}
-        </div>
-        <p className="text-sm text-zinc-400">
-          Showing {(page - 1) * pageSize + (data.length ? 1 : 0)}–
-          {(page - 1) * pageSize + data.length} of {totalRows}
-        </p>
-      </div>
-      <WishlistBulkActions selection={selection} setSelection={setSelection} totalRows={totalRows}
-        query={query} lastRemoval={lastRemoval} />
-      {activeViewMode !== "binder" ? (
-        <>
-          <details>
-            <summary className="cursor-pointer text-sm text-zinc-300">
-              Columns
-            </summary>
-            <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
-              {table.getAllLeafColumns().map((column) => (
-                <label key={column.id} className="text-sm">
-                  <input
-                    type="checkbox"
-                    checked={column.getIsVisible()}
-                    onChange={column.getToggleVisibilityHandler()}
-                  />{" "}
-                  {column.columnDef.header as string}
-                </label>
-              ))}
-            </div>
-          </details>
-          <div className="overflow-x-auto border border-zinc-800">
-            <table data-card-view={activeViewMode} className="w-full text-sm">
-              <thead className="bg-zinc-950">
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <tr key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <th
-                        key={header.id}
-                        className="border-b border-zinc-800 p-2 text-left align-middle"
-                        onClick={header.column.getToggleSortingHandler()}
-                      >
-                        {flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                        {{ asc: " ↑", desc: " ↓" }[
-                          header.column.getIsSorted() as string
-                        ] ?? null}
-                      </th>
-                    ))}
-                  </tr>
-                ))}
-              </thead>
-              <tbody>
-                {table.getRowModel().rows.map((row) => (
-                  <tr
-                    key={getRowId(row.original)}
-                    className="border-b border-zinc-800 hover:bg-zinc-900/70"
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="p-2 align-middle">
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext(),
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {data.length === 0 ? (
-              <p className="p-6 text-zinc-400">
-                No wishlist needs match this view.
-              </p>
-            ) : null}
-          </div>
-        </>
-      ) : (
-        <div className={`grid gap-3 ${sizeClass}`}>
-          {data.map((row) => (
-            <article
-              key={getRowId(row)}
-              className="relative rounded border border-zinc-800 bg-zinc-950 p-3 hover:bg-zinc-900/70"
-            >
-              <label className="inline-flex items-center gap-2 pb-2 text-sm">
-                <input type="checkbox" aria-label={`Select ${row.card.name}`} checked={selection.has(row.key)}
-                  onChange={event => selectRows([row], event.target.checked)} /> Select
-              </label>
-              <div className="absolute right-2 top-2">
-                <RowActionMenu row={row} onDetails={() => setDetailRow(row)} />
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetailRow(row)}
-                className="block w-full text-left"
-              >
-                {row.card.imageUri ? (
-                  <img
-                    src={row.card.imageUri}
-                    alt={row.card.name}
-                    loading="lazy"
-                    decoding="async"
-                    width={265}
-                    height={370}
-                    className="mb-3 aspect-[63/88] w-full rounded object-cover"
-                  />
-                ) : (
-                  <div className="mb-3 flex aspect-[63/88] items-center justify-center rounded bg-zinc-900 text-sm text-zinc-400">
-                    No image
-                  </div>
-                )}
-                <h3 className="font-semibold text-sky-100">{row.card.name}</h3>
-                <p className="text-sm text-zinc-400">{row.card.typeLine}</p>
-                <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                  <Metric label="Need" value={row.needQuantity} />
-                  <Metric label="Ready" value={row.readyQuantity} />
-                  <Metric label="Get" value={row.getQuantity} />
-                  <Metric label="Source" value={row.sourceLabel} />
-                </div>
-                <div className="mt-2 flex items-center justify-between text-sm">
-                  <span className="rounded-full border border-zinc-700 px-2 py-0.5">
-                    {row.sourceLabel}
-                  </span>
-                  <span>{row.priceLabel}</span>
-                </div>
-              </button>
-            </article>
-          ))}
-          {data.length === 0 ? (
-            <p className="rounded border border-zinc-800 p-6 text-zinc-400 sm:col-span-2 lg:col-span-4">
-              No wishlist needs match this view.
-            </p>
-          ) : null}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-zinc-800 p-3 text-sm">
-        <span>
-          Page {page} of {totalPages}
-        </span>
-        <div className="flex gap-2">
-          <Link
-            href={hrefFor({ page: Math.max(1, page - 1) })}
-            className={`rounded border px-3 py-1 ${page <= 1 ? "pointer-events-none opacity-50" : ""}`}
-          >
-            Previous
-          </Link>
-          <Link
-            href={hrefFor({ page: Math.min(totalPages, page + 1) })}
-            className={`rounded border px-3 py-1 ${page >= totalPages ? "pointer-events-none opacity-50" : ""}`}
-          >
-            Next
-          </Link>
-        </div>
-      </div>
-      <div className="rounded border border-dashed border-zinc-800 p-3 text-sm text-zinc-500">
-        Infinite scroll sentinel: paginated mode is active; use Next to load the
-        next wishlist page without duplicate rows.
-      </div>
-      {detailRow ? (
-        <WishlistDetailDrawer
-          row={detailRow}
-          onClose={() => setDetailRow(null)}
-        />
-      ) : null}
-    </section>
-  );
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) if (value) search.set(key, value);
+  search.set("pageSize", String(pageSize));
+  const order = ownerWishOrder(query.sort, query.sortDir);
+  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+  return <section className="space-y-3">
+    <InventoryBrowser rows={rows} collectionKind="wishlist" collectionPilot uiMode="owner-editable" displayMode="exact"
+      isAdmin={false} players={[]} locations={[]} cardLabels={{}}
+      totalMatchingCount={totalRows} totalMatchingCards={totalCards} currentPage={page} totalPages={totalPages}
+      hasPreviousPage={page > 1} hasNextPage={page < totalPages}
+      pageHrefBase={search.toString()} sortActionPath="/wishlist" infiniteApiPath="/api/wishlist/list"
+      initialPageSize={pageSize} initialBrowsingMode={query.browse === "infinite" ? "infinite" : "paginated"}
+      initialSortField={order.field} initialSortDirection={order.direction}
+      ownerWishlist={{
+        columns, defaults: defaultVisibility, phoneDefaults: phoneVisibility, initialSize: initialCardSize,
+        sortFields: ownerWishSortFields,
+        toolbar: <WishlistBulkActions selection={selection} setSelection={setSelection} totalRows={totalRows}
+          query={query} lastRemoval={lastRemoval} />,
+        showDetails: row => setDetailRow(ownerWishFromRow(row)),
+        binderActions: record => {
+          const row = ownerWishFromRow(record);
+          return <div className="flex flex-wrap items-center justify-between gap-2 py-1">
+            <label><input type="checkbox" aria-label={`Select ${row.card.name}`} checked={selection.has(row.key)}
+              onChange={event => selectRows([row], event.target.checked)} /> Select</label>
+            <span>Need {row.needQuantity} {"\u00b7"} Ready {row.readyQuantity} {"\u00b7"} Get {row.getQuantity}</span>
+            <RowActionMenu row={row} onDetails={() => setDetailRow(row)} />
+          </div>;
+        },
+      }} />
+    {detailRow && <WishlistDetailDrawer row={detailRow} onClose={() => setDetailRow(null)} />}
+  </section>;
 }

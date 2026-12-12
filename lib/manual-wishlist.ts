@@ -1,3 +1,4 @@
+import { wishlistDetails } from "./wishlist-details";
 import { prisma } from "./prisma";
 import { findOrImportCard } from "./card-import";
 
@@ -26,30 +27,18 @@ export async function addManualWish(ownerUserId: string, fd: FormData) {
   }
   if (!card) return false;
   const quantity = positiveQuantity(fd.get("quantity"));
-  const priority = formString(fd, "priority") || null;
-  const notes = formString(fd, "notes") || null;
-  const desiredFinish = formString(fd, "desiredFinish") || null;
-  const desiredCondition = formString(fd, "desiredCondition") || null;
-  const desiredLanguage = formString(fd, "desiredLanguage") || null;
+  const details = wishlistDetails(fd, "add");
   await prisma.wishlistItem.upsert({
     where: { ownerUserId_cardId: { ownerUserId, cardId: card.id } },
     create: {
       ownerUserId,
       cardId: card.id,
       quantity,
-      priority,
-      notes,
-      desiredFinish,
-      desiredCondition,
-      desiredLanguage,
+      ...details,
     },
     update: {
       quantity: { increment: quantity },
-      priority,
-      notes,
-      desiredFinish,
-      desiredCondition,
-      desiredLanguage,
+      ...details,
     },
   });
   console.info("wishlist_item_added", {

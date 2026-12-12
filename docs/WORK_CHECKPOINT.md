@@ -1,3 +1,7 @@
+## Current - Approved PR integration, December 12, 2026
+
+Brian authorized merging the 59 PRs in the readiness report and closing resolved issues. PR #1186 merged at 03c874da. The integration branch retains the other 58 original heads and reconciles their shared application and database paths. Individual PRs record feature evidence. Combined-head CI and post-merge issue reconciliation are required before handoff. Production deployment remains separate.
+
 ## Current - Delete decks without a linked player, December 12, 2026
 
 Sole laptop worker on fix/1143-delete-unlinked-owner-decks from 2c596fcc for #1143. An authorized owner or admin can delete an unlinked account’s list when no physical cards are stored in it. Ownership and physical stock are checked under the deletion lock. On desktop and phone an unlinked owner and an administrator each deleted an empty deck. A peer had read-only access. PostgreSQL retained the legacy stocked deck and all four original copies after deletion was refused. All 14 focused tests passed. PR #1262 tracks hosted checks and individual review.

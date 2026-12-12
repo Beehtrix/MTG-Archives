@@ -1,4 +1,5 @@
 "use client";
+import { LocationActionForm } from "./LocationActionForm";
 
 import { useActionState, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -8,13 +9,15 @@ import { filterButtonClass } from "./filterStyles";
 type Receipt = { token: string; name: string; remainingMs: number };
 
 export function LocationEditForm({ action, children }: {
-  action: (form: FormData) => Promise<string | null>;
+  action: (form: FormData) => Promise<string | null | { error: string }>;
   children: React.ReactNode;
 }) {
-  return <form className="grid gap-3 md:grid-cols-2" action={async form => {
-    const destination = await action(form);
-    if (destination) window.location.assign(destination);
-  }}>{children}</form>;
+  return <LocationActionForm label="Edit location" className="grid gap-3 md:grid-cols-2" action={async form => {
+    const result = await action(form);
+    if (typeof result === "string") window.location.assign(result);
+    if (result && typeof result === "object") return result;
+    return { message: "Location saved." };
+  }}>{children}</LocationActionForm>;
 }
 
 export function LocationParentUndoForm({ receipt, action }: {

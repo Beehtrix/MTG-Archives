@@ -58,13 +58,16 @@ function parsedRow(item: ReviewItem) {
   return (item.parsedRowJson ?? {}) as ParsedImportRow;
 }
 
-export function importRowParseError(value: unknown): string | null {
+export function isValidImportQuantity(quantity: number) {
+  return Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 2_147_483_647;
+}
+
+export function importRowParseError(value: unknown) {
   const row = (value ?? {}) as ParsedImportRow;
   if (row.error) return row.error;
-  const quantity = Number(row.quantity);
-  if (!Number.isInteger(quantity) || quantity <= 0)
-    return "Quantity must be a positive integer.";
-  return null;
+  return isValidImportQuantity(Number(row.quantity))
+    ? null
+    : "Quantity must be a whole number between 1 and 2,147,483,647.";
 }
 
 export function isImportItemReadyToCommit(item: ReviewItem) {

@@ -3,6 +3,7 @@
 import type { FormEvent } from "react";
 import { useId, useState } from "react";
 import { CardNameSearch, inventoryNameSearchUrl, useCardSearch } from "./CardNameSearch";
+import { matchingCardNames } from "@/lib/card-name-suggestions";
 import { useInventoryWorkspace } from "./InventoryWorkspace";
 import {
   cn,
@@ -67,8 +68,9 @@ function QuickCardNameForm({
   const search = new URLSearchParams();
   for (const [key, val] of entries) search.append(key, val);
   const { data } = useCardSearch<{ suggestions: AutocompleteOption[] }>(
-    value.trim() ? inventoryNameSearchUrl(suggestionsEndpoint, value, search) : null,
+    !suggestionNames && value.trim() ? inventoryNameSearchUrl(suggestionsEndpoint, value, search) : null,
   );
+  const suggestions: AutocompleteOption[] = suggestionNames ? matchingCardNames(suggestionNames, value) : data?.suggestions ?? [];
   const clearParams = new URLSearchParams();
   entries.forEach(([key, entryValue]) => clearParams.append(key, entryValue));
   clearParams.set("page", "1");
@@ -135,7 +137,7 @@ function QuickCardNameForm({
           Quick card name search
           <CardNameSearch id={inputId} name="cardName" aria-label="Quick card name search" value={value} onValue={setValue}
             onPick={navigateWithCardName}
-            options={(data?.suggestions ?? []).map(item => ({ ...item, key: item.value, item: item.value }))}
+            options={suggestions.map(item => ({ ...item, key: item.value, item: item.value }))}
             placeholder="Search card name…" className={cn(filterInputClass, "mt-1 w-full")} />
         </label>
         <div className="flex gap-2">

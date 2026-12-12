@@ -22,13 +22,19 @@ import { bracketSelectOptions } from "@/lib/deck-brackets";
 import { buildDeckFolderOptions } from "@/lib/deck-folders";
 import { visibilityLabel } from "@/lib/visibility";
 
-export default async function DecksPage({ searchParams }: { searchParams: Promise<{ folderUndo?: string }> }) {
-  const { folderUndo } = await searchParams;
+export default async function DecksPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const params = await searchParams;
+  const { folderUndo } = params;
   const user = await requireLogin();
   const scope = await getAccessScope(user);
   const adminModeActive = scope?.mode === "admin";
 
-  const [receipt, folders, tags, decks] = await Promise.all([
+  const [undo, receipt, folders, tags, decks] = await Promise.all([
+    params.deletedDeck ? prisma.deckListUndo.findFirst({
+      where: { actorId: user.id, token: params.deletedDeck, expiresAt: { gt: new Date() },
+        ...(adminModeActive ? {} : { ownerId: user.id }) },
+      select: { token: true, name: true, expiresAt: true },
+    }) : null,
     lastDeckFolderChange(prisma, user.id, adminModeActive),
     prisma.deckFolder.findMany({
       where: adminModeActive ? {} : { ownerUserId: user.id },

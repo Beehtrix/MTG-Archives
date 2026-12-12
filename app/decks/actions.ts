@@ -434,7 +434,6 @@ export async function deleteDeck(fd: FormData) {
   }
   const undoToken = await prisma.$transaction(async (tx) => {
     await lockWritableDeck(tx, deckId, deck.ownerUserId);
-    const token = await captureDeckList(tx, deckId, user.id);
     const { playerId: ownerPlayerId } = await tx.user.findUniqueOrThrow({
       where: { id: deck.ownerUserId }, select: { playerId: true },
     });
@@ -451,6 +450,7 @@ export async function deleteDeck(fd: FormData) {
         "Type DELETE to confirm returning committed inventory and deleting this deck.",
       );
     }
+    const token = await captureDeckList(tx, deckId, user.id);
     if (ownerPlayerId && committedQuantity > 0) {
       await returnCommittedInventoryFromDeckTx(tx, {
         actorUserId: user.id,

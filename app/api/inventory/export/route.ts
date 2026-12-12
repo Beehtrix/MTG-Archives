@@ -1,4 +1,4 @@
-import { buildCsv } from "@/lib/list-csv";
+import Papa from "papaparse";
 import { NextRequest } from "next/server";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -14,6 +14,13 @@ import {
   parseInventoryFilters,
 } from "@/lib/inventory-filters";
 import { constrainInventoryWhereToScryfallQuery, localScryfallQueryError } from "@/lib/inventory-scryfall-query";
+
+function encodeCsvRows(rows: unknown[][]) {
+  return Papa.unparse(rows, {
+    newline: "\n",
+    escapeFormulae: /^(?:[\t\r\n]|\s*[=+@-])/,
+  }) + "\n";
+}
 
 function jsonList(value: unknown) {
   if (Array.isArray(value)) return value.join("");

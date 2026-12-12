@@ -13,7 +13,9 @@ import { normalizeCollectionCardSize } from "@/components/cardGrid";
 import { requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { listExportHref } from "@/lib/list-csv";
-import { filterWishlistGroups, sortGroups } from "@/lib/wishlist-filter";
+import { filterWishlistGroups } from "@/lib/wishlist-filter";
+import { InventoryQuickCardNameSearch } from "@/components/InventoryQuickCardNameSearch";
+import { orderedWishes, ownerWishOrder, wishlistPagination } from "@/lib/owner-wishlist-sort";
 import { getWishlistView } from "@/lib/wishlist";
 import {
   cn,
@@ -92,7 +94,7 @@ export default async function WishlistPage({
   const sort = params.sort || "need";
   const viewMode = params.viewMode;
   const cardSize = normalizeCollectionCardSize(params.cardSize);
-  const page = Math.max(1, asNumber(params.page, 1));
+  const { page } = wishlistPagination(params);
   const [view, removal] = await Promise.all([
     getWishlistView(prisma, user.id, user.playerId, reason),
     prisma.$queryRaw<{ token: string; count: number; remainingMs: number }[]>`
