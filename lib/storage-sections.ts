@@ -1,3 +1,5 @@
+import { readStorageLayout, storageSectionKey, storageSectionName } from "./storage-layout";
+
 export const VAULT_SECTION_CAPACITY = 85;
 export const VAULT_SECTIONS = Array.from({ length: 6 }, (_, i) => `Sect ${i}`);
 
@@ -31,20 +33,16 @@ export function storageSections(
   layoutValue?: unknown,
 ): StorageSection[] {
   const layout = readStorageLayout(layoutValue, type);
-  const counts = new Map<string, number>(
-    layout.sections.map((section) => [section.name, 0]),
-  );
-  for (const row of rows)
-    counts.set(row.name, (counts.get(row.name) ?? 0) + row.quantity);
-  return [...counts]
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
-    .map(([name, quantity]) => ({
-      name,
-      quantity,
-      capacity:
-        layout.sections.find((section) => section.name === name)?.capacity ??
-        null,
-    }));
+  const sections = new Map(layout.sections.map(section => [
+    storageSectionKey(section.name), { ...section, quantity: 0 } as StorageSection,
+  ]));
+  for (const row of rows) {
+    const key = storageSectionKey(row.name);
+    const section = sections.get(key);
+    if (section) section.quantity += row.quantity;
+    else sections.set(key, { name: storageSectionName(row.name), quantity: row.quantity, capacity: null });
+  }
+  return [...sections.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
 export function sectionRoom(section: StorageSection, parentRoom?: number | null) {
@@ -66,4 +64,3 @@ export function projectedSectionQuantity(
 ) {
   return current + Math.max(0, incoming - alreadyThere);
 }
-import { readStorageLayout } from "./storage-layout";

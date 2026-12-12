@@ -22,6 +22,7 @@ import {
   defaultStorageLayout,
   readStorageLayout,
   storageLayoutFromForm,
+  storageSectionName,
 } from "@/lib/storage-layout";
 import { vaultSectionHref } from "@/lib/vault-navigation";
 import {

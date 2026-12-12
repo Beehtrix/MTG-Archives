@@ -1,3 +1,4 @@
+import { storageSectionKey } from "./storage-layout";
 import { z } from "zod";
 import { readStorageLayout, remainingStorageSpace } from "./storage-layout";
 import { storageSections } from "./storage-sections";
@@ -102,7 +103,7 @@ export function placementSnapshot(input: {
     rows.map((r) => ({ name: r.section, quantity: r.quantity })),
     input.storageLayout,
   );
-  const selected = sections.find((s) => s.name === input.section);
+  const selected = sections.find((s) => storageSectionKey(s.name) === storageSectionKey(input.section));
   return {
     version: 1,
     ownerPlayerId: input.ownerPlayerId,

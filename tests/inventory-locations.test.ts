@@ -1,3 +1,4 @@
+import { storageSectionKey } from "../lib/storage-layout";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -505,6 +506,7 @@ function makeBulkPrisma(itemsInput: any[], locationsInput: any[]) {
     transactionOptions: null as any,
   };
   const matchesWhere = (item: any, where: any) => {
+    if (where.locationSectionKey !== undefined && (storageSectionKey(item.locationSection) || null) !== where.locationSectionKey) return false;
     if (typeof where.id === "string" && item.id !== where.id) return false;
     if (where.id?.in && !where.id.in.includes(item.id)) return false;
     if (where.id?.not && item.id === where.id.not) return false;

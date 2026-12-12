@@ -1,3 +1,4 @@
+import { storageSectionKey } from "./storage-layout";
 import { Prisma, PrismaClient, TradeStatus } from "@prisma/client";
 import { rememberStorageMove } from "./storage-move-undo";
 import { normalizeLocationSection } from "./inventory-locations";
@@ -31,7 +32,7 @@ export function planStorageMove<T extends ExpectedStorageStack>(
       throw new Error("Selected copy amounts changed or are invalid. Refresh and select again.");
     if (
       row.locationId === destinationId &&
-      normalizeLocationSection(row.locationSection) === section
+      storageSectionKey(row.locationSection) === storageSectionKey(section)
     )
       return [];
     if (requested === 0) return [];
@@ -177,7 +178,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
       let remaining = group.quantity;
       for (const row of groupRows) {
         const atDestination = row.locationId === destination.id &&
-          normalizeLocationSection(row.locationSection) === section;
+          storageSectionKey(row.locationSection) === storageSectionKey(section);
         selectedQuantities[row.id] = atDestination ? 0 :
           Math.min(remaining, row.quantity);
         if (!atDestination) remaining -= selectedQuantities[row.id];

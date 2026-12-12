@@ -1,4 +1,5 @@
 "use client";
+import { storageSectionKey } from "@/lib/storage-layout";
 import type {CSSProperties} from "react";
 import { ScanToolbar, ScanGroup, ScanCardWorkspace } from "./ScanToolbar";
 import reviewStyles from "./AcquisitionReview.module.css";
@@ -441,7 +442,7 @@ export function AcquisitionCapture({
   const displayLocations = (countedScanner || capacityFilter) && scannerCapacity?.locationId === locationId && scannerCapacity.destination && !capacityError
     ? locations.map(location => location.id === locationId ? scannerCapacity.destination! : location) : locations;
   const destination = displayLocations.find((l) => l.id === locationId);
-  const selectedSection = destination?.sections.find((s) => s.name === section);
+  const selectedSection = destination?.sections.find((s) => storageSectionKey(s.name) === storageSectionKey(section));
   const limits = [
     destination?.capacity == null
       ? null
@@ -450,7 +451,7 @@ export function AcquisitionCapture({
       ? null
       : Math.max(0, selectedSection.capacity - selectedSection.quantity),
   ].filter((n): n is number => n !== null);
-  const capacityReady = !countedScanner || scannerCapacity?.locationId === locationId && scannerCapacity?.section === section && !capacityError;
+  const capacityReady = !countedScanner || scannerCapacity?.locationId === locationId && storageSectionKey(scannerCapacity?.section) === storageSectionKey(section) && !capacityError;
   const remaining = countedScanner && capacityReady ? scannerCapacity!.remaining : limits.length ? Math.min(...limits) : null;
   const needsNextSection = !!initialSetup?.nextSectionRequired && !section.trim();
   useEffect(() => {

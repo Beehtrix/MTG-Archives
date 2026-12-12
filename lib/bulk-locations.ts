@@ -1,3 +1,4 @@
+import { storageSectionKey } from "./storage-layout";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { HandoffError } from "./card-handoffs";
@@ -65,7 +66,7 @@ export async function bulkDestinations(tx: Db, ownerId: string) {
         sections: layout.sections.map((section) => ({
           ...section,
           used: groups
-            .filter((group) => group.locationSection === section.name)
+            .filter((group) => storageSectionKey(group.locationSection) === storageSectionKey(section.name))
             .reduce((n, g) => n + (g._sum.quantity ?? 0), 0),
         })),
       };

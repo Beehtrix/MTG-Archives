@@ -51,7 +51,7 @@ test("capacity validation rejects malformed, fractional, huge, duplicate and bla
     undefined,
   ])
     assert.throws(() => validateStorageLayout({ capacity, sections: [] }));
-  for (const names of [[""], ["A", "a"], [" x ", "x"], ["a".repeat(101)]])
+  for (const names of [[""], ["A", "a"], ["Box  A", "box A"], [" x ", "x"], ["a".repeat(101)]])
     assert.throws(() =>
       validateStorageLayout({
         capacity: null,

@@ -1,3 +1,4 @@
+import { storageSectionKey } from "./storage-layout";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { StorageLocation } from "./storage-sections";
 import { lockAndReadInventoryCapacity } from "./inventory-capacity";
@@ -75,7 +76,7 @@ export async function readScannerCapacity(tx: Prisma.TransactionClient, input: {
     pendingTotal += pending;
     const section = normalizeLocationSection(session.section);
     pendingSections.set(section, (pendingSections.get(section) ?? 0) + pending);
-    if (section === capacity.section) pendingSection += pending;
+    if (storageSectionKey(section) === storageSectionKey(capacity.section)) pendingSection += pending;
   }
   const limits = [capacity.totalCapacity === null ? null : capacity.totalCapacity - capacity.totalQuantity - pendingTotal,
     capacity.sectionCapacity === null ? null : capacity.sectionCapacity - capacity.sectionQuantity - pendingSection]

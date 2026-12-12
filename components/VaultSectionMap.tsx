@@ -1,4 +1,5 @@
 "use client";
+import { storageSectionKey } from "@/lib/storage-layout";
 
 import { useEffect, useRef } from "react";
 
@@ -148,7 +149,7 @@ export function VaultSectionMap({
               0,
               (section.capacity ?? 0) - section.quantity,
             );
-            const active = activeSection === section.name;
+            const active = activeSection != null && storageSectionKey(activeSection) === storageSectionKey(section.name);
             return (
               <div
                 key={section.name}
@@ -217,11 +218,11 @@ export function VaultSectionMap({
         {[{ name: "", quantity: unsectioned }, ...extra].map((section) => (
           <div
             key={section.name}
-            className={`min-w-32 max-w-full space-y-1 break-words rounded border px-2 py-1 ${activeSection === section.name ? "border-[var(--app-accent)] bg-[var(--app-accent-soft)]" : "border-[var(--app-border)]"}`}
+            className={`min-w-32 max-w-full space-y-1 break-words rounded border px-2 py-1 ${activeSection != null && storageSectionKey(activeSection) === storageSectionKey(section.name) ? "border-[var(--app-accent)] bg-[var(--app-accent-soft)]" : "border-[var(--app-border)]"}`}
           >
             <a
               href={vaultSectionHref(location.id, section.name, query)}
-              aria-current={activeSection === section.name ? "page" : undefined}
+              aria-current={activeSection != null && storageSectionKey(activeSection) === storageSectionKey(section.name) ? "page" : undefined}
               className="block min-h-9 py-1 text-sm text-[var(--app-link)] underline underline-offset-4"
             >
               {section.name || "Unsectioned"} ·{" "}

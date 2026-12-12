@@ -93,9 +93,8 @@ test("inventory section filter matches on-demand placement labels", () => {
   });
 
   assert.equal(filters.locationSection, "Section 2");
-  assert.deepEqual(where.locationSection, {
-    contains: "Section 2",
-    mode: "insensitive",
+  assert.deepEqual(where.locationSectionKey, {
+    contains: "section 2",
   });
 });
 

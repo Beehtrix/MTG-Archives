@@ -2,6 +2,14 @@ export type StorageLayout = {
   capacity: number | null;
   sections: { name: string; capacity: number | null }[];
 };
+export function storageSectionName(value: string | null | undefined) {
+  return (value ?? "").trim().replace(/\s+/g, " ");
+}
+
+export function storageSectionKey(value: string | null | undefined) {
+  return storageSectionName(value).toLowerCase();
+}
+
 export const MAX_STORAGE_SECTIONS = 100;
 export function defaultStorageLayout(type?: string | null): StorageLayout {
   return {
@@ -18,6 +26,10 @@ export function defaultStorageLayout(type?: string | null): StorageLayout {
 
 // Strict write boundary: no coercion, duplicate/empty names or nonfinite counts.
 export function validateStorageLayout(value: unknown): StorageLayout {
+  return parseStorageLayout(value, false);
+}
+
+function parseStorageLayout(value: unknown, mergeLegacySections: boolean): StorageLayout {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Choose a storage layout.");
   const input = value as Record<string, unknown>;
@@ -39,23 +51,26 @@ export function validateStorageLayout(value: unknown): StorageLayout {
     input.sections.length > MAX_STORAGE_SECTIONS
   )
     throw new Error(`Use at most ${MAX_STORAGE_SECTIONS} default sections.`);
-  const names = new Set<string>();
-  const sections = input.sections.map((row: unknown) => {
+  const sections = new Map<string, StorageLayout["sections"][number]>();
+  for (const row of input.sections) {
     if (!row || typeof row !== "object") throw new Error("Invalid section.");
     const section = row as Record<string, unknown>;
-    if (
-      typeof section.name !== "string" ||
-      !section.name.trim() ||
-      section.name.trim().length > 100
-    )
+    const name = typeof section.name === "string" ? storageSectionName(section.name) : "";
+    if (!name || name.length > 100)
       throw new Error("Each section needs a name of 1–100 characters.");
-    const name = section.name.trim();
-    const key = name.toLocaleLowerCase();
-    if (names.has(key)) throw new Error("Section names must be unique.");
-    names.add(key);
-    return { name, capacity: capacity(section.capacity) };
-  });
-  return { capacity: capacity(input.capacity), sections };
+    const key = storageSectionKey(name);
+    const limit = capacity(section.capacity);
+    const existing = sections.get(key);
+    if (existing) {
+      if (!mergeLegacySections) throw new Error("Section names must be unique.");
+      // Both labels now identify one section. Honor the tighter configured limit.
+      if (limit !== null && (existing.capacity === null || limit < existing.capacity))
+        existing.capacity = limit;
+    } else {
+      sections.set(key, { name, capacity: limit });
+    }
+  }
+  return { capacity: capacity(input.capacity), sections: [...sections.values()] };
 }
 export function readStorageLayout(
   value: unknown,
@@ -63,7 +78,7 @@ export function readStorageLayout(
 ): StorageLayout {
   return value == null
     ? defaultStorageLayout(type)
-    : validateStorageLayout(value);
+    : parseStorageLayout(value, true);
 }
 export function storageLayoutFromForm(fd: FormData): StorageLayout | undefined {
   const raw = fd.get("storageLayout");

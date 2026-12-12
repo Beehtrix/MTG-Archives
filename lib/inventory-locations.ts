@@ -1,3 +1,4 @@
+import { storageSectionName, storageSectionKey } from "./storage-layout";
 import {
   FoilStatus,
   InventoryItem,
@@ -399,9 +400,7 @@ export function locationSummary(
 }
 
 export function normalizeLocationSection(value: unknown) {
-  const section = String(value ?? "")
-    .trim()
-    .replace(/\s+/g, " ");
+  const section = storageSectionName(String(value ?? ""));
   if (section.length > 100) {
     throw new Error("Section must be 100 characters or fewer.");
   }
@@ -735,7 +734,7 @@ export async function moveInventoryQuantity(
         },
         language: source.language,
         locationId: input.toLocationId,
-        locationSection: toLocationSection,
+        locationSectionKey: storageSectionKey(toLocationSection) || null,
         quantity: { gt: 0 },
       },
     });
@@ -830,7 +829,7 @@ function stackMergeWhere(
     },
     language: target.language,
     locationId: target.locationId,
-    locationSection: normalizeLocationSection(target.locationSection),
+    locationSectionKey: storageSectionKey(target.locationSection) || null,
     quantity: { gt: 0 },
   };
 }
@@ -1182,8 +1181,8 @@ export async function moveInventoryQuantityBetweenLocations(
     );
     if (
       source.locationId === input.destinationLocationId &&
-      normalizeLocationSection(source.locationSection) ===
-        destinationLocationSection
+      storageSectionKey(source.locationSection) ===
+        storageSectionKey(destinationLocationSection)
     ) {
       throw new Error("Cannot move cards to the same location and section.");
     }
@@ -1246,7 +1245,7 @@ export async function moveInventoryQuantityBetweenLocations(
         },
         language: source.language,
         locationId: destination.id,
-        locationSection: destinationLocationSection,
+        locationSectionKey: storageSectionKey(destinationLocationSection) || null,
         quantity: { gt: 0 },
       },
     });
@@ -1694,8 +1693,8 @@ export async function bulkMoveInventoryToLocation(
           throw new Error("Inventory quantity must be positive.");
         if (
           item.locationId === destination.id &&
-          normalizeLocationSection(item.locationSection) ===
-            destinationLocationSection
+          storageSectionKey(item.locationSection) ===
+            storageSectionKey(destinationLocationSection)
         ) {
           skippedEntries += 1;
           return false;
@@ -1716,7 +1715,7 @@ export async function bulkMoveInventoryToLocation(
         where: {
           currentOwnerId: destination.ownerPlayerId,
           locationId: destination.id,
-          locationSection: destinationLocationSection,
+          locationSectionKey: storageSectionKey(destinationLocationSection) || null,
           quantity: { gt: 0 },
         },
         select: {

@@ -1,3 +1,4 @@
+import { storageSectionKey } from "./storage-layout";
 import { cardNameContains } from "./card-name-search";
 import {
   FoilStatus,
@@ -399,14 +400,10 @@ export function buildInventoryWhereFromFilters(
       ),
     });
   if (filters.locationSectionMatch === "empty") {
-    appendAnd(where, {
-      OR: [{ locationSection: null }, { locationSection: "" }],
-    });
+    where.locationSectionKey = null;
   } else if (filters.locationSection) {
-    where.locationSection =
-      filters.locationSectionMatch === "exact"
-        ? { equals: filters.locationSection }
-        : { contains: filters.locationSection, mode: "insensitive" };
+    const key = storageSectionKey(filters.locationSection);
+    where.locationSectionKey = filters.locationSectionMatch === "exact" ? key : { contains: key };
   }
   if (filters.commitment === "available")
     appendAnd(where, {

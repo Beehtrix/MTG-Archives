@@ -1,3 +1,4 @@
+import { storageSectionKey } from "./storage-layout";
 import type { PrismaClient } from "@prisma/client";
 import { newScanBatchDefaults } from "./acquisition-review";
 import { getAcquisitionSession } from "./acquisition-store";
@@ -81,8 +82,8 @@ export function currentScannerContinuation(
   const section = previous.section;
   if (
     section &&
-    !location.sections.some((s) => s.name === section) &&
-    !location.defaultSectionNames?.includes(section)
+    !location.sections.some((s) => storageSectionKey(s.name) === storageSectionKey(section)) &&
+    !location.defaultSectionNames?.some(name => storageSectionKey(name) === storageSectionKey(section))
   )
     return {
       setup: { ...previous, section: "" },

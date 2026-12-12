@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { locationIsBulk } from "./pull-scope";
-import { readStorageLayout } from "./storage-layout";
+import { readStorageLayout, storageSectionKey } from "./storage-layout";
 import {
   bulkActionInput,
   bulkSettingsInput,
@@ -158,7 +158,7 @@ async function bulkDestination(
   const layout = readStorageLayout(target.storageLayout, target.type);
   if (
     input.destinationSection &&
-    !layout.sections.some((row) => row.name === input.destinationSection)
+    !layout.sections.some((row) => storageSectionKey(row.name) === storageSectionKey(input.destinationSection))
   )
     throw new HandoffError("Choose an existing destination section.");
   const targetSection = input.destinationSection || null;

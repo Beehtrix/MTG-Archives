@@ -1,4 +1,5 @@
 "use client";
+import { storageSectionKey } from "@/lib/storage-layout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PullWorkspace } from "./PullWorkspace";
@@ -293,7 +294,7 @@ export function BulkCleanup({
     (row) => row.id === resolvedDestinationId,
   );
   const section = destination?.sections.find(
-    (row) => row.name === destinationSection,
+    (row) => storageSectionKey(row.name) === storageSectionKey(destinationSection),
   );
   const remaining = destination
     ? Math.max(

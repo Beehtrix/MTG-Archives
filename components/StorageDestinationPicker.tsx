@@ -1,4 +1,5 @@
 "use client";
+import { storageSectionKey } from "@/lib/storage-layout";
 
 import { useId, useRef, useState } from "react";
 import {
@@ -67,7 +68,7 @@ export function StorageDestinationPicker({
   const results = matches.slice(0, 30);
   const activeIndex = Math.min(active, Math.max(0, results.length - 1));
   const selectedSection = destination?.sections.find(
-    (s) => s.name === section.trim(),
+    (s) => storageSectionKey(s.name) === storageSectionKey(section),
   );
   const projected =
     selectedSection && incomingQuantity !== undefined
@@ -273,7 +274,7 @@ export function StorageDestinationPicker({
               <button
                 key={s.name}
                 type="button"
-                aria-pressed={section === s.name}
+                aria-pressed={storageSectionKey(section) === storageSectionKey(s.name)}
                 disabled={disabled}
                 onClick={() => {
                   onSectionChange(s.name);
@@ -281,7 +282,7 @@ export function StorageDestinationPicker({
                 }}
                 className={cn(
                   "min-w-0 rounded-lg border p-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--app-focus)]",
-                  section === s.name
+                  storageSectionKey(section) === storageSectionKey(s.name)
                     ? "border-[var(--app-accent)] bg-[var(--app-accent-soft)]"
                     : "border-[var(--app-border)] hover:bg-[var(--app-surface-3)]",
                 )}
@@ -289,7 +290,7 @@ export function StorageDestinationPicker({
                 <span className="flex justify-between gap-1 break-words text-sm font-semibold">
                   {s.name}
                   <span aria-hidden="true">
-                    {section === s.name ? "✓" : ""}
+                    {storageSectionKey(section) === storageSectionKey(s.name) ? "✓" : ""}
                   </span>
                 </span>
                 <span className="mt-1 block text-xs text-[var(--app-muted)]">
