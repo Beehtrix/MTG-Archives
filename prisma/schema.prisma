@@ -446,7 +446,19 @@ model PointCategory {
   active       Boolean @default(true)
 }
 
+model CardQueryText {
+  id     BigInt @id @default(autoincrement())
+  cardId String
+  card   Card   @relation(fields: [cardId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  field  String
+  value  String
+
+  @@index([cardId])
+  @@index([value(ops: raw("gin_trgm_ops"))], type: Gin, map: "CardQueryText_value_trgm_idx")
+}
+
 model Card {
+  queryTexts CardQueryText[]
   openedLeagueCopies LeagueOpeningCopy[] @relation("OpenedLeaguePrinting")
   previousLeaguePrintings LeaguePrintingCorrection[] @relation("PreviousLeaguePrinting")
   correctedLeaguePrintings LeaguePrintingCorrection[] @relation("CorrectedLeaguePrinting")

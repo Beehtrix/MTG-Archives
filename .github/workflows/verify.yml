@@ -315,6 +315,8 @@ jobs:
         run: npx tsx scripts/verify-card-price-preservation.ts
       - name: Real database concurrency, rollback, retry, audit and undo checks
         run: npx tsx scripts/verify-import-commit.ts
+      - name: Indexed inventory text, face fallbacks and ownership
+        run: npx tsx scripts/verify-inventory-query-text.ts
       - name: Card Hunt preferences, reservations, ownership and read-only conservation
         run: npx tsx scripts/verify-card-hunt.ts
       - name: Collector deck ownership, tokens and read-only conservation
