@@ -1,6 +1,6 @@
 ## Current - Commit large CSV batches, December 12, 2026
 
-Sole laptop worker on fix/1125-chunk-import-commits for #1125, stacked on #1249. A 5,000-row confirmation previously rolled back at the transaction deadline. The change freezes the candidate IDs, validates row quantities at intake and writes at most 100 rows per serializable transaction. Each completed chunk records durable progress. Hosted PostgreSQL regression, 10,000-row browser qualification and individual merge approval are pending.
+Sole laptop worker on fix/1125-chunk-import-commits, stacked on #1249. Product 2a87b99d passed all ten hosted checks, including both writer orders with acquisition. In cumulative image 1e5373ee the previously failing 5,000-ready-row batch committed 10,000 copies on phone in 67.3 s. A 10,000-row desktop batch committed 20,000 copies in 151.7 s. Each had exactly one audit and receipt per row, visible partial progress and a reachable final receipt page. Both layouts uploaded a quantity of 2,147,483,648 and received a parse error with zero copies written. The PostgreSQL regression proves interruption and retry, stale confirmation and exact-once writes. The runtime test used synthetic data. Individual merge approval is pending.
 
 ## Current - Large CSV batch review, December 12, 2026
 
