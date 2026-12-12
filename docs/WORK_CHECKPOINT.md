@@ -1,3 +1,7 @@
+## Current - Initial administrator provisioning, December 12, 2026
+
+Sole laptop worker on fix/1177-bootstrap-once for #1177 from 2c596fcc. Scope covers fresh credentials, durable first-install state, concurrent starts and ordinary upgrades after account renames. #1153 retains its separate decision about historical grants. PR #1246 product 8e9e9623 passed ten hosted checks. Local PostgreSQL verified concurrent first provisioning, an unsuccessful first start followed by a successful retry, rename and deletion. The ordinary entrypoint twice served /login after upgrading a populated database, with the seed unset and an identical user-row fingerprint. Both Compose templates resolved without seed defaults. Cumulative image 9d066d9d includes this startup code. The PR tracks final CI and individual merge approval.
+
 ## Current - Pasted Card Hunt face names, December 12, 2026
 
 Sole laptop worker on `fix/1171-hunt-face-names` from `2c596fcc` for #1171. Deck import and Card Hunt share face-name matching for catalog discovery, allocation and confirmation. Validation covers complete names, both faces, identifiers, quantities and owner visibility. PR #1245 product 9d6132f5 passed all ten hosted checks. Local PostgreSQL verified both faces and complete rollback across 108 tables. On cumulative b570d662 at widths 1366 and 390, each face and the full name found both copies, asking for both faces left two short, and a partial name found none. The fixture was isolated from the review database. The final PR head requires hosted CI and individual merge approval.

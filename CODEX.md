@@ -29,10 +29,7 @@ Local app URL:
 
 - http://127.0.0.1:13001
 
-Local admin login:
-
-- Username: admin
-- Password: admin123
+Use the established local administrator login. Fresh installs require an explicit temporary `SEED_ADMIN_PASSWORD`.
 
 Test commands:
 

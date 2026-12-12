@@ -135,6 +135,10 @@ enum NotificationDeliveryAttemptStatus {
   FAILED
 }
 
+model InitialAdminProvisioning {
+  id Int @id
+}
+
 model User {
   handoffRejections CardHandoffRejection[]
   storageMoveUndo StorageMoveUndo?
