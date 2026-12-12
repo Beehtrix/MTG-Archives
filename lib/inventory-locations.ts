@@ -94,6 +94,10 @@ export function assertValidLocationName(name: string) {
   return trimmed.replace(/\s+/g, " ");
 }
 
+export function isDefaultInventoryLocation(location: { normalizedName: string; parentLocationId: string | null }) {
+  return location.parentLocationId === null && location.normalizedName === "unassigned";
+}
+
 export async function ensureDefaultLocation(
   prisma: PrismaClient | Prisma.TransactionClient,
   ownerPlayerId: string,
@@ -105,7 +109,15 @@ export async function ensureDefaultLocation(
       normalizedName: "unassigned",
     },
   });
-  if (existing) return existing;
+  if (existing) {
+    if (existing.active === false && !existing.systemManaged && existing.kind === InventoryLocationKind.NORMAL) {
+      return prisma.inventoryLocation.update({
+        where: { id: existing.id, ownerPlayerId, parentLocationId: null, normalizedName: "unassigned" },
+        data: { active: true },
+      });
+    }
+    return existing;
+  }
   return prisma.inventoryLocation.create({
     data: {
       ownerPlayerId,
@@ -261,6 +273,10 @@ export async function updateLocation(
     throw new Error(
       "Deck locations are system-managed and cannot be edited here.",
     );
+  }
+  if (isDefaultInventoryLocation(existing)) {
+    if (name !== existing.name) throw new Error("The default Unassigned location cannot be renamed.");
+    if (input.active === false) throw new Error("The default Unassigned location must remain active.");
   }
   if (input.active === false) {
     const activeChildCount = await prisma.inventoryLocation.count({
