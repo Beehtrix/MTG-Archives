@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { getImportReviewSummary, importableStatuses, type ImportReviewFilter } from "./import-review";
 
+import { normalizeLocationName } from "./inventory-locations";
+
 const pageSize = 100;
 const bucket = Prisma.sql`CASE
   WHEN i.status = 'imported' THEN 'committed'
@@ -93,4 +95,25 @@ export async function readImportReviewPage(db: Prisma.TransactionClient, batchId
     select:{...reviewRow, resolutionAttempts:{orderBy:{attemptedAt:"desc"},take:10,select:{id:true, mode:true, resolutionMethod:true, confidence:true, previousStatus:true, newStatus:true, queryUsed:true, message:true}}}}) : null;
   return {items, summary, statusCounts, undoPreview, readyCopyCount, filterCounts, resolverItem, firstProblemItem,
     pagination:{page,totalPages,total,from:total ? skip+1 : 0,to:skip+items.length}};
+}
+
+/** Read consent inputs only for ready rows whose CSV destination is unavailable. */
+export async function readUnavailableImportLocations(
+  db: Prisma.TransactionClient, batchId: string, locations: { normalizedName: string }[],
+) {
+  const namedReadyRows = Prisma.sql`FROM "ImportBatchItem" i
+    WHERE i."importBatchId" = ${batchId} AND ${bucket} = 'resolved'
+      AND i."parsedRowJson"->>'locationName' <> ''`;
+  const names = await db.$queryRaw<{name: string}[]>`
+    SELECT DISTINCT i."parsedRowJson"->>'locationName' AS name ${namedReadyRows}`;
+  const available = new Set(locations.map(location => location.normalizedName));
+  const missing = names.map(row => row.name).filter(name => name.trim() && !available.has(normalizeLocationName(name)));
+  if (!missing.length) return [];
+  return db.$queryRaw<{id: string; parsedRowJson: {locationName: string; quantity: number}}[]>`
+    SELECT i.id, jsonb_build_object('locationName', i."parsedRowJson"->'locationName',
+      'quantity', i."parsedRowJson"->'quantity') AS "parsedRowJson" ${namedReadyRows}
+      AND i."parsedRowJson"->>'locationName' = ANY(${missing}::text[])
+      AND CASE WHEN pg_input_is_valid(i."parsedRowJson"->>'quantity','double precision')
+        THEN (i."parsedRowJson"->>'quantity')::float8 > 0 AND (i."parsedRowJson"->>'quantity')::float8 < 'Infinity'::float8
+          AND trunc((i."parsedRowJson"->>'quantity')::float8) = (i."parsedRowJson"->>'quantity')::float8 ELSE false END`;
 }

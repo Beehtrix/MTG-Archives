@@ -1,7 +1,7 @@
 import { ServerListPagination } from "@/components/ServerListPagination";
-import { readImportReviewPage, readImportReviewStats } from "@/lib/import-review-page";
+import { readImportReviewPage, readImportReviewStats, readUnavailableImportLocations } from "@/lib/import-review-page";
 import { undoInventoryImport } from "@/lib/import-undo";
-import { commitImportBatch } from "@/lib/import-commit";
+import { commitImportBatch, ImportLocationReviewRequired, reviewImportLocations } from "@/lib/import-commit";
 export const dynamic = "force-dynamic";
 import Papa from "papaparse";
 import path from "node:path";
@@ -117,6 +117,8 @@ type SearchParams = {
   resolverQ?: string;
   status?: string;
   q?: string;
+  locationReview?: string;
+  fallbackRows?: string;
   singleCardAdded?: string;
   alreadyAdded?: string;
   addedItem?: string;
@@ -983,19 +985,29 @@ export default async function ImportsPage({
     );
     const actionIsAdmin = actionScope?.mode === "admin";
     const batchId = String(fd.get("batchId"));
-    await commitImportBatch(prisma, {
-      batchId,
-      actingUserId: actionUser.id,
-      playerId: actionUserWithPlayer?.playerId,
-      isAdmin: actionIsAdmin,
-      destinationLocationId: String(fd.get("destinationLocationId") || ""),
-      destinationLocationSection: String(
-        fd.get("destinationLocationSection") || "",
-      ),
-    });
+    const url = buildImportReviewUrl(batchId, getReturnReviewOptions(fd));
+    let fallbackRows: number;
+    try {
+      const result = await commitImportBatch(prisma, {
+        fallbackConfirmation: String(fd.get("fallbackConfirmation") || ""),
+        batchId,
+        actingUserId: actionUser.id,
+        playerId: actionUserWithPlayer?.playerId,
+        isAdmin: actionIsAdmin,
+        destinationLocationId: String(fd.get("destinationLocationId") || ""),
+        destinationLocationSection: String(
+          fd.get("destinationLocationSection") || "",
+        ),
+      });
+      fallbackRows = result.fallbackRows;
+    } catch (error) {
+      if (!(error instanceof ImportLocationReviewRequired)) throw error;
+      revalidatePath("/imports");
+      redirect(`${url}&locationReview=1`);
+    }
     revalidatePath("/imports");
     revalidatePath("/inventory");
-    redirect(buildImportReviewUrl(batchId, getReturnReviewOptions(fd)));
+    redirect(fallbackRows ? `${url}&fallbackRows=${fallbackRows}` : url);
   }
 
   const activeReviewFilter = normalizeImportReviewFilter(params.status);
@@ -1109,6 +1121,13 @@ export default async function ImportsPage({
           !location.systemManaged,
       )
     : [];
+  const locationReview = reviewImportLocations(
+    selectedBatch ? await readUnavailableImportLocations(prisma, selectedBatch.id, locationsForSelectedOwner) : [],
+    locationsForSelectedOwner,
+  );
+  const unavailableNames = [...new Set(locationReview.missing.values())];
+  const listedNames = unavailableNames.slice(0, 5).join(", ");
+  const otherNames = unavailableNames.length > 5 ? ` and ${unavailableNames.length - 5} more` : "";
   const selectedOwnerSectionSuggestions = selectedBatch
     ? (
         await prisma.inventoryItem.findMany({
@@ -1684,6 +1703,12 @@ export default async function ImportsPage({
           id="import-review"
           className={cn(filterPanelClass, "scroll-mt-4 space-y-4")}
         >
+          {params.locationReview === "1" && (
+            <p role="alert">Review the unavailable CSV locations and confirm the destination before committing.</p>
+          )}
+          {Number(params.fallbackRows) > 0 && (
+            <p role="status">{Number(params.fallbackRows)} CSV {Number(params.fallbackRows) === 1 ? "row used" : "rows used"} the confirmed fallback destination. Each row records where its copies went.</p>
+          )}
           <div>
             <h1 className="text-xl font-semibold">
               {selectedBatch.status === "IMPORTED"
@@ -2007,6 +2032,9 @@ export default async function ImportsPage({
                       <td>{parsed.language}</td>
                       <td>
                         {parsed.locationName || "—"}
+                        {locationReview.missing.has(item.id) && (
+                          <span className="block text-amber-300">Unavailable for this owner</span>
+                        )}
                         {parsed.locationSection
                           ? ` / ${parsed.locationSection}`
                           : ""}
@@ -2226,6 +2254,12 @@ export default async function ImportsPage({
                 value={activeReviewFilter}
               />
               <input type="hidden" name="returnQ" value={reviewSearch} />
+              {locationReview.confirmation && (
+                <label className="block rounded border border-amber-700 p-3">
+                  <input key={locationReview.confirmation} type="checkbox" name="fallbackConfirmation" value={locationReview.confirmation} required />{" "}
+                  Use the selected fallback destination for {locationReview.missing.size} ready {locationReview.missing.size === 1 ? "row" : "rows"} with unavailable CSV locations ({listedNames}{otherNames}).
+                </label>
+              )}
               <StorageDestinationFields
                 locations={importStorageLocations}
                 defaultLocationId={locationsForSelectedOwner[0]?.id}

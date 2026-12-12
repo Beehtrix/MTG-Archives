@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma } from "@prisma/client";
-import { commitImportBatch } from "../lib/import-commit";
+import { commitImportBatch, ImportLocationReviewRequired, reviewImportLocations } from "../lib/import-commit";
 import { undoInventoryImport } from "../lib/import-undo";
 import { verifyInventoryReceipts } from "./verify-inventory-receipts";
 import { verifyInventoryCapacity } from "./verify-inventory-capacity";
@@ -449,6 +449,38 @@ async function run() {
   console.log(
     "PASS: simultaneous receipts into an existing stack retry row-lock serialization conflicts",
   );
+  const locationsBatch = await batch("add", [{ quantity: 1 }, { quantity: 2 }]);
+  const locationRows = await rows(locationsBatch.id);
+  await db.importBatchItem.update({ where: { id: locationRows[1].id }, data: {
+    parsedRowJson: { ...(locationRows[1].parsedRowJson as Prisma.JsonObject), locationName: "Foreign shelf" },
+  } });
+  const otherShelf = await db.inventoryLocation.create({ data: {
+    ownerPlayerId: openerId, name: "Foreign shelf", normalizedName: "foreign shelf",
+  } });
+  try {
+    const action = { ...input, batchId: locationsBatch.id };
+    const stockBefore = await total();
+    const consent = reviewImportLocations(await rows(locationsBatch.id), []).confirmation!;
+    await assert.rejects(commitImportBatch(db, action), ImportLocationReviewRequired);
+    assert.equal(await total(), stockBefore);
+    const changed = await db.importBatchItem.findUniqueOrThrow({ where: { id: locationRows[1].id } });
+    await db.importBatchItem.update({ where: { id: changed.id }, data: {
+      parsedRowJson: { ...(changed.parsedRowJson as Prisma.JsonObject), locationName: "Missing binder" },
+    } });
+    await assert.rejects(commitImportBatch(db, { ...action, fallbackConfirmation: consent }), ImportLocationReviewRequired);
+    assert.equal(await total(), stockBefore);
+    const accepted = reviewImportLocations(await rows(locationsBatch.id), []).confirmation!;
+    const receipt = await commitImportBatch(db, { ...action, fallbackConfirmation: accepted });
+    assert.deepEqual(receipt, { committedRows: 2, fallbackRows: 1 });
+    const saved = await rows(locationsBatch.id);
+    assert.match(saved[1].message!, /Integrity shelf.*Missing binder.*confirmed fallback/);
+    assert.equal(await total(), stockBefore + 3);
+    assert.equal(await db.inventoryItem.count({ where: { locationId: otherShelf.id } }), 0);
+    assert.equal((await commitImportBatch(db, action)).fallbackRows, 0);
+  } finally {
+    await db.inventoryLocation.delete({ where: { id: otherShelf.id } });
+  }
+  console.log("PASS: unavailable CSV destinations need current confirmation, respect ownership and leave durable row receipts");
 }
 
 run()
