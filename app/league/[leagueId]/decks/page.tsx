@@ -14,7 +14,8 @@ import { deckFormatLabel } from "@/lib/decks";
 import { canonicalBrowseQuery } from "@/lib/list-browse";
 import { notFound, redirect } from "next/navigation";
 import { LeagueNav } from "@/components/league/LeagueNav";
-import { requireLogin } from "@/lib/auth";
+import { getAccessScope, requireLogin } from "@/lib/auth";
+import { DeckDeletionNotice } from "@/components/DeckDeletionNotice";
 import { prisma } from "@/lib/prisma";
 import { createLeagueDeck } from "../../actions";
 export default async function LeagueDecksPage({
@@ -74,6 +75,14 @@ export default async function LeagueDecksPage({
     (member) => member.userId === user.id,
   )!;
   const canAssignPlayers = myMembership.role === "ADMIN";
+  const undo = query.deletedDeck ? await prisma.deckListUndo.findFirst({
+    where: {
+      actorId: user.id, token: query.deletedDeck, expiresAt: { gt: new Date() },
+      deck: { path: ["leagueDeck", "leagueId"], equals: leagueId },
+      ...(canAssignPlayers || (await getAccessScope(user))?.mode === "admin" ? {} : { ownerId: user.id }),
+    },
+    select: { name: true, token: true, expiresAt: true },
+  }) : null;
   const { workspaceTags, deckTags } = sharedDeckLibraryTags(
     league.members.flatMap((member) =>
       member.decks.map((deck) => deck.archiveDeck),
@@ -116,6 +125,9 @@ export default async function LeagueDecksPage({
         active="decks"
         seasonInventory={!!league.seasonLocationTypeId}
       />
+      {query.deletedDeck && (
+        <DeckDeletionNotice receipt={undo ? { ...undo, expiresAt: undo.expiresAt.getTime() } : null} />
+      )}
       <header>
         <p className="break-words text-sm font-semibold uppercase tracking-[0.2em] text-cyan-300">
           {league.name}

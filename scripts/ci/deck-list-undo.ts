@@ -21,6 +21,43 @@ const remove = (actor = owner) => db.$transaction(async tx => {
 const undo = (token: string, actor = owner, elevated = false) =>
   db.$transaction(tx => restoreDeckList(tx, actor, token, elevated));
 
+async function leagueUndo() {
+  const league = await db.commanderLeague.create({ data: {
+    id: prefix, name: prefix, slug: prefix, year: 2026, createdByUserId: admin,
+    members: { create: [{ id: owner, userId: owner }, { id: admin, userId: admin, role: "ADMIN" }] },
+    rounds: { create: { id: prefix, monthNumber: 1, name: "Opening round", startDate: new Date(), endDate: new Date() } },
+  } });
+  const entry = await db.commanderLeagueDeck.create({ data: {
+    leagueId: league.id, memberId: owner, roundId: prefix, archiveDeckId: deckId, name: prefix,
+  } });
+  const leagueToken = (await remove(admin))!;
+  assert.ok(leagueToken);
+  await db.commanderLeagueMember.update({ where: { id: admin }, data: { role: "PLAYER" } });
+  await assert.rejects(undo(leagueToken, admin), DeckUndoConflict);
+  await db.commanderLeagueMember.update({ where: { id: admin }, data: { role: "ADMIN" } });
+  await db.commanderLeagueMember.update({ where: { id: owner }, data: { active: false } });
+  await assert.rejects(undo(leagueToken, admin), DeckUndoConflict);
+  await db.commanderLeagueMember.update({ where: { id: owner }, data: { active: true } });
+  const replacement = await db.deck.create({ data: { ownerUserId: owner, name: "Replacement",
+    commanderLeagueDeck: { create: { leagueId: league.id, memberId: owner, roundId: prefix, name: "Replacement" } } } });
+  await assert.rejects(undo(leagueToken, admin), DeckUndoConflict);
+  assert.equal(await list(), null);
+  assert.ok(await db.deck.findUnique({ where: { id: replacement.id } }));
+  await db.deck.delete({ where: { id: replacement.id } });
+  await undo(leagueToken, admin);
+  assert.deepEqual(await db.commanderLeagueDeck.findUnique({ where: { id: entry.id } }), entry);
+  const game = await db.commanderLeagueGame.create({ data: {
+    leagueId: league.id, roundId: prefix, createdByUserId: admin, playedAt: new Date(),
+    participants: { create: { memberId: owner, result: "WIN", pointsAwarded: 3,
+      deckSubmission: { create: { sourceLeagueDeckId: entry.id, deckName: prefix } } } },
+  } });
+  await assert.rejects(remove(owner), /locked.*recorded match/);
+  assert.ok(await list());
+  await db.commanderLeagueGame.delete({ where: { id: game.id } });
+  await db.commanderLeagueDeck.delete({ where: { id: entry.id } });
+  console.log("League undo preserved IDs and the monthly slot, rechecked both memberships and protected recorded matches.");
+}
+
 async function main() {
   for (const id of [owner, admin]) {
     await db.player.create({ data: { id, name: id, displayName: id } });
@@ -58,6 +95,8 @@ async function main() {
   await undo(adminToken, admin, true);
   assert.deepEqual(await list(), original);
 
+  await leagueUndo();
+  assert.deepEqual(await list(), original);
   const timed = (await remove())!;
   await db.deckListUndo.update({ where: { token: timed }, data: { expiresAt: new Date(0) } });
   await assert.rejects(undo(timed), DeckUndoConflict);
@@ -69,6 +108,8 @@ async function main() {
 }
 
 main().finally(async () => {
+  await db.commanderLeagueGame.deleteMany({ where: { leagueId: prefix } });
+  await db.commanderLeague.deleteMany({ where: { id: prefix } });
   await db.trade.deleteMany({ where: { id: tradeId } });
   await db.user.deleteMany({ where: { id: { in: [owner, admin] } } });
   await db.player.deleteMany({ where: { id: { in: [owner, admin] } } });

@@ -450,7 +450,7 @@ export async function deleteDeck(fd: FormData) {
         "Type DELETE to confirm returning committed inventory and deleting this deck.",
       );
     }
-    const token = await captureDeckList(tx, deckId, user.id);
+    const token = await captureDeckList(tx, deckId, user.id, adminMode);
     if (ownerPlayerId && committedQuantity > 0) {
       await returnCommittedInventoryFromDeckTx(tx, {
         actorUserId: user.id,
@@ -483,11 +483,12 @@ export async function deleteDeck(fd: FormData) {
   });
   revalidatePath("/decks");
   const league = deck.commanderLeagueDeck?.league;
+  const deletedQuery = undoToken ? '?deletedDeck=' + encodeURIComponent(undoToken) : '';
   if (league?.members.length) {
     revalidatePath(`/league/${league.id}/decks`);
-    redirect(`/league/${league.id}/decks`);
+    redirect(`/league/${league.id}/decks${deletedQuery}`);
   }
-  redirect(undoToken ? '/decks?deletedDeck=' + encodeURIComponent(undoToken) : '/decks');
+  redirect('/decks' + deletedQuery);
 }
 
 export async function undoDeckDeletion(fd: FormData) {
@@ -506,6 +507,12 @@ export async function undoDeckDeletion(fd: FormData) {
   }
   revalidatePath("/decks");
   revalidatePath('/decks/' + deckId);
+  const leagueDeck = await prisma.commanderLeagueDeck.findUnique({ where: { archiveDeckId: deckId },
+    select: { id: true, leagueId: true, league: { select: { members: { where: { userId: user.id, active: true }, select: { id: true } } } } } });
+  if (leagueDeck) {
+    revalidatePath(`/league/${leagueDeck.leagueId}/decks`);
+    if (leagueDeck.league.members.length) redirect(`/league/${leagueDeck.leagueId}/decks/${leagueDeck.id}`);
+  }
   redirect('/decks/' + deckId);
 }
 

@@ -1,3 +1,7 @@
+## Current - League deck deletion undo, December 12, 2026
+
+The sole laptop worker is continuing #1167 on feature/1167-league-deck-undo from 9f303336. The League deck list offers the same five-minute deletion undo as the ordinary Deck Library. Restore checks membership, current authority and the original monthly slot. Recorded match decks stay locked. The inventory bulk undo is tracked in #1282. Returning stock from a deleted physical deck remains open. Hosted PostgreSQL and desktop and phone qualification are pending.
+
 ## Current - Approved remaining PR integration, December 12, 2026
 
 Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.
