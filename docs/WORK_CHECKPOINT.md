@@ -1,6 +1,6 @@
 ## Current - Viewer-local dates and times, December 12, 2026
 
-Sole laptop worker on fix/1138-viewer-local-times from 2c596fcc for #1138. The shared ViewerTime component uses an ISO instant during initial render and the viewer’s browser locale and zone after hydration. Calendar dates and explicitly UTC operational evidence keep their meaning. Multiple time zones, desktop/phone workflow checks and exact-head CI are pending.
+Sole laptop worker on fix/1138-viewer-local-times from 2c596fcc for #1138. The shared ViewerTime component uses an ISO instant during initial render and the viewer’s browser locale and zone after hydration. Calendar dates and explicitly UTC operational evidence keep their meaning. PR #1259 passed local production build and browser review. The same 01:30 UTC instant appeared on December 9 at 7:30 PM in Chicago and December 10 at 10:30 AM in Tokyo. Server HTML carried the ISO instant. Deck Library showed the corresponding local day, and the other main routes passed without hydration errors at 1366px and 390px. CI at the corrected product head passed. Individual approval is pending.
 
 ## Current - Commander League 2027, December 10, 2026
 
