@@ -160,3 +160,13 @@ test("MTGJSON pricing history stays off main inventory page load surfaces", () =
   assert.match(compose, /pricing-worker/);
   assert.match(compose, /pricing-postgres/);
 });
+
+
+test("Scryfall USD precedes an unselected provider and strict finishes stay separate", () => {
+  const prices = {usd: "2.40", mtgjson: {cardmarket: {normal: {retail: {EUR: {amount: 1.5}}}}}};
+  const preference = {preferredProvider: "tcgplayer", strictFinish: true};
+  assert.equal(selectPreferredCardPrice([], prices, preference)?.amount, 2.4);
+  assert.equal(selectPreferredCardPrice([], prices, {...preference, finish: "foil"}), null);
+  assert.equal(selectPreferredCardPrice([], {mtgjson: prices.mtgjson}, preference)?.currency, "EUR");
+  assert.equal(selectPreferredCardPrice([], prices, {preferredProvider: "cardmarket"})?.currency, "EUR");
+});

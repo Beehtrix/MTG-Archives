@@ -62,17 +62,15 @@ function mtgjsonCurrentPrice(
   preferredProvider: string,
   finish = "normal",
   strictFinish = false,
+  otherProviders = false,
 ): SelectedPrice | null {
   const values = (prices ?? {}) as Record<string, any>;
   const mtgjson = values.mtgjson;
   if (!mtgjson || typeof mtgjson !== "object") return null;
 
-  const providers = [
-    preferredProvider,
-    ...Object.keys(mtgjson).filter(
-      (provider) => provider !== preferredProvider,
-    ),
-  ];
+  const providers = otherProviders
+    ? Object.keys(mtgjson).filter(provider => provider !== preferredProvider)
+    : [preferredProvider];
 
   for (const provider of providers) {
     const providerPrices = mtgjson[provider];
@@ -135,7 +133,9 @@ export function selectPreferredCardPrice(
     );
     if (selected) return selected;
   }
-  return scryfallFallbackPrice(cardPrices, options.finish, options.strictFinish);
+  const fallback = scryfallFallbackPrice(cardPrices, options.finish, options.strictFinish);
+  if (fallback || preferredProvider === "scryfall") return fallback;
+  return mtgjsonCurrentPrice(cardPrices, preferredProvider, options.finish, options.strictFinish, true);
 }
 
 export function formatSelectedPrice(price: SelectedPrice | null) {
