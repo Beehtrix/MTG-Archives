@@ -9,6 +9,7 @@ import { CardDetailDrawer } from "./CardDetailDrawer";
 import { WishlistBulkActions } from "./WishlistBulkActions";
 import { wishlistSelectionRow, type WishlistSelectionRow } from "@/lib/wishlist-selection";
 import Link from "next/link";
+import { PrintingPicker } from "./PrintingPicker";
 import { useMemo, useState } from "react";
 import {
   ColumnDef,
@@ -47,7 +48,6 @@ import {
   filterFieldClass,
   filterInputClass,
   filterPrimaryButtonClass,
-  filterSelectClass,
 } from "./filterStyles";
 
 type WishlistTableRow = WishlistGroup & {
@@ -220,25 +220,24 @@ function WishlistPrintingPicker({
             <input key={name} type="hidden" name={name} value={value} />
           ))}
           <input type="hidden" name="cardId" value={selected?.cardId || ""} />
-          <select
-            value={selected?.cardId || ""}
-            onChange={(event) =>
-              setSelected(
-                results.find(
-                  (result) => result.cardId === event.target.value,
-                ) ?? null,
-              )
-            }
-            className={filterSelectClass}
-          >
-            {results.map((result) => (
-              <option key={result.cardId} value={result.cardId}>
-                {result.name} — {result.setCode.toUpperCase()} #
-                {result.collectorNumber} · owned {result.ownedExactQuantity} (+
-                {result.ownedOtherPrintingQuantity} other) · {result.priceLabel}
-              </option>
-            ))}
-          </select>
+          <div className="min-w-0 space-y-2">
+            <PrintingPicker
+              label="Wishlist printings"
+              selectedKey={selected?.cardId}
+              onChoose={setSelected}
+              stock={{ scope: "personal" }}
+              options={results.map(result => ({
+                key: result.cardId, cardId: result.cardId, item: result,
+                name: result.name, setCode: result.setCode, number: result.collectorNumber,
+                image: result.imageUri, finish: result.finishes.join(" / "),
+                details: <>{result.ownedOtherPrintingQuantity} owned in other printings
+                  {" \u00b7 "}{result.priceLabel}</>,
+              }))}
+            />
+            {selected && <p className="text-sm" aria-live="polite">
+              Selected: {selected.name} ({selected.setCode.toUpperCase()} #{selected.collectorNumber})
+            </p>}
+          </div>
           <SubmitButton
             pendingLabel="Changing…"
             className={cn(

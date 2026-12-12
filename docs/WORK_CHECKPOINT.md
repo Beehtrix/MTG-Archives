@@ -1,3 +1,7 @@
+## Current - owner Wishlist printing selection, December 11, 2026
+
+Sole laptop worker on `feature/1169-wishlist-printing-picker`, based on [#1205](https://github.com/sefaction/MTG-Archives/pull/1205). Covers [#1206](https://github.com/sefaction/MTG-Archives/issues/1206) within [#1169](https://github.com/sefaction/MTG-Archives/issues/1169). Both printing-change forms use personal owned and available counts, keyboard selection and explicit submission. Check the PR for current evidence. The wider owner browser migration remains open.
+
 ## Current - filtered list CSV, December 11, 2026
 
 Sole laptop worker on `feature/1168-list-csv`, based on [#1187](https://github.com/sefaction/MTG-Archives/pull/1187). Covers the CSV portion of [#1168](https://github.com/sefaction/MTG-Archives/issues/1168). The owner Wishlist, participant-scoped trade history, and managed Locations export matching rows across pages. Shared formatting also serves Inventory and Wishlist selection. See the PR for local review and CI evidence. Shared prices are in [#1215](https://github.com/sefaction/MTG-Archives/pull/1215).
