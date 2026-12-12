@@ -1,4 +1,5 @@
 import { BrowseSubmitButton } from "@/components/feedback/BrowseSubmitButton";
+import { listExportHref } from "@/lib/list-csv";
 import { TradeViewTabs } from "@/components/TradeViewTabs";
 import { toTradeBuilderItem } from "@/lib/trade-builder-item";
 import { ordinaryTradeStock } from "@/lib/trade-inventory";
@@ -1184,6 +1185,7 @@ export default async function TradesPage({
 
       {tradeView === "history" ? (
         <section className="app-panel min-w-0 space-y-3 p-4" aria-label="Trade history controls">
+          <a className="inline-flex rounded border px-3 py-2" download href={listExportHref("/api/trades/history/export", { historyQ: historyFilters.query, historyStatus: historyFilters.status })}>Export filtered CSV</a>
           <Link href="/inventory/handoffs" className="inline-block underline">Gifts and traded-away cards · including people outside Archive</Link>
           <form key={JSON.stringify(params)} className="flex min-w-0 flex-wrap items-end gap-3">
             <input type="hidden" name="view" value="history" />

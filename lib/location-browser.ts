@@ -93,6 +93,7 @@ export function browseLocations<T extends BrowsableLocation>(
     page,
     treePage,
     total: matches.length,
+    matches,
     list,
     tree,
     pages: list.totalPages,

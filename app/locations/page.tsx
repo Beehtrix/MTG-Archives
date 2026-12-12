@@ -1,5 +1,7 @@
 import { ServerListPagination } from "@/components/ServerListPagination";
 import { listPageSize } from "@/lib/list-browse";
+import { readLocationStock } from "@/lib/location-browser-stock";
+import { listExportHref } from "@/lib/list-csv";
 export const dynamic = "force-dynamic";
 
 import { revalidatePath } from "next/cache";
@@ -17,7 +19,6 @@ import { LocationTypeLayoutForm } from "@/components/LocationTypeLayoutForm";
 import {
   defaultStorageLayout,
   readStorageLayout,
-  remainingStorageSpace,
   storageLayoutFromForm,
 } from "@/lib/storage-layout";
 import { vaultSectionHref } from "@/lib/vault-navigation";
@@ -68,7 +69,6 @@ import {
   deleteUnusedLocation,
   ensureDefaultLocation,
   updateLocation,
-  withLocationPaths,
 } from "@/lib/inventory-locations";
 import {
   isReservedLocationTypeName,
@@ -157,19 +157,8 @@ export default async function LocationsPage({
   );
   for (const owner of owners) await ensureDefaultLocation(prisma, owner.id);
   const selectedOwnerId = user.playerId || owners[0]?.id || "";
-  const locations = await prisma.inventoryLocation.findMany({
-    where: adminModeActive ? {} : { ownerPlayerId: selectedOwnerId },
-    include: {
-      ownerPlayer: true,
-      deck: true,
-      _count: { select: { inventoryItems: true } },
-    },
-    orderBy: [
-      { ownerPlayer: { displayName: "asc" } },
-      { active: "desc" },
-      { name: "asc" },
-    ],
-  });
+  const { locations, locationsWithPaths, quantityByLocation, sectionsByLocation } =
+    await readLocationStock(prisma, adminModeActive ? null : selectedOwnerId);
   const ownerUsers = locations.length
     ? await prisma.user.findMany({
         where: {
@@ -200,63 +189,6 @@ export default async function LocationsPage({
       location.visibility,
     );
 
-  const quantities = locations.length
-    ? await prisma.inventoryItem.groupBy({
-        by: ["locationId", "locationSection"],
-        where: {
-          locationId: { in: locations.map((l) => l.id) },
-          quantity: { gt: 0 },
-        },
-        _sum: { quantity: true },
-        _count: true,
-      })
-    : [];
-  const quantityByLocation: Record<
-    string,
-    { quantity: number; entries: number }
-  > = {};
-  const sectionsByLocation = new Map<
-    string,
-    Array<{ name: string; quantity: number }>
-  >();
-  for (const row of quantities) {
-    const locationId = row.locationId ?? "";
-    const current = quantityByLocation[locationId] ?? {
-      quantity: 0,
-      entries: 0,
-    };
-    current.quantity += row._sum.quantity ?? 0;
-    current.entries += row._count;
-    quantityByLocation[locationId] = current;
-    if (row.locationSection) {
-      const sections = sectionsByLocation.get(locationId) ?? [];
-      sections.push({
-        name: row.locationSection,
-        quantity: row._sum.quantity ?? 0,
-      });
-      sections.sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true }),
-      );
-      sectionsByLocation.set(locationId, sections);
-    }
-  }
-  const locationsWithPaths = withLocationPaths(locations).map((location) => {
-    const layout = readStorageLayout(location.storageLayout, location.type);
-    const quantity = quantityByLocation[location.id]?.quantity ?? 0;
-    return {
-      ...location,
-      quantity,
-      remainingSpace: remainingStorageSpace(
-        layout,
-        quantity,
-        storageSections(
-          location.type,
-          sectionsByLocation.get(location.id) ?? [],
-          location.storageLayout,
-        ),
-      ),
-    };
-  });
   const normalLocations = locationsWithPaths.filter(
     (location) => location.kind === InventoryLocationKind.NORMAL,
   );
@@ -939,6 +871,7 @@ export default async function LocationsPage({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {!typesView && <a className={filterButtonClass} download href={listExportHref("/api/locations/export", browseParams)}>Export filtered CSV</a>}
           <a
             href={locationBrowseHref(browseParams, {
               panel: "create",

@@ -12,8 +12,9 @@ import { WishlistCardSizeField, WishlistTable } from "@/components/WishlistTable
 import { normalizeCollectionCardSize } from "@/components/cardGrid";
 import { requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { filterWishlistGroups } from "@/lib/wishlist-filter";
-import { getWishlistView, type WishlistGroup } from "@/lib/wishlist";
+import { listExportHref } from "@/lib/list-csv";
+import { filterWishlistGroups, sortGroups } from "@/lib/wishlist-filter";
+import { getWishlistView } from "@/lib/wishlist";
 import {
   cn,
   filterButtonClass,
@@ -35,47 +36,6 @@ const wishlistReasons = [
   { value: "sets", label: "Set Completion", href: "/wishlist?reason=sets" },
   { value: "manual", label: "Manual wishes", href: "/wishlist?reason=manual" },
 ] as const;
-
-function sortGroups(groups: WishlistGroup[], sort: string) {
-  return [...groups].sort((a, b) => {
-    switch (sort) {
-      case "name":
-        return a.card.name.localeCompare(b.card.name);
-      case "manual":
-        return b.manualQuantity - a.manualQuantity;
-      case "deck":
-        return b.deckQuantity - a.deckQuantity;
-      case "available":
-        return b.readyQuantity - a.readyQuantity;
-      case "missing":
-        return b.getQuantity - a.getQuantity;
-      case "price":
-        return (b.estimatedGetCost ?? -1) - (a.estimatedGetCost ?? -1);
-      case "priority":
-        return (a.sources.manual[0]?.priority || "zzz").localeCompare(
-          b.sources.manual[0]?.priority || "zzz",
-        );
-      case "source":
-        return a.sourceLabel.localeCompare(b.sourceLabel);
-      case "deckName":
-        return (a.sources.decks[0]?.deckName || "").localeCompare(
-          b.sources.decks[0]?.deckName || "",
-        );
-      case "rarity":
-        return a.card.rarity.localeCompare(b.card.rarity);
-      case "set":
-        return a.card.setCode.localeCompare(b.card.setCode);
-      case "mana":
-        return (a.card.manaValue ?? 0) - (b.card.manaValue ?? 0);
-      case "need":
-      default:
-        return (
-          b.needQuantity - a.needQuantity ||
-          a.card.name.localeCompare(b.card.name)
-        );
-    }
-  });
-}
 
 export default async function WishlistPage({
   searchParams,
@@ -253,6 +213,7 @@ export default async function WishlistPage({
           <input type="hidden" name="pageSize" value={pageSize} />
           <input type="hidden" name="page" value="1" />
           <BrowseSubmitButton className={filterPrimaryButtonClass} pendingLabel="Applying filters...">Apply</BrowseSubmitButton>
+          <a download href={listExportHref("/api/wishlist/export", { ...params, reason, tab: availability })} className={filterButtonClass}>Export filtered CSV</a>
           <a href={selectedReason.href} className={filterButtonClass}>
             Clear Filters
           </a>

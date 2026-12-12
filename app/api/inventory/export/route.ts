@@ -1,3 +1,4 @@
+import { buildCsv } from "@/lib/list-csv";
 import { NextRequest } from "next/server";
 import path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -10,12 +11,6 @@ import {
   parseInventoryFilters,
 } from "@/lib/inventory-filters";
 import { constrainInventoryWhereToScryfallQuery } from "@/lib/inventory-scryfall-query";
-
-function csvEscape(value: unknown) {
-  const text = value === null || value === undefined ? "" : String(value);
-  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
-}
 
 function jsonList(value: unknown) {
   if (Array.isArray(value)) return value.join("");
@@ -33,13 +28,6 @@ function moxfieldFoilValue(foilStatus: string) {
   if (foilStatus === "ETCHED") return "etched";
   if (foilStatus === "FOIL") return "foil";
   return "";
-}
-
-function buildCsv(headers: string[], rows: unknown[][]) {
-  return (
-    [headers, ...rows].map((row) => row.map(csvEscape).join(",")).join("\n") +
-    "\n"
-  );
 }
 
 function todayStamp() {

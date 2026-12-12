@@ -1,3 +1,7 @@
+## Current - filtered list CSV, December 11, 2026
+
+Sole laptop worker on `feature/1168-list-csv`, based on [#1187](https://github.com/sefaction/MTG-Archives/pull/1187). Covers the CSV portion of [#1168](https://github.com/sefaction/MTG-Archives/issues/1168). The owner Wishlist, participant-scoped trade history, and managed Locations export matching rows across pages. Shared formatting also serves Inventory and Wishlist selection. See the PR for local review and CI evidence. Shared prices are in [#1215](https://github.com/sefaction/MTG-Archives/pull/1215).
+
 ## Current - shared price formatting, December 11, 2026
 
 Sole laptop worker on `feature/1168-shared-prices`, covering the price display portion of [#1168](https://github.com/sefaction/MTG-Archives/issues/1168). The same formatter serves card prices and financial totals in owner and public views with existing visibility rules. Currency and finish selection stay with their existing callers. See the PR for focused, CI and cumulative browser evidence. CSV export remains open.

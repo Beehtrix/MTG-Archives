@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import Papa from "papaparse";
+import { wishlistCsv } from "@/lib/wishlist-csv";
 import {
   applyWishlistChange,
   getMatchingWishes,
@@ -72,29 +72,7 @@ export function WishlistBulkActions({
     });
   }
   function exportCsv() {
-    const csv = Papa.unparse(
-      {
-        fields: [
-          "Card",
-          "Set",
-          "Collector number",
-          "Manual quantity",
-          "Deck need",
-          "Ready",
-          "Missing",
-        ],
-        data: rows.map((row) => [
-          row.name,
-          row.set,
-          row.collector,
-          row.manual,
-          row.decks,
-          row.ready,
-          row.missing,
-        ]),
-      },
-      { escapeFormulae: true },
-    );
+    const csv = wishlistCsv(rows);
     const url = URL.createObjectURL(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
     );
