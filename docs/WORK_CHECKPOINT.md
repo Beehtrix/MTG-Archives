@@ -1,3 +1,7 @@
+## Current - Undo bulk Inventory removals, December 12, 2026
+
+Sole laptop worker on feature/1167-bulk-stock-delete-undo from 9f303336 for #1167. Inventory selection, matching results and location contents share an actor-scoped undo receipt for the lots actually removed. Preserve historical links, storage capacity, current authority and retry safety. Exact-head PostgreSQL and browser verification are pending. Physical and League deck deletion remains separate.
+
 ## Current - Approved remaining PR integration, December 12, 2026
 
 Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.
