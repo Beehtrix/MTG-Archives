@@ -507,12 +507,10 @@ export async function undoDeckDeletion(fd: FormData) {
   }
   revalidatePath("/decks");
   revalidatePath('/decks/' + deckId);
-  const leagueDeck = await prisma.commanderLeagueDeck.findUnique({ where: { archiveDeckId: deckId },
-    select: { id: true, leagueId: true, league: { select: { members: { where: { userId: user.id, active: true }, select: { id: true } } } } } });
-  if (leagueDeck) {
-    revalidatePath(`/league/${leagueDeck.leagueId}/decks`);
-    if (leagueDeck.league.members.length) redirect(`/league/${leagueDeck.leagueId}/decks/${leagueDeck.id}`);
-  }
+  const leagueDeck = await prisma.commanderLeagueDeck.findUnique({
+    where: { archiveDeckId: deckId }, select: { leagueId: true },
+  });
+  if (leagueDeck) revalidatePath(`/league/${leagueDeck.leagueId}/decks`);
   redirect('/decks/' + deckId);
 }
 
