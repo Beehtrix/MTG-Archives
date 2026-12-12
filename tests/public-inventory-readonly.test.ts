@@ -154,7 +154,7 @@ test("public inventory search keeps browsing filters and removes private/admin f
     /locations=\{result\.publicLocations\.map/,
   );
   assert.match(inventorySearch, /Advanced Inventory Search/);
-  assert.match(inventorySearch, /label="Card name"/);
+  assert.match(inventorySearch, /htmlFor=\{inputId\}>Card name/);
   assert.match(inventorySearch, /label="Type line"/);
   assert.match(inventorySearch, /Oracle text/);
   assert.match(inventorySearch, /label="Set"/);

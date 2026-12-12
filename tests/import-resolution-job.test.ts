@@ -16,6 +16,7 @@ function makeRows(count: number) {
     message: null,
     cardPrintingId: null,
     parsedRowJson: {
+      quantity: 1,
       name: "Sol Ring",
       setCode: "cmm",
       collectorNumber: "001",
@@ -74,6 +75,7 @@ function makeFakePrisma(rows = makeRows(0)) {
         for (const job of jobs) {
           if (where?.importBatchId && job.importBatchId !== where.importBatchId)
             continue;
+          if (where?.id && job.id !== where.id) continue;
           if (where?.status && job.status !== where.status) continue;
           Object.assign(job, data);
           count += 1;
@@ -85,12 +87,14 @@ function makeFakePrisma(rows = makeRows(0)) {
       findUnique: async () => batch,
     },
     importBatchItem: {
-      findMany: async ({ take }: any) =>
+      findMany: async ({ take, where }: any) =>
         rows
           .filter(
             (row) =>
               row.importBatchId === "batch-1" &&
               row.cardPrintingId === null &&
+              (!where.OR || row.rowNumber > where.OR[0].rowNumber.gt ||
+                (row.rowNumber === where.OR[1].rowNumber && row.id > where.OR[1].id.gt)) &&
               ["unmatched", "error", "suggested_match"].includes(row.status),
           )
           .slice(0, take),
@@ -203,4 +207,44 @@ test("manual-review rows are not automatically eligible", () => {
     }),
     false,
   );
+});
+
+test("manual-only pages, invalid quantities and persistent errors do not hide later matches", async () => {
+  const rows = makeRows(55);
+  for (const row of rows.slice(0, 50)) row.parsedRowJson.setCode = "";
+  Object.assign(rows[50], {
+    status: "error", message: "Row 51: Quantity must be a positive integer.",
+    parsedRowJson: { ...rows[50].parsedRowJson, quantity: 0, error: "Row 51: Quantity must be a positive integer." },
+  });
+  rows[51].parsedRowJson.name = "Offline";
+  rows[52].parsedRowJson.name = "Cannot save";
+  const { prisma } = makeFakePrisma(rows);
+  const options = { prisma: prisma as any, importBatchId: "batch-1" };
+  const { job } = await createOrReuseImportResolutionJob(options);
+  assert.equal(job.eligibleRowsAtStart, 4);
+  const calls: string[] = [];
+  const run = (id: string, limit: number) => processImportResolutionJob({
+    prisma: prisma as any, jobId: id,
+    config: { batchSize: 50, maxBatchesPerRun: limit },
+    logger: { log() {}, warn() {}, error() {} },
+    findCard: async (row) => {
+      assert.ok(calls.length < 6, "a row was repeatedly attempted in a single pass");
+      calls.push(row.name!);
+      if (row.name === "Cannot save") throw new Error("persistent storage failure");
+      if (row.name === "Offline") return { status: "unmatched", card: null, retryable: true, message: "Offline" };
+      return { status: "matched", card: { id: "card-1" } as any, message: "Local match" };
+    },
+  });
+  assert.equal((await run(job.id, 1)).status, "STALE");
+  assert.equal(calls.length, 0);
+  assert.equal((await createOrReuseImportResolutionJob(options)).job.id, job.id);
+  const terminal = await run(job.id, 5);
+  assert.equal(terminal.status, "FAILED");
+  assert.equal(terminal.processedRows, 4);
+  assert.deepEqual(calls, ["Offline", "Cannot save", "Sol Ring"]);
+  assert.equal(rows[50].message, "Row 51: Quantity must be a positive integer.");
+  assert.equal(rows[54].status, "resolved");
+  const retry = await createOrReuseImportResolutionJob(options);
+  assert.notEqual(retry.job.id, job.id);
+  assert.equal(retry.job.eligibleRowsAtStart, 2);
 });

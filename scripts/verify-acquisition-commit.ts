@@ -257,6 +257,24 @@ export async function verifyAcquisitionCommit(
       await assert.rejects(commitAcquisitionCards(db, actor, first.id, request), expected);
       assert.deepEqual(await commitState(), before, "Refused complete commit must preserve all receipt/input rows and fields");
     }
+    assert.equal(preview.destination.pendingTotal, 0, "A batch does not consume its own placement twice");
+    const priorHold = await db.acquisitionSession.findUniqueOrThrow({ where: { id: physical.id }, select: {
+      locationId: true, section: true, scannerReserved: true,
+    } });
+    await db.acquisitionSession.update({ where: { id: physical.id }, data: {
+      locationId: destination, section: "A", scannerReserved: 3,
+    } });
+    try {
+      await refusedWithoutEffects(/preview changed/);
+      const held = await previewAcquisitionCommit(db, actor, first.id, selection);
+      assert.equal(held.destination.pendingTotal, 3);
+      assert.equal(held.destination.pendingSection, 3);
+      assert.equal(held.destination.remaining, 0);
+      assert.equal(held.overfill, 2);
+      await assert.rejects(commitAcquisitionCards(db, actor, first.id, { ...request, previewToken: held.token }), /confirm overfill/);
+    } finally {
+      await db.acquisitionSession.update({ where: { id: physical.id }, data: priorHold });
+    }
     const foreignOwner = await db.user.findUniqueOrThrow({ where: { id: stranger.userId } });
     assert.ok(foreignOwner.playerId && foreignOwner.playerId !== base.ownerPlayerId);
     await db.acquisitionSession.update({ where: { id: first.id }, data: { ownerPlayerId: foreignOwner.playerId } });
@@ -519,9 +537,10 @@ export async function verifyAcquisitionCommit(
       }),
       2,
     );
-    const raceLocation = await location(1),
-      a = await capture(raceLocation, 1),
-      b = await capture(raceLocation, 1);
+    // Both batches redirect from their reserved staging area to the same unreserved final slot.
+    const raceLocation = await location(1), stagingLocation = await location(2),
+      a = await capture(stagingLocation, 1),
+      b = await capture(stagingLocation, 1);
     for (const batch of [a, b]) {
       await review(batch.id, batch.photos[0].id);
       await stop(batch.id);
@@ -666,7 +685,16 @@ export async function verifyAcquisitionCommit(
     const heldImportDb = new Proxy(db, { get(target, property) {
       if (property === "$transaction") return (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options: unknown) =>
         Reflect.apply(target.$transaction, target, [async (tx: Prisma.TransactionClient) => {
-          const result = await work(tx); writerHeld(); await release; return result;
+          const result = await work(tx);
+          const receipt = await tx.importBatchItem.findFirst({
+            where: { importBatchId: csvBatch.id, status: "imported", inventoryItemId: { not: null } },
+            select: { id: true },
+          });
+          if (receipt) {
+            writerHeld();
+            await release;
+          }
+          return result;
         }, options]);
       const value = Reflect.get(target, property); return typeof value === "function" ? value.bind(target) : value;
     } });

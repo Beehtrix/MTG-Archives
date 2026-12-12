@@ -1,3 +1,4 @@
+import { listPageSize } from "./list-browse";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { isAdminUser } from "./auth-policy";
@@ -8,6 +9,7 @@ import type {AcquisitionBatchStates} from "./acquisition-batch-state";
 export const batchDashboardQuery = z.object({
   view: z.enum(["pending", "all", "closed", "cancelled", "trash"]).catch("pending"),
   q: z.string().trim().max(100).catch(""),
+  pageSize: z.unknown().transform(value => listPageSize(value)),
   page: z.coerce.number().int().min(1).max(20000).catch(1),
 });
 export type BatchDashboardRow = {
@@ -16,6 +18,7 @@ export type BatchDashboardRow = {
   owner: string; captured: number; evaluated: number; assigned: number; confirmed: number;
   added: number; ignored: number; processing: number; failed: number; pending: boolean;
   draining: boolean;
+  uncertainScannerRunId?: string | null;
   states: AcquisitionBatchStates;
 };
 export type BatchDashboard = {
@@ -41,6 +44,8 @@ export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: Acqu
       SELECT s.*, r.id AS "runId", l.name AS location, p."displayName" AS owner,
         (s."cancelledAt" IS NOT NULL OR s.phase='CANCELLED') AS cancelled,
         (s."trashedAt" IS NOT NULL) AS trashed,
+        (SELECT CASE WHEN scan.status='RECONCILIATION' THEN scan.id END FROM "ScannerRun" scan
+          WHERE scan."acquisitionRunId"=r.id AND s."createdByUserId"=${actor.userId} ORDER BY scan.segment DESC LIMIT 1) AS "uncertainScannerRunId",
         EXISTS (SELECT 1 FROM "ScannerRun" scan WHERE scan."acquisitionRunId"=r.id AND NOT
           (scan.status IN ('DRAINED','CANCELLED_BEFORE_START') OR scan.status='ERROR' AND scan.outcome IS NOT NULL AND scan.outcome<>'null'::jsonb)) AS draining,
         (l.id IS NOT NULL AND l.active AND NOT l."systemManaged" AND l.kind='NORMAL' AND l."ownerPlayerId"=s."ownerPlayerId") AS "storageAssigned"
@@ -83,7 +88,7 @@ export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: Acqu
         AND COALESCE(c.review->>'condition','')<>'' AND COALESCE(c.review->>'finish','UNKNOWN')<>'UNKNOWN' AS confirmed) review
       GROUP BY s.id
     ), metrics AS (
-      SELECT s.id,s."batchNumber",s.phase,s.cancelled,s.trashed,s.draining,s."updatedAt",s."trashExpiresAt",s.location,s.section,s.owner,
+      SELECT s.id,s."batchNumber",s.phase,s.cancelled,s.trashed,s.draining,s."uncertainScannerRunId",s."updatedAt",s."trashExpiresAt",s.location,s.section,s.owner,
         c.captured,c.evaluated,c.assigned,c.confirmed,c.added,c.ignored,c.processing,c.failed,
         jsonb_build_object('queued',c.processing,'evaluated',c."evaluatedPending",
           'confirmed',c."confirmedPending",'inventory',c.added,'ignored',c."ignoredPending") AS states,
@@ -94,16 +99,16 @@ export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: Acqu
         OR COALESCE(location,'') ILIKE ${search} OR section ILIKE ${search} OR owner ILIKE ${search})
     ), pagination AS (
       SELECT COUNT(*)::int AS total,
-        GREATEST(1, LEAST(${query.page}::int, CEIL(COUNT(*) / 25.0)::int)) AS page FROM filtered
+        GREATEST(1, LEAST(${query.page}::int, CEIL(COUNT(*)::numeric / ${query.pageSize}::int)::int)) AS page FROM filtered
     )
     SELECT COALESCE((SELECT jsonb_agg(to_jsonb(page)) FROM (
-      SELECT id,"batchNumber",phase,cancelled,trashed,draining,"updatedAt","trashExpiresAt",location,section,owner,
+      SELECT id,"batchNumber",phase,cancelled,trashed,draining,"uncertainScannerRunId","updatedAt","trashExpiresAt",location,section,owner,
         captured,evaluated,assigned,confirmed,added,ignored,processing,failed,pending,states FROM filtered
-      ORDER BY "updatedAt" DESC,id DESC LIMIT 25 OFFSET (SELECT (page - 1) * 25 FROM pagination)) page),'[]'::jsonb) AS rows,
+      ORDER BY "updatedAt" DESC,id DESC LIMIT ${query.pageSize} OFFSET (SELECT (page - 1) * ${query.pageSize}::int FROM pagination)) page),'[]'::jsonb) AS rows,
       (SELECT total FROM pagination) AS total, (SELECT page FROM pagination) AS page,
       (SELECT jsonb_build_object('batches',COUNT(*),'pending',COUNT(*) FILTER (WHERE pending),
         'captured',COALESCE(SUM(captured),0),'evaluated',COALESCE(SUM(evaluated),0),'assigned',COALESCE(SUM(assigned),0),
         'confirmed',COALESCE(SUM(confirmed),0),'added',COALESCE(SUM(added),0),'ignored',COALESCE(SUM(ignored),0)) FROM metrics WHERE NOT trashed) AS totals
   `;
-  return {...result, pages: Math.max(1, Math.ceil(result.total / 25))};
+  return {...result, pages: Math.max(1, Math.ceil(result.total / query.pageSize))};
 }

@@ -84,14 +84,22 @@ export async function getDeckRowCommittedQuantity(
   return planCommittedDeckPrintings(rows, committedItems).find(plan => plan.rowId === rowId)?.committed ?? 0;
 }
 
+export async function readDeckPrintingState(tx: Prisma.TransactionClient, deckId: string, ownerPlayerId: string) {
+  const [rows, stock] = await Promise.all([
+    tx.deckCard.findMany({ where: { deckId, quantity: { gt: 0 } }, orderBy: [{ section: "asc" }, { id: "asc" }] }),
+    tx.inventoryItem.findMany({
+      where: { currentOwnerId: ownerPlayerId, quantity: { gt: 0 }, location: { deckId } },
+      select: { id: true, cardId: true, quantity: true, card: true }, orderBy: { id: "asc" },
+    }),
+  ]);
+  return { rows, stock };
+}
+
 /** Caller holds the deck owner gate and writable Deck lock, and has checked
  * ownership / trade reservations. This edits the deck list, never physical stock. */
-export async function syncCommittedDeckPrintings(tx: Prisma.TransactionClient, deckId: string, ownerPlayerId: string, selectedRowIds?: string[]) {
-  const rows = await tx.deckCard.findMany({ where: { deckId, quantity: { gt: 0 } }, orderBy: [{ section: "asc" }, { id: "asc" }] });
-  const stock = await tx.inventoryItem.findMany({
-    where: { currentOwnerId: ownerPlayerId, quantity: { gt: 0 }, location: { deckId } },
-    include: { card: true }, orderBy: { id: "asc" },
-  });
+export async function syncCommittedDeckPrintings(tx: Prisma.TransactionClient, deckId: string, ownerPlayerId: string, selectedRowIds?: string[],
+  state?: Awaited<ReturnType<typeof readDeckPrintingState>>) {
+  const { rows, stock } = state ?? await readDeckPrintingState(tx, deckId, ownerPlayerId);
   const selected = selectedRowIds ? rows.filter(row => selectedRowIds.includes(row.id)) : rows;
   // Reconcile the whole selected card family so duplicate rows/sections cannot
   // claim the same physical copies. Unrelated rows remain untouched.

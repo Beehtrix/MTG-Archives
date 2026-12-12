@@ -1,3 +1,4 @@
+import { storageSectionKey } from "../lib/storage-layout";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -6,6 +7,7 @@ import {
   buildLocationTree,
   createLocation,
   deleteUnusedLocation,
+  ensureDefaultLocation,
   getInventoryExactPrintings,
   getInventoryGroupedByCard,
   groupInventoryPageGroupsByCardName,
@@ -504,7 +506,12 @@ function makeBulkPrisma(itemsInput: any[], locationsInput: any[]) {
     deleteManyCalls: 0,
     transactionOptions: null as any,
   };
-  const matchesWhere = (item: any, where: any) => {
+  const matchesWhere = (item: any, where: any): boolean => {
+    if (where.OR && !where.OR.some((branch: any) => matchesWhere(item, branch))) return false;
+    // This fixture's trade delegates return an empty collection.
+    if (where.offeredTrades?.some || where.requestedTrades?.some || where.tradeLines?.some) return false;
+    if (where.locationSectionKey !== undefined && (storageSectionKey(item.locationSection) || null) !== where.locationSectionKey) return false;
+    if (typeof where.id === "string" && item.id !== where.id) return false;
     if (where.id?.in && !where.id.in.includes(item.id)) return false;
     if (where.id?.not && item.id === where.id.not) return false;
     if (where.locationId && item.locationId !== where.locationId) return false;
@@ -550,7 +557,7 @@ function makeBulkPrisma(itemsInput: any[], locationsInput: any[]) {
   };
   const delegate = {
     $executeRaw: async () => 0,
-    $queryRaw: async () => [],
+    $queryRaw: async (_query: TemplateStringsArray, id?: string) => items.filter(item => item.id === id).map(item => ({ id: item.id })),
     inventoryLocation: {
       findUnique: async ({ where }: any) =>
         locations.find((location) => location.id === where.id) ?? null,
@@ -665,6 +672,7 @@ function makeBulkPrisma(itemsInput: any[], locationsInput: any[]) {
         return { count: data.length };
       },
     },
+    tradeLine: { findMany: async () => [] },
     trade: {
       findFirst: async () => null,
       findMany: async () => [],
@@ -1480,6 +1488,8 @@ test("stack edit merges condition aliases despite different notes and provenance
   );
 
   const result = await updateInventoryStack(prisma as any, {
+    expectedQuantity: 2,
+    expectedUpdatedAt: new Date(0),
     actorUserId: "user-1",
     inventoryItemId: "source",
     allowedOwnerId: "owner-1",
@@ -1564,6 +1574,8 @@ test("stack split can merge the split quantity into an existing matching stack",
   );
 
   const result = await splitInventoryStack(prisma as any, {
+    expectedQuantity: 4,
+    expectedUpdatedAt: new Date(0),
     actorUserId: "user-1",
     inventoryItemId: "source",
     allowedOwnerId: "owner-1",
@@ -1655,4 +1667,26 @@ test("exact page group ordering uses exact-printing keys without reversing the s
     ordered.map((item) => item.card.name),
     ["Zetalpa", "Yavimaya"],
   );
+});
+
+test("Unassigned rejects rename and deactivation and preserves a legacy inactive default until explicitly reactivated", async () => {
+  const row = { id: "fallback", ownerPlayerId: "owner", parentLocationId: null, name: "Unassigned",
+    active: true, normalizedName: "unassigned", kind: "NORMAL", systemManaged: false };
+  let writes = 0;
+  const db = { inventoryLocation: {
+    findFirst: async () => row,
+    update: async ({ where, data }: { where: { id: string }; data: { active: boolean } }) => {
+      assert.equal(where.id, row.id);
+      writes++;
+      return Object.assign(row, data);
+    },
+  } };
+  const input = { id: row.id, ownerPlayerId: row.ownerPlayerId, name: row.name };
+  await assert.rejects(updateLocation(db as any, { ...input, name: "Spare box" }), /cannot be renamed/);
+  await assert.rejects(updateLocation(db as any, { ...input, active: false }), /must remain active/);
+  assert.equal(writes, 0);
+  row.active = false;
+  assert.equal((await ensureDefaultLocation(db as any, row.ownerPlayerId)).id, row.id);
+  assert.equal(row.active, false);
+  assert.equal(writes, 0);
 });

@@ -1,3 +1,4 @@
+import { ViewerTime } from "@/components/ViewerTime";
 import { PricingHistoryTotals } from "@/components/admin/PricingHistoryTotals";
 import { AdminNav } from "@/components/admin/AdminNav";
 export const dynamic = "force-dynamic";
@@ -47,8 +48,7 @@ async function enqueueMappingJob() {
 
 function dateLabel(value: string | null) {
   if (!value) return "--";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return <ViewerTime value={value} />;
 }
 
 function StatusPill({ status }: { status: string }) {
@@ -107,8 +107,8 @@ function StatCard({
   detail,
 }: {
   label: string;
-  value: string;
-  detail?: string;
+  value: React.ReactNode;
+  detail?: React.ReactNode;
 }) {
   return (
     <div className="rounded border border-zinc-800 bg-zinc-900/60 p-3">
@@ -152,7 +152,7 @@ export default async function AdminPricesPage({
             <h1 className="text-3xl font-bold">Pricing worker</h1>
             <p className="mt-1 text-sm text-zinc-400">
               {!status.available ? "Pricing database unavailable" : status.heartbeats[0]
-                ? `Worker reported ${status.heartbeats[0].status.toLowerCase()} at ${dateLabel(status.heartbeats[0].last_seen_at)}`
+                ? <>Worker reported {status.heartbeats[0].status.toLowerCase()} at {dateLabel(status.heartbeats[0].last_seen_at)}</>
                 : "Waiting for the first worker update"}
             </p>
           </div>
@@ -210,9 +210,9 @@ export default async function AdminPricesPage({
           value={`${numberLabel(projection.projectedCount)} / ${numberLabel(
             projection.eligibleCount,
           )}`}
-          detail={`Last projected ${dateLabel(
+          detail={<>Last projected {dateLabel(
             projection.latestProjectedAt?.toISOString() ?? null,
-          )}`}
+          )}</>}
         />
         <StatCard
           label="Job queue"

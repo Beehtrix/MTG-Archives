@@ -1,3 +1,4 @@
+import { cardNameContains } from "@/lib/card-name-search";
 import { leagueInventoryScope } from "@/lib/league-inventory-scope";
 import { NextResponse } from "next/server";
 import { getAccessScope, getCurrentUser } from "@/lib/auth";
@@ -48,7 +49,7 @@ async function cardNameSuggestions({
 }) {
   const cards = await prisma.card.findMany({
     where: {
-      name: { contains: q, mode: "insensitive" },
+      ...cardNameContains(q),
       inventoryItems: { some: inventoryWhere },
     },
     select: { name: true },

@@ -1,5 +1,13 @@
 import { PrismaClient } from "@prisma/client";
 
+export function listActiveCorrectionBackupGuards(db: PrismaClient) {
+  return db.correctionBackupGuard.findMany({
+    where: { releasedAt: null },
+    select: { id: true, createdAt: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+}
+
 /** Own client: command-line backup helpers must use their configured database,
  * rather than a previously imported application singleton. */
 export async function beginCorrectionBackup() {

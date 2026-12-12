@@ -229,7 +229,8 @@ test("physical trade confirmation captures incoming destination locations", () =
 
 test("trade builder supports multiple quantity-aware card lines", () => {
   assert.match(tradeBuilder, /"use client"/);
-  assert.match(tradeBuilder, /\/api\/trades\/inventory-search/);
+  assert.match(tradeBuilder, /cardSearchUrl\(leagueSeason \? "seasonTrade" : "trade"/);
+  assert.match(readFileSync("app/api/cards/search/route.ts", "utf8"), /case "trade": response = await trade\(scoped\)/);
   assert.match(tradeBuilder, /Search cards/);
   assert.match(tradeBuilder, /name="offeredLinesJson"/);
   assert.match(tradeBuilder, /name="requestedLinesJson"/);

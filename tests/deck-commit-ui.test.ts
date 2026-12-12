@@ -64,7 +64,8 @@ test("basic-land rows render as covered without disabling physical commit contro
 });
 
 test("deck health cards distinguish effective coverage from physical inventory", () => {
-  assert.match(deckPage, /summarizeEffectiveDeckCoverage\(editorRows\)/);
+  assert.match(deckPage, /editorRows\.filter\(row => isDeckTotalSection\(row\.section\)\)/);
+  assert.match(deckPage, /summarizeEffectiveDeckCoverage\(countedRows\)/);
   assert.match(deckPage, /label="Effective commitment"/);
   assert.match(deckPage, /basic lands assumed/);
   assert.match(deckPage, /coverageTotals\.physicallyCommitted/);
@@ -135,7 +136,7 @@ test("deck list rows stay compact and delegate details to a responsive drawer", 
   assert.match(source, /function DeckEntryDrawer/);
   assert.match(
     source,
-    /<DeckWorkspaceDialog[\s\S]*title=\{row.cardName\}[\s\S]*onClose=\{closeDrawer\}/,
+    /<CardDetailDrawer label=\{row.cardName\} onClose=\{closeDrawer\}/,
   );
   assert.match(source, /useFormDiscardGuard\(\s*drawerRef,\s*editVersion,?\s*\)/);
   const dialog = readFileSync("components/DeckWorkspaceDialog.tsx", "utf8");
@@ -160,9 +161,9 @@ test("deck list rows stay compact and delegate details to a responsive drawer", 
   assert.doesNotMatch(textRow, /Use cheapest printing/);
 });
 
-test("deck builder defaults to compact multi-column text view", () => {
+test("deck builder resolves explicit and account views and retains compact multi-column rendering", () => {
   assert.match(source, /mode\.value === browseParams\.get\("deckView"\)/);
-  assert.match(source, /\?\.value \|\| "compact"/);
+  assert.match(source, /explicitView \?\? savedView \?\? fallbackView/);
   assert.match(source, /function CompactDeckView/);
   assert.match(source, /md:columns-2/);
   assert.match(source, /xl:columns-3/);

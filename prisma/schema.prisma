@@ -135,7 +135,15 @@ enum NotificationDeliveryAttemptStatus {
   FAILED
 }
 
+model InitialAdminProvisioning {
+  id Int @id
+}
+
 model User {
+  handoffRejections CardHandoffRejection[]
+  storageMoveUndo StorageMoveUndo?
+  deletedDeckReceipt DeckListUndo? @relation("DeckUndoActor")
+  deletedDecksAsOwner DeckListUndo[] @relation("DeckUndoOwner")
   scanConnectorGrants          ScanConnectorGrant[]
   scannerAgents                ScannerAgent[]
   scannerPairings              ScannerPairing[]
@@ -156,9 +164,11 @@ model User {
   lastLoginAt                  DateTime?
   theme                        String                              @default("golgari")
   defaultCardView              String?
+  viewPreferences              Json?
   scanOnlyWithSpace            Boolean                             @default(false)
   moveOnlyWithSpace            Boolean                             @default(false)
   navigationLayout             String                              @default("sidebar")
+  listPageSize                 Int?
   preferredPriceProvider       String                              @default("scryfall")
   inventoryDefaultVisibility   DefaultCollectionVisibility         @default(PRIVATE)
   deckDefaultVisibility        DefaultCollectionVisibility         @default(PRIVATE)
@@ -183,6 +193,7 @@ model User {
   deckFolders                  DeckFolder[]
   deckTags                     DeckTag[]
   wishlistItems                WishlistItem[]
+  wishlistRemoval              WishlistRemoval?
   collectorWishlistItems       CollectorWishlistItem[]
   tradeWishlistItems           TradeWishlistItem[]
   notifications                Notification[]                      @relation("NotificationRecipient")
@@ -446,7 +457,19 @@ model PointCategory {
   active       Boolean @default(true)
 }
 
+model CardQueryText {
+  id     BigInt @id @default(autoincrement())
+  cardId String
+  card   Card   @relation(fields: [cardId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  field  String
+  value  String
+
+  @@index([cardId])
+  @@index([value(ops: raw("gin_trgm_ops"))], type: Gin, map: "CardQueryText_value_trgm_idx")
+}
+
 model Card {
+  queryTexts CardQueryText[]
   openedLeagueCopies LeagueOpeningCopy[] @relation("OpenedLeaguePrinting")
   previousLeaguePrintings LeaguePrintingCorrection[] @relation("PreviousLeaguePrinting")
   correctedLeaguePrintings LeaguePrintingCorrection[] @relation("CorrectedLeaguePrinting")
@@ -462,6 +485,7 @@ model Card {
   mtgoId                       Int?
   arenaId                      Int?
   name                         String
+  searchName                   String?                           @default(dbgenerated())
   printedName                  String?
   lang                         String?
   releasedAt                   DateTime?
@@ -612,6 +636,22 @@ model Deck {
   @@index([format])
   @@index([bracket])
   @@index([folderId])
+}
+
+model DeckListUndo {
+  actorId   String @id
+  actor     User @relation("DeckUndoActor", fields: [actorId], references: [id], onDelete: Cascade)
+  ownerId   String
+  owner     User @relation("DeckUndoOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  token     String @unique
+  name      String
+  expiresAt DateTime
+  deck      Json
+  cards     Json
+  tags      Json
+  bundles   Json
+
+  @@index([ownerId])
 }
 
 model DeckTag {
@@ -915,6 +955,14 @@ model WishlistItem {
   @@index([cardId])
 }
 
+model WishlistRemoval {
+  ownerUserId String @id
+  ownerUser   User   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  token       String
+  expiresAt   DateTime @default(dbgenerated("(CURRENT_TIMESTAMP + interval '5 minutes')"))
+  items       Json
+}
+
 model CollectorWishlistItem {
   id                String   @id @default(cuid())
   ownerUserId       String
@@ -1028,6 +1076,7 @@ model InventoryItem {
   locationId         String?
   location           InventoryLocation?  @relation(fields: [locationId], references: [id])
   locationSection    String?
+  locationSectionKey String?
   language           String              @default("EN")
   acquiredFromPullId String?
   acquiredFromPull   Pull?               @relation(fields: [acquiredFromPullId], references: [id])
@@ -1048,11 +1097,22 @@ model InventoryItem {
   @@index([locationId])
   @@index([locationId, quantity])
   @@index([locationId, locationSection])
+  @@index([locationId, locationSectionKey])
   @@index([cardId, quantity])
   @@index([foilStatus, condition, language])
 }
 
 // An immutable handoff receipt survives later removal of either inventory lot.
+model CardHandoffRejection {
+  actorUserId String
+  actorUser   User     @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  requestId   String
+  requestHash String
+  createdAt   DateTime @default(now())
+
+  @@id([actorUserId, requestId])
+}
+
 model CardHandoff {
   id                      String   @id @default(cuid())
   actorUserId             String
@@ -1078,6 +1138,34 @@ model CardHandoff {
   @@index([fromPlayerId, createdAt, id])
   @@index([toPlayerId, createdAt, id])
   @@index([fromPlayerId, cardId, createdAt])
+}
+
+model StorageMoveUndo {
+  id            String @id
+  actorUserId   String @unique
+  actor         User @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  ownerPlayerId String
+  destination   String
+  movedCards    Int
+  expiresAt     DateTime
+  lines         StorageMoveUndoLine[]
+}
+
+model StorageMoveUndoLine {
+  receiptId         String
+  receipt           StorageMoveUndo @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  sourceId          String
+  splitId           String?
+  originalLocation  String?
+  originalSection   String?
+  originalQuantity  Int
+  reserved          Int
+  sourceStamp       String
+  splitStamp        String?
+  originStamp       String?
+  destinationStamp  String
+
+  @@id([receiptId, sourceId])
 }
 
 model BulkCleanupAction {
@@ -1170,6 +1258,8 @@ model ImportResolutionJob {
   scryfallRequestsMade   Int         @default(0)
   scryfallRateLimitWaits Int         @default(0)
   currentChunk           Int         @default(0)
+  lastRowNumber          Int?
+  lastRowId              String?
   currentMessage         String?
   startedAt              DateTime?
   lastHeartbeatAt        DateTime?
@@ -1209,6 +1299,8 @@ model ImportBatchItem {
   resolutionAttempts           ImportResolutionAttempt[]
 
   @@index([inventoryItemId])
+  @@index([importBatchId, rowNumber, id])
+  @@index([importBatchId, status])
 }
 
 model ImportResolutionAttempt {
@@ -1227,6 +1319,8 @@ model ImportResolutionAttempt {
   matchedCardPrintingId String?
   candidatesJson        Json?
   errorJson             Json?
+
+  @@index([importBatchItemId, attemptedAt])
 }
 
 model Trade {

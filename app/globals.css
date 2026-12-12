@@ -1084,7 +1084,8 @@ a:hover {
 @media (max-width: 899px) {
   .inventory-pilot .inventory-card-location { display: block; }
 }
-.inventory-card-detail {
+.card-detail-drawer.inventory-card-detail {
+  background: var(--app-bg);
   --drawer-error: light-dark(#751b2d, #fecaca);
   --drawer-success: light-dark(#205139, #a7f3d0);
 }

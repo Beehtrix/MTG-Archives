@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma } from "@prisma/client";
-import { commitImportBatch } from "../lib/import-commit";
+import { createOrReuseImportResolutionJob, processImportResolutionJob } from "../lib/import-resolution-job";
+import { commitImportBatch, ImportCommitInterrupted, ImportLocationReviewRequired, reviewImportLocations } from "../lib/import-commit";
 import { undoInventoryImport } from "../lib/import-undo";
 import { verifyInventoryReceipts } from "./verify-inventory-receipts";
 import { verifyInventoryCapacity } from "./verify-inventory-capacity";
@@ -446,9 +447,147 @@ async function run() {
     10,
   );
   assert.equal(await total(), 19);
+  const reviewBatch = await batch("add", []);
+  await db.importBatchItem.createMany({
+    data: Array.from({ length: 55 }, (_, index) => ({
+      importBatchId: reviewBatch.id, rowNumber: index + 2,
+      status: index === 50 ? "error" : "unmatched",
+      message: index === 50 ? "Quantity must be a positive integer." : null,
+      rawRowJson: {},
+      parsedRowJson: { name: index === 51 ? "Offline" : tag, setCode: index < 50 ? "" : "tst",
+        quantity: index === 50 ? 0 : 1 },
+    })),
+  });
+  const { job } = await createOrReuseImportResolutionJob({ prisma: db, importBatchId: reviewBatch.id });
+  const pass = await processImportResolutionJob({
+    prisma: db, jobId: job.id, config: { batchSize: 50, maxBatchesPerRun: 4 },
+    findCard: async (row) => row.name === "Offline"
+      ? { status: "unmatched", card: null, message: "Offline", retryable: true }
+      : { status: "matched", card: await db.card.findUniqueOrThrow({ where: { id: cardId } }), message: "Local match" },
+  });
+  assert.equal(pass.status, "FAILED");
+  assert.equal(pass.processedRows, 4);
+  assert.equal(pass.transientErrorRows, 1);
+  assert.equal(pass.resolvedRows, 3);
+  assert.equal((await rows(reviewBatch.id))[50].message, "Quantity must be a positive integer.");
+  await db.importResolutionJob.delete({ where: { id: job.id } });
+  const mixed = await batch("add", [{ quantity: 2 }, { quantity: 0, status: "resolved" }]);
+  const receipt = await commitImportBatch(db, { ...input, batchId: mixed.id });
+  assert.equal(receipt.committedRows, 1);
+  const mixedResult = await db.importBatch.findUniqueOrThrow({ where: { id: mixed.id } });
+  assert.equal(mixedResult.status, "IMPORTED_WITH_ERRORS");
+  assert.equal(mixedResult.errorRows, 1);
+  assert.equal(await total(), 21);
   console.log(
     "PASS: simultaneous receipts into an existing stack retry row-lock serialization conflicts",
   );
+  const locationsBatch = await batch("add", [{ quantity: 1 }, { quantity: 2 }]);
+  const locationRows = await rows(locationsBatch.id);
+  await db.importBatchItem.update({ where: { id: locationRows[1].id }, data: {
+    parsedRowJson: { ...(locationRows[1].parsedRowJson as Prisma.JsonObject), locationName: "Foreign shelf" },
+  } });
+  const otherShelf = await db.inventoryLocation.create({ data: {
+    ownerPlayerId: openerId, name: "Foreign shelf", normalizedName: "foreign shelf",
+  } });
+  try {
+    const action = { ...input, batchId: locationsBatch.id };
+    const stockBefore = await total();
+    const consent = reviewImportLocations(await rows(locationsBatch.id), []).confirmation!;
+    await assert.rejects(commitImportBatch(db, action), ImportLocationReviewRequired);
+    assert.equal(await total(), stockBefore);
+    const changed = await db.importBatchItem.findUniqueOrThrow({ where: { id: locationRows[1].id } });
+    await db.importBatchItem.update({ where: { id: changed.id }, data: {
+      parsedRowJson: { ...(changed.parsedRowJson as Prisma.JsonObject), locationName: "Missing binder" },
+    } });
+    await assert.rejects(commitImportBatch(db, { ...action, fallbackConfirmation: consent }), ImportLocationReviewRequired);
+    assert.equal(await total(), stockBefore);
+    const accepted = reviewImportLocations(await rows(locationsBatch.id), []).confirmation!;
+    const receipt = await commitImportBatch(db, { ...action, fallbackConfirmation: accepted });
+    assert.deepEqual(receipt, { committedRows: 2, fallbackRows: 1 });
+    const saved = await rows(locationsBatch.id);
+    assert.match(saved[1].message!, /Integrity shelf.*Missing binder.*confirmed fallback/);
+    assert.equal(await total(), stockBefore + 3);
+    assert.equal(await db.inventoryItem.count({ where: { locationId: otherShelf.id } }), 0);
+    assert.equal((await commitImportBatch(db, action)).fallbackRows, 0);
+  } finally {
+    await db.inventoryLocation.delete({ where: { id: otherShelf.id } });
+  }
+  console.log("PASS: unavailable CSV destinations need current confirmation, respect ownership and leave durable row receipts");
+
+  const held = await batch("add", [
+    {quantity: 2, section: "Offered"}, {quantity: 1, section: "Requested"},
+    {quantity: 2, section: "Race"}, {quantity: 3, section: "Released"},
+  ]);
+  await commitImportBatch(db, {...input, batchId: held.id});
+  const [offered, requested, enough, released] = (await rows(held.id)).map(row => row.inventoryItemId!);
+  const parties = {proposerPlayerId: ownerId, receiverPlayerId: openerId};
+  await db.trade.create({data:{...parties, status:"PARTIALLY_COMMITTED", offeredInventoryItemId:enough,
+    lines:{create:{side:"PROPOSER",inventoryItemId:enough,quantity:10,snapshotJson:{}}}}});
+  await db.trade.create({data:{proposerPlayerId:openerId,receiverPlayerId:ownerId,
+    requestedInventoryItemId:requested,status:"ACCEPTED_PENDING_EXCHANGE"}});
+  await db.trade.create({data:{...parties,offeredInventoryItemId:released,status:"CANCELLED"}});
+
+  // The reservation commits after undo reads the batch and before it acquires
+  // the lot lock. A transaction-wide snapshot would miss the new trade.
+  let sawBatch!: () => void, sawLock!: () => void;
+  const batchRead = new Promise<void>(resolve => { sawBatch = resolve; });
+  const locked = new Promise<void>(resolve => { sawLock = resolve; });
+  const concurrentUndo = db.$extends({query:{importBatch:{async findUnique({args,query}) {
+    const result = await query(args);
+    sawBatch();
+    return result;
+  }}}}) as unknown as PrismaClient;
+  const proposal = db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id = ${offered} FOR UPDATE`;
+    sawLock();
+    await batchRead;
+    await tx.trade.create({data:{...parties, offeredInventoryItemId:offered,
+      lines:{create:{side:"PROPOSER",inventoryItemId:offered,quantity:2,snapshotJson:{}}}}});
+  },{timeout:15000});
+  await Promise.all([proposal, locked.then(async () => {
+    assert.equal((await undoInventoryImport(concurrentUndo, held.id, userId)).blocked, 2);
+  })]);
+  const outcomes = await rows(held.id);
+  assert.deepEqual(outcomes.map(row=>row.status), ["cannot_undo","cannot_undo","undone","undone"]);
+  assert.match(outcomes[0].message ?? "", /active trades hold 2 copies/);
+  assert.match(outcomes[1].message ?? "", /active trades hold 1 cop/);
+  const remaining = await db.inventoryItem.findMany({where:{id:{in:[offered,requested,enough,released]}}});
+  const balance = new Map(remaining.map(row=>[row.id,row.quantity]));
+  assert.deepEqual([offered,requested,enough,released].map(id=>balance.get(id)), [2,1,10,0]);
+  const afterUndo = await audits();
+  assert.equal((await undoInventoryImport(db, held.id, userId)).blocked, 2);
+  assert.equal(await audits(), afterUndo);
+  console.log("PASS: undo preserves concurrent and legacy trade reservations, permits exact coverage and ignores cancelled trades");
+
+  const multi = await batch("separate", Array.from({length: 205}, (_, i) => ({
+    quantity: i === 204 ? 2_147_483_648 : 1,
+  })));
+  const chunkInput = {...input, batchId: multi.id, reviewedCommittedRows: 0};
+  const before = await total();
+  const beforeAudits = await audits();
+  let receiptNumber = 0;
+  const interrupted = db.$extends({ query: { importBatchItem: {
+    async update({args, query}) {
+      if (args.data.status === "imported" && ++receiptNumber === 102) throw new Error("Interrupted during chunk two");
+      return query(args);
+    },
+  } } }) as unknown as PrismaClient;
+  await assert.rejects(commitImportBatch(interrupted, chunkInput), ImportCommitInterrupted);
+  assert.equal(await total(), before + 100);
+  assert.equal(await audits(), beforeAudits + 100);
+  assert.equal((await db.importBatch.findUniqueOrThrow({where: {id: multi.id}})).status, "PARTIALLY_IMPORTED");
+  await assert.rejects(commitImportBatch(db, chunkInput), ImportCommitInterrupted);
+  const resumeInput = {...chunkInput, reviewedCommittedRows: 100};
+  // After interruption an operator may intentionally select a new destination for remaining rows.
+  assert.equal((await commitImportBatch(db, resumeInput)).committedRows, 104);
+  assert.equal(await total(), before + 204);
+  assert.equal(await audits(), beforeAudits + 204);
+  const receiptRows = await rows(multi.id);
+  assert.equal(receiptRows.filter(row => row.status === "imported").length, 204);
+  assert.equal(receiptRows[204].status, "error");
+  assert.equal((await db.importBatch.findUniqueOrThrow({where: {id: multi.id}})).status, "IMPORTED_WITH_ERRORS");
+  console.log("PASS: a second-chunk failure rolls back that chunk, stale confirmations stop, and retry preserves every receipt once");
+
 }
 
 run()
@@ -457,6 +596,7 @@ run()
     process.exitCode = 1;
   })
   .finally(async () => {
+    await db.trade.deleteMany({where:{proposerPlayerId:{in:[ownerId,openerId]},receiverPlayerId:{in:[ownerId,openerId]}}});
     await db.importBatchItem.deleteMany({
       where: { importBatch: { selectedPlayerId: ownerId } },
     });

@@ -39,11 +39,11 @@ test("authenticated inventory list uses one server-side page source of truth", (
   assert.match(inventoryPage, /queryPageSize = initialPageSize/);
   assert.match(
     inventoryPage,
-    /const \{ filteredGroups, sortedGroups \} = prepareInventoryPageGroups\(/,
+    /readInventoryGroupPage\(prisma/,
   );
   assert.match(
     inventoryPage,
-    /sortedGroups\.slice\(querySkip, querySkip \+ queryPageSize\)/,
+    /skip: querySkip, take: queryPageSize/,
   );
   assert.match(
     inventoryPage,
@@ -60,20 +60,20 @@ test("authenticated inventory list uses one server-side page source of truth", (
 test("global public inventory query is bounded by real server page size", () => {
   assert.match(
     publicInventoryQueries,
-    /const \{ filteredGroups, sortedGroups \} = prepareInventoryPageGroups\(/,
+    /readInventoryGroupPage\(prisma/,
   );
   assert.match(
     publicInventoryQueries,
-    /sortedGroups\.slice\(\(page - 1\) \* pageSize, page \* pageSize\)/,
+    /skip: \(page - 1\) \* pageSize, take: pageSize/,
   );
   assert.match(
     publicInventoryQueries,
-    /totalMatchingCount: filteredGroups\.length/,
+    /totalMatchingCount: pageData\.totalGroups/,
   );
   assert.match(publicInventoryQueries, /server-side page query diagnostics/);
   assert.match(
     publicInventoryQueries,
-    /hasNextPage: page \* pageSize < filteredGroups\.length/,
+    /hasNextPage: page \* pageSize < pageData\.totalGroups/,
   );
   assert.doesNotMatch(
     publicInventoryQueries,
@@ -108,11 +108,11 @@ test("infinite-scroll APIs use the same bounded server page model", () => {
   assert.match(inventoryPage, /infiniteApiPath="\/api\/inventory\/list"/);
   assert.match(
     inventoryListApi,
-    /const \{ filteredGroups, sortedGroups \} = prepareInventoryPageGroups\(/,
+    /readInventoryGroupPage\(prisma/,
   );
   assert.match(
     inventoryListApi,
-    /sortedGroups\.slice\(\(page - 1\) \* pageSize, page \* pageSize\)/,
+    /skip: \(page - 1\) \* pageSize, take: pageSize/,
   );
   assert.match(inventoryListApi, /hasNextPage: page < totalPages/);
   assert.match(
@@ -164,7 +164,7 @@ test("sorting is server-authoritative and resets page state", () => {
   assert.equal(destination.searchParams.has("page"), false);
   assert.doesNotMatch(inventoryBrowser, /getSortedRowModel/);
   assert.match(inventoryPage, /const sortField = p\.sort \|\| "cardName"/);
-  assert.match(inventoryPage, /prepareInventoryPageGroups/);
+  assert.match(inventoryPage, /readInventoryGroupPage/);
   assert.match(
     fs.readFileSync("lib/inventory-page-groups.ts", "utf8"),
     /compareInventoryGroups/,
@@ -177,39 +177,17 @@ test("sorting is server-authoritative and resets page state", () => {
   );
 });
 
-test("full-dataset client-safe filters run before paging", () => {
-  assert.match(
-    inventoryPage,
-    /const filteredPrintingGroups = sortableGroups\.filter/,
-  );
-  for (const source of [
-    inventoryPage,
-    inventoryListApi,
-    publicInventoryQueries,
-  ]) {
-    assert.match(source, /prepareInventoryPageGroups\(/);
-    assert.match(
-      source,
-      /const filteredPrintingGroups = sortableGroups\.filter[\s\S]*prepareInventoryPageGroups\(\s*filteredPrintingGroups/,
-    );
+test("metadata filters run on the complete selection before fallback paging", () => {
+  const reader = fs.readFileSync("lib/read-inventory-group-page.ts", "utf8");
+  for (const source of [inventoryPage, inventoryListApi, publicInventoryQueries]) {
+    assert.match(source, /readInventoryGroupPage\(prisma/);
+    assert.match(source, /inventoryPageScopeWhere\(pageGroups/);
   }
-  assert.match(
-    fs.readFileSync("lib/inventory-page-groups.ts", "utf8"),
-    /groupInventoryPageGroupsByCardName\(/,
-  );
-  assert.match(
-    inventoryPage + inventoryListApi + publicInventoryQueries + fs.readFileSync("lib/inventory-page-groups.ts", "utf8"),
-    /group\.cardIds \?\? \[group\.cardId\]/,
-  );
-  assert.match(inventoryPage, /isInventoryLocationSort\(String\(sortField\)\)/);
-  assert.match(inventoryPage, /enrichInventoryGroupsForLocationSort/);
-  assert.match(inventoryListApi, /groupMatchesClientSafeFilters/);
-  assert.match(publicInventoryQueries, /groupMatchesClientSafeFilters/);
-  assert.match(inventoryPage, /totalMatchingCount = filteredGroups\.length/);
-  assert.match(
-    publicInventoryQueries,
-    /totalMatchingCount: filteredGroups\.length/,
-  );
+  assert.match(reader, /inventoryCardMatchesPostFilters[\s\S]*prepareInventoryPageGroups\(matching[\s\S]*sortedGroups\.slice\(skip, skip \+ take\)/);
+  assert.match(reader, /enrichInventoryGroupsForLocationSort\(db/);
+  assert.match(reader, /enrichInventoryGroupsForFactSort\(db/);
+  assert.match(inventoryPage, /totalMatchingCount = pageData\.totalGroups/);
+  assert.match(publicInventoryQueries, /totalMatchingCount: pageData\.totalGroups/);
 });
 
 test("inventory renders reusable mana and set symbol components", () => {

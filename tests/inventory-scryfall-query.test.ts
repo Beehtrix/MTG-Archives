@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  __resetInventoryScryfallQueryCacheForTests,
   compileLocalScryfallQuery,
   constrainInventoryWhereToScryfallQuery,
   matchesLocalScryfallQuery,
@@ -196,4 +197,24 @@ test("inventory constraint filters only locally stored candidate cards", async (
   assert.equal(result.error, undefined);
   assert.deepEqual(result.where.cardId, { in: [endlessOne.id] });
   assert.equal(result.where.currentOwnerId, "owner-1");
+});
+
+test("hot entries survive bounded query-cache eviction, including parse errors", () => {
+  __resetInventoryScryfallQueryCacheForTests();
+  const old = compileLocalScryfallQuery("name:old");
+  const hot = compileLocalScryfallQuery("name:hot");
+  for (let i = 0; i < 150; i++) {
+    compileLocalScryfallQuery("unknown:fixture" + i);
+    assert.equal(compileLocalScryfallQuery("name:hot"), hot);
+  }
+  assert.notEqual(compileLocalScryfallQuery("name:old"), old);
+  assert.equal(compileLocalScryfallQuery("o:/" + "a".repeat(129) + "/").ok, false);
+});
+
+test("indexed text uses individual values inside the original inventory scope", async () => {
+  const where = {currentOwnerId: "owner", cardId: {in: ["visible"]}};
+  const result = await constrainInventoryWhereToScryfallQuery({}, where, "o:/flying/");
+  assert.deepEqual(result.where, { AND: [where, { card: { queryTexts: {
+    some: {field: "oracle", value: {contains: "flying", mode: "insensitive"}},
+  }}}]});
 });

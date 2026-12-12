@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { ImportBrowserViewPreferences } from "@/components/AccountViewPreferences";
 import { AccountSettingsNav } from "@/components/AccountSettingsNav";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -291,6 +292,7 @@ export default async function SettingsPage({
 
           <form id="defaults" action={savePreferences.bind(null, "defaults")} className={cn(filterPanelClass, "space-y-4")}>
             <h2 className="text-xl font-semibold">My defaults</h2>
+            <ImportBrowserViewPreferences />
             <label className="block space-y-1">
               <span className="block font-medium">Default card view</span>
               <select className={filterSelectClass} name="defaultCardView" defaultValue={parseCardView(user.defaultCardView) ?? "table"}>

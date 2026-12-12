@@ -107,3 +107,33 @@ test("150000 copies, hundreds of boxes, uneven holdings conserve all demand and 
     assert.ok(used <= item.quantity - item.reserved);
   }
 });
+
+test("printing choices count owned and pullable quantities separately within the hunt scope", () => {
+  const source = [
+    stock("loose", "Sol Ring", "A", { quantity: 3, reserved: 1 }),
+    stock("reserved", "Sol Ring", "A", { quantity: 4, reserved: 4 }),
+    stock("foreign", "Sol Ring", "A", { quantity: 10, ownerId: "other" }),
+    stock("foil", "Sol Ring", "A", { quantity: 2, finish: "FOIL" }),
+  ];
+  const plan = planCardHunt({ ownerId: "owner", requests: [{ id: "r", name: "Sol Ring", quantity: 1 }],
+    stock: source, mode: "boxes", finish: "ANY", printingRequestId: "r" });
+  const counts = plan.lines[0].printingOptions?.map(({ finish, owned, available }) =>
+    [finish, owned, available]).sort();
+  assert.deepEqual(counts, [["FOIL", 2, 2], ["NONFOIL", 7, 2]]);
+});
+
+test("pasted face names share physical copies and respect oracle identity", () => {
+  const name = "Delver of Secrets // Insectile Aberration";
+  const items = [stock("delver", name, "A", {quantity: 4, reserved: 1})];
+  for (const mode of ["preferences", "boxes"] as const) {
+    for (const alias of ["delver OF secrets", "Insectile Aberration", name]) {
+      const result = plan(items, [{id: "a", name: alias, quantity: 3}], mode);
+      assert.equal(result.planned, 3);
+      assert.equal(result.boxes[0].picks[0].inventoryItemId, "delver");
+    }
+    const requests = ["Delver of Secrets", name].map((alias, i) => ({id: String(i), name: alias, quantity: 2}));
+    assert.equal(plan(items, requests, mode).shortage, 1);
+    assert.equal(plan(items, [{id: "partial", name: "Delver", quantity: 1}], mode).planned, 0);
+    assert.equal(plan(items, [{id: "other", name: "Delver of Secrets", oracleId: "unrelated", quantity: 1}], mode).planned, 0);
+  }
+});

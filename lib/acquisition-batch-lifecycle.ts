@@ -2,7 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { acquisitionTransaction, readAcquisitionRow } from "./acquisition-store";
 import type { AcquisitionActor } from "./acquisition-store";
-import { scannerStartMarkerExists, persistScannerStartRetirement } from "./scanner-control-files";
+import { readScannerStartMarker, persistScannerStartRetirement } from "./scanner-control-files";
 import {scannerTransferIsSettled} from "./scanner-drain-policy";
 import {BATCH_TRASH_DAYS} from "./acquisition-batch-policy";
 
@@ -67,14 +67,17 @@ export async function manageAcquisitionBatch(db: PrismaClient, actor: Acquisitio
         await tx.scannerRun.update({where: {id: run.id}, data: {admissionReleasedAt: run.admissionReleasedAt ?? now}});
         continue;
       }
-      const noStart = run.status === "QUEUED" && !run.executionId && !await scannerStartMarkerExists(run.id);
+      const marker = run.status === "QUEUED" ? await readScannerStartMarker(run.id) : null;
+      if (marker && (marker.epoch !== run.epoch || (run.executionId && marker.executionId !== run.executionId)))
+        throw new Error("Scanner start evidence conflicts with this batch. Keep its cards and originals for recovery.");
+      const noStart = run.status === "QUEUED" && !run.executionId && !marker;
       if (noStart) await persistScannerStartRetirement(run.id, actor.userId, run.epoch, {action, sessionId});
       else acceptedOrUncertain = true;
       await tx.scannerRun.update({where: {id: run.id}, data: {stopRequestedAt: run.stopRequestedAt ?? now,
         ...(noStart ? {status: "CANCELLED_BEFORE_START", reconciliation: {
           mode: "CANCELLED_WITHOUT_START", actorUserId: actor.userId, recordedAt: now.toISOString(),
           evidence: "No authorized START; batch processing cancelled",
-        }} : run.status === "QUEUED" ? {status: "RECONCILIATION"} : {}),
+        }} : run.status === "QUEUED" ? {status: "RECONCILIATION", executionId: marker?.executionId ?? run.executionId} : {}),
       }});
     }
     await tx.acquisitionSession.update({where: {id: row.id}, data: {

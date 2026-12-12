@@ -1,3 +1,7 @@
+import { ScannerNoFeedForm } from "@/components/ScannerNoFeedForm";
+import { ServerListPagination } from "@/components/ServerListPagination";
+import { listPageInfo, listPageSize } from "@/lib/list-browse";
+import { ViewerTime } from "@/components/ViewerTime";
 import { Nav } from "@/components/Nav";
 import { ImportTaskNav } from "@/components/ImportTaskNav";
 import { AcquisitionBatchActions } from "@/components/AcquisitionBatchActions";
@@ -12,10 +16,11 @@ export const dynamic = "force-dynamic";
 const views = [{id: "pending", label: "Pending"}, {id: "all", label: "All batches"}, {id: "closed", label: "Closed"}, {id: "cancelled", label: "Cancelled"}, {id: "trash", label: "Trash"}];
 const format = (count: number) => count.toLocaleString("en-US");
 
-export default async function BatchDashboardPage({searchParams}: {searchParams: Promise<{view?: string; q?: string; page?: string}>}) {
-  const user = await requireLogin(), query = batchDashboardQuery.parse(await searchParams);
+export default async function BatchDashboardPage({searchParams}: {searchParams: Promise<{view?: string; q?: string; page?: string; pageSize?: string}>}) {
+  const user = await requireLogin(), params = await searchParams;
+  const query = batchDashboardQuery.parse({ ...params, pageSize: listPageSize(params.pageSize, user.listPageSize ?? 25) });
   const data = await getAcquisitionBatchDashboard(prisma, {userId: user.id, adminMode: await isAdminModeEnabled(user)}, query);
-  const href = (view: string, page = 1) => `/imports/batches?${new URLSearchParams({view, q: query.q, page: String(page)})}`;
+  const href = (view: string, page = 1) => `/imports/batches?${new URLSearchParams({view, q: query.q, pageSize: String(query.pageSize), page: String(page)})}`;
   return <main className="min-w-0 p-3 sm:p-6 space-y-4">
     <Nav />
     <ImportTaskNav selected="batches" />
@@ -46,12 +51,14 @@ export default async function BatchDashboardPage({searchParams}: {searchParams: 
           <span className="rounded border border-[var(--app-border)] px-2 py-1 text-xs">{batch.trashed ? "In Trash" : batch.cancelled ? batch.draining ? "Cancelled · waiting for scanner" : "Cancelled" : !batch.pending ? "Closed" : batch.phase === "PAUSED" ? "Waiting for refill" : batch.phase === "CAPTURING" ? "Scanning" : batch.phase === "STOPPING" ? "Finishing accepted load" : "Needs review"}</span></div>
         <AcquisitionBatchStateBar total={batch.captured} states={batch.states} />
         {!batch.cancelled && !batch.trashed && batch.pending && <p className="text-sm">{format(batch.captured - batch.ignored - batch.confirmed)} {batch.captured - batch.ignored - batch.confirmed === 1 ? "match needs" : "matches need"} confirmation · {format(batch.confirmed - batch.added)} confirmed {batch.confirmed - batch.added === 1 ? "card awaits" : "cards await"} Inventory addition{batch.failed ? ` · ${format(batch.failed)} ${batch.failed === 1 ? "card needs" : "cards need"} processing attention` : ""}</p>}
-        {batch.trashExpiresAt && batch.trashed && <p className="text-sm">Restore before {new Date(batch.trashExpiresAt).toLocaleString("en-US", {timeZone: "America/Chicago"})}.</p>}
+        {batch.trashExpiresAt && batch.trashed && <p className="text-sm">Restore before <ViewerTime value={batch.trashExpiresAt} />.</p>}
         <div className="flex flex-wrap items-start gap-3">{!batch.trashed && <a href={`/imports/scan?batch=${encodeURIComponent(batch.id)}`} className={button}>{batch.cancelled ? "View saved cards" : batch.pending ? "Resume review" : "View batch"}</a>}
+          {batch.uncertainScannerRunId && <ScannerNoFeedForm key={batch.uncertainScannerRunId} runId={batch.uncertainScannerRunId} />}
           <AcquisitionBatchActions id={batch.id} batchNumber={batch.batchNumber} cancelled={batch.cancelled} trashed={batch.trashed} draining={batch.draining} /></div>
       </article>)}
-      <nav aria-label="Batch pages" className="flex flex-wrap items-center gap-3">{data.page > 1 && <a className={button} href={href(query.view, data.page - 1)}>Previous</a>}
-        <span className="text-sm">Page {data.page} of {data.pages}</span>{data.page < data.pages && <a className={button} href={href(query.view, data.page + 1)}>Next</a>}</nav>
+      <ServerListPagination label="Scan batches" ariaLabel="Batch pages" path="/imports/batches"
+        query={{ view: query.view, q: query.q, pageSize: String(query.pageSize) }}
+        page={listPageInfo(data.total, data.page, query.pageSize)} rememberSize />
     </section>
   </main>;
 }
