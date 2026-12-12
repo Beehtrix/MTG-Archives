@@ -1,6 +1,6 @@
 ## Current - Initial administrator provisioning, December 12, 2026
 
-Sole laptop worker on fix/1177-bootstrap-once for #1177 from 2c596fcc. Scope covers fresh credentials, durable first-install state, concurrent starts and ordinary upgrades after account renames. #1153 retains its separate decision about historical grants. PostgreSQL, configuration, CI and individual merge approval are pending.
+Sole laptop worker on fix/1177-bootstrap-once for #1177 from 2c596fcc. Scope covers fresh credentials, durable first-install state, concurrent starts and ordinary upgrades after account renames. #1153 retains its separate decision about historical grants. PR #1246 product 8e9e9623 passed ten hosted checks. Local PostgreSQL verified concurrent first provisioning, an unsuccessful first start followed by a successful retry, rename and deletion. The ordinary entrypoint twice served /login after upgrading a populated database, with the seed unset and an identical user-row fingerprint. Both Compose templates resolved without seed defaults. Cumulative image 9d066d9d includes this startup code. The PR tracks final CI and individual merge approval.
 
 ## Current - Commander League 2027, December 10, 2026
 
