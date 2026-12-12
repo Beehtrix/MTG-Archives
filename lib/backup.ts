@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { spawn } from "node:child_process";
@@ -5,8 +6,10 @@ import {
   access,
   cp,
   mkdir,
+  open,
   mkdtemp,
   readdir,
+  rmdir,
   readFile,
   rename,
   rm,
@@ -204,6 +207,24 @@ export function sanitizeManifest(manifest: BackupManifest) {
   return JSON.stringify(manifest);
 }
 
+// Claim the timestamp on the backup share before writing. All creators use the
+// canonical filename accepted by restore tools, including simultaneous requests.
+export async function reserveBackupWorkspace(directory: string, started = new Date()) {
+  for (let time = started.getTime(); ; time += 1000) {
+    const stamp = timestampForFilename(new Date(time));
+    const finalPath = join(directory, `${BACKUP_PREFIX}${stamp}${BACKUP_SUFFIX}`);
+    const workspace = join(directory, ".creating-" + stamp);
+    try {
+      await mkdir(workspace, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw error;
+    }
+    if (!existsSync(finalPath)) return { workspace, finalPath };
+    await rmdir(workspace);
+  }
+}
+
 export async function createBackup() {
   loadEnvFile();
   const databaseUrl = process.env.DATABASE_URL;
@@ -214,8 +235,7 @@ export async function createBackup() {
   const backupDir = resolve(getApplicationBackupDir());
   await mkdir(backupDir, { recursive: true });
 
-  const timestamp = timestampForFilename();
-  const workspace = await mkdtemp(join(backupDir, ".creating-"));
+  const { workspace, finalPath } = await reserveBackupWorkspace(backupDir);
   let protection: Awaited<ReturnType<typeof beginCorrectionBackup>> | undefined;
   const failures: unknown[] = [];
   let result!: { path: string; sizeBytes: number; manifest: BackupManifest };
@@ -249,13 +269,10 @@ export async function createBackup() {
     );
     await writeFile(join(bundleRoot, RESTORE_README_FILENAME), restoreReadme());
 
-    const finalPath = join(
-      backupDir,
-      `${BACKUP_PREFIX}${timestamp}${BACKUP_SUFFIX}`,
-    );
+    const stagedPath = join(workspace, "archive.tar.gz");
     await runCommand("tar", [
       "-czf",
-      finalPath,
+      stagedPath,
       "-C",
       bundleRoot,
       MANIFEST_FILENAME,
@@ -264,7 +281,9 @@ export async function createBackup() {
       RESTORE_README_FILENAME,
     ]);
 
-    const sizeBytes = (await stat(finalPath)).size;
+    const sizeBytes = (await stat(stagedPath)).size;
+    await rename(stagedPath, finalPath);
+    await rememberPublishedArchive(finalPath);
     await applyRetention(backupDir);
     result = { path: finalPath, sizeBytes, manifest };
   } catch (error) {
@@ -282,6 +301,96 @@ export async function createBackup() {
   return result;
 }
 
+// Store the completion proof separately from the archive. Copying or changing an
+// archive invalidates it. Existing installations verify each unchanged legacy
+// archive once, including its payload, before using the fast manifest reader.
+const verifiedArchives = new Map<string, string>();
+const proofPath = (path: string) => join(dirname(path), "." + basename(path) + ".complete");
+
+async function archiveIdentity(path: string) {
+  const info = await lstat(path, { bigint: true });
+  if (!info.isFile()) return null;
+  return { signature: [1, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":"), size: Number(info.size) };
+}
+
+async function hasCompletionRecord(path: string, signature: string) {
+  if (verifiedArchives.get(path) === signature) return true;
+  // Bound reads even if the optional record on a mounted share is malformed.
+  const proof = proofPath(path);
+  const info = await lstat(proof).catch(() => null);
+  if (!info?.isFile() || info.size !== signature.length) return false;
+  const handle = await open(proof, "r").catch(() => null);
+  if (!handle) return false;
+  try {
+    const buffer = Buffer.alloc(signature.length + 1);
+    const { bytesRead } = await handle.read(buffer);
+    return bytesRead === signature.length && buffer.toString("utf8", 0, bytesRead) === signature;
+  } finally { await handle.close(); }
+}
+
+async function rememberPublishedArchive(path: string, signature?: string) {
+  const stamp = signature ?? (await archiveIdentity(path))?.signature;
+  if (!stamp) return;
+  verifiedArchives.set(path, stamp);
+  const proof = proofPath(path);
+  const tmp = proof + "." + randomUUID();
+  try {
+    await writeFile(tmp, stamp, { flag: "wx", mode: 0o600 });
+    await rename(tmp, proof);
+  } catch {
+    // A read-only legacy directory can still be verified for this process.
+    await rm(tmp, { force: true }).catch(() => {});
+  }
+}
+
+async function removeCompletionRecord(path: string) {
+  verifiedArchives.delete(path);
+  await rm(proofPath(path), { force: true });
+}
+
+async function verifyWholeArchive(path: string, manifest: BackupManifest) {
+  const listing = (await runCommand("tar", ["-tzf", path])).stdout;
+  const names = new Set(listing.split(/\r?\n/).map(name => name.replace(/^\.\//, "")));
+  if (!names.has(MANIFEST_FILENAME) || !names.has(DB_DUMP_FILENAME) ||
+      (manifest.included?.appdata && !names.has(APPDATA_ARCHIVE_FILENAME))) {
+    throw new Error("The backup archive is incomplete.");
+  }
+}
+
+async function completedBackup(path: string): Promise<BackupListEntry | null> {
+  const before = await archiveIdentity(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!before) return null;
+  let manifest: BackupManifest;
+  try {
+    manifest = await readManifestFromBackup(path);
+    if (!manifest || typeof manifest !== "object") return null;
+    if (!(await hasCompletionRecord(path, before.signature))) {
+      await verifyWholeArchive(path, manifest);
+      if ((await archiveIdentity(path))?.signature !== before.signature) return null;
+      await rememberPublishedArchive(path, before.signature);
+    }
+  } catch (error) {
+    // Never let an unavailable verification tool authorize retention.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" && !existsSync(path)) return null;
+    if (code && code !== "Z_DATA_ERROR" && code !== "Z_BUF_ERROR") throw error;
+    return null;
+  }
+  return { path, filename: basename(path), manifest, sizeBytes: before.size,
+    createdAt: manifest.createdAt ?? timestampFromBackupFilename(basename(path)) };
+}
+
+export async function getCompletedBackup(filename: string): Promise<BackupListEntry> {
+  for (const directory of [getApplicationBackupDir(), getBackupDir()]) {
+    const entry = await completedBackup(getBackupPathForFilename(filename, resolve(directory)));
+    if (entry) return entry;
+  }
+  throw new Error("Completed backup not found.");
+}
+
 export async function listBackups(
   backupDir?: string,
 ): Promise<BackupListEntry[]> {
@@ -297,17 +406,11 @@ export async function listBackups(
       (file) => file.startsWith(BACKUP_PREFIX) && file.endsWith(BACKUP_SUFFIX),
     )) {
       if (seen.has(filename)) continue;
-      seen.add(filename);
-      const path = join(directory, filename);
-      const info = await stat(path);
-      const manifest = await readManifestFromBackup(path).catch(() => null);
-      entries.push({
-        path,
-        filename,
-        sizeBytes: info.size,
-        createdAt: manifest?.createdAt ?? timestampFromBackupFilename(filename),
-        manifest,
-      });
+      const entry = await completedBackup(join(directory, filename));
+      if (entry) {
+        entries.push(entry);
+        seen.add(filename);
+      }
     }
   }
   return entries.sort((a, b) => b.filename.localeCompare(a.filename));
@@ -340,31 +443,30 @@ export async function saveUploadedBackupArchive(
   await mkdir(backupDir, { recursive: true });
   const filename = uploadedBackupFilename(originalFilename);
   const finalPath = getBackupPathForFilename(filename, backupDir);
-  const tempPath = join(
-    backupDir,
-    `.upload-${timestampForFilename()}-${Math.random().toString(36).slice(2)}.tar.gz`,
-  );
+  const workspace = await mkdtemp(join(backupDir, ".upload-"));
+  const tempPath = join(workspace, "archive.tar.gz");
 
-  await writeFile(tempPath, content);
   try {
+    await writeFile(tempPath, content, { flag: "wx", mode: 0o600 });
     const manifest = await readManifestFromBackup(tempPath);
     validateManifest(manifest);
+    await verifyWholeArchive(tempPath, manifest);
     await rename(tempPath, finalPath);
+    await rememberPublishedArchive(finalPath);
     return {
       path: finalPath,
       filename,
       manifest,
       sizeBytes: (await stat(finalPath)).size,
     };
-  } catch (error) {
-    await rm(tempPath, { force: true });
-    throw error;
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
   }
 }
 
 export async function deleteBackupByFilename(filename: string) {
   loadEnvFile();
-  const backupPath = getBackupPathForFilename(filename);
+  const { path: backupPath } = await getCompletedBackup(filename);
   if (
     ![resolve(getBackupDir()), resolve(getApplicationBackupDir())].includes(
       resolve(dirname(backupPath)),
@@ -372,8 +474,8 @@ export async function deleteBackupByFilename(filename: string) {
   ) {
     throw new Error("Refusing to delete a backup outside BACKUP_DIR.");
   }
-  await readManifestFromBackup(backupPath);
   await rm(backupPath, { force: false });
+  await removeCompletionRecord(backupPath);
   return backupPath;
 }
 
@@ -406,6 +508,7 @@ export async function applyRetention(
       throw new Error("Refusing to delete a backup outside BACKUP_DIR.");
     }
     await rm(entry.path, { force: true });
+    await removeCompletionRecord(entry.path);
     deleted.push(entry.path);
   }
   return deleted;

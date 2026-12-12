@@ -11,7 +11,7 @@ import {
   deleteBackupByFilename,
   formatBytes,
   getApplicationBackupDir,
-  getBackupPathForFilename,
+  getCompletedBackup,
   listBackups,
   restoreBackup,
 } from "@/lib/backup";
@@ -44,7 +44,7 @@ async function restoreBackupAction(formData: FormData) {
     filename,
     requestedAt: new Date().toISOString(),
   });
-  await restoreBackup(getBackupPathForFilename(filename), {
+  await restoreBackup((await getCompletedBackup(filename)).path, {
     force: true,
     confirmation,
   });

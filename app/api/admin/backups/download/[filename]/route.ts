@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, isAdminModeEnabled, isAdminUser } from "@/lib/auth";
-import { getBackupPathForFilename, readManifestFromBackup } from "@/lib/backup";
+import { getCompletedBackup } from "@/lib/backup";
 
 export async function GET(
   request: NextRequest,
@@ -21,8 +21,7 @@ export async function GET(
   const { filename } = await params;
   try {
     const safeFilename = decodeURIComponent(filename);
-    const backupPath = getBackupPathForFilename(safeFilename);
-    await readManifestFromBackup(backupPath);
+    const { path: backupPath } = await getCompletedBackup(safeFilename);
     const info = await stat(backupPath);
     const stream = Readable.toWeb(createReadStream(backupPath));
 
