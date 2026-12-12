@@ -214,6 +214,7 @@ export async function returnCommittedInventoryFromDeckTx(
     destinationLocationId: string;
     destinationLocationSection?: string | null;
     mode: ReturnCommittedMode;
+    beforeReturn?: (sourceId: string, quantity: number, mergeTargetId?: string) => Promise<void>;
     cardIds?: string[];
     quantities?: Map<string, number>;
     maxQuantity?: number;
@@ -301,6 +302,7 @@ export async function returnCommittedInventoryFromDeckTx(
       context: input.mode,
     });
     const matching = destinationByKey.get(moveKey(item));
+    if (input.beforeReturn) await input.beforeReturn(item.id, quantityToMove, matching?.id);
     if (matching) {
       await tx.inventoryItem.update({
         where: { id: matching.id },

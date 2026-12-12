@@ -18,7 +18,7 @@ type Reference = typeof references[number];
 type Link = { id: string; fields: string[]; stamp?: string };
 type League = { leagueId: string; addedAt: string; stamp: string };
 type SavedLocation = { id: string; ownerPlayerId: string; parentLocationId: string | null; normalizedName: string; name: string };
-type Receipt = { location: SavedLocation; links: Record<string, Link[]>; leagues: League[] };
+export type RemovedLocation = { location: SavedLocation; links: Record<string, Link[]>; leagues: League[] };
 
 const identifier = (name: string) => Prisma.raw('"' + name + '"');
 
@@ -53,18 +53,26 @@ const leagueStamp = Prisma.sql`md5(to_jsonb(g)::text || COALESCE((
   SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id)::text FROM "CommanderLeagueMember" m WHERE m."leagueId"=g.id
 ), '[]'))`;
 
-export async function deleteLocationWithUndo(tx: Tx, access: Access, id: string) {
-  const [row] = await tx.$queryRaw<{ location: SavedLocation; protected: boolean }[]>`SELECT to_jsonb(l) AS location,
-    (l."systemManaged" OR l.kind <> 'NORMAL' OR l."normalizedName"='unassigned') AS protected
-    FROM "InventoryLocation" l WHERE l.id=${id} AND (${access.admin} OR l."ownerPlayerId"=${access.playerId}) FOR UPDATE`;
-  if (!row || row.protected) throw new LocationDeletionError("This location is unavailable to delete.");
+export async function captureLocationLinks(tx: Tx, id: string) {
   const links: Record<string, Link[]> = {};
   for (const ref of references) links[ref.table] = await linkedRows(tx, id, ref);
   const leagues = await tx.$queryRaw<League[]>`SELECT l."leagueId", l."addedAt"::text, ${leagueStamp} AS stamp
     FROM "CommanderLeagueLocation" l JOIN "CommanderLeague" g ON g.id=l."leagueId"
     WHERE l."locationId"=${id} ORDER BY g.id FOR UPDATE OF l, g`;
+  return async () => {
+    for (const ref of references) links[ref.table] = await stampLinks(tx, ref, links[ref.table]);
+    return { links, leagues };
+  };
+}
+
+export async function deleteLocationWithUndo(tx: Tx, access: Access, id: string) {
+  const [row] = await tx.$queryRaw<{ location: SavedLocation; protected: boolean }[]>`SELECT to_jsonb(l) AS location,
+    (l."systemManaged" OR l.kind <> 'NORMAL' OR l."normalizedName"='unassigned') AS protected
+    FROM "InventoryLocation" l WHERE l.id=${id} AND (${access.admin} OR l."ownerPlayerId"=${access.playerId}) FOR UPDATE`;
+  if (!row || row.protected) throw new LocationDeletionError("This location is unavailable to delete.");
+  const finishLinks = await captureLocationLinks(tx, id);
   await deleteUnusedLocation(tx, id);
-  for (const ref of references) links[ref.table] = await stampLinks(tx, ref, links[ref.table]);
+  const { links, leagues } = await finishLinks();
   await tx.inventoryAuditLog.create({ data: { changedByUserId: access.actorId, changeType: "location_deleted",
     beforeJson: row.location, afterJson: { deleted: true, id }, reason: "Location deleted." } });
   await tx.$executeRaw`INSERT INTO "UnusedLocationUndo" ("actorId",token,"ownerId",location,links,leagues,"expiresAt")
@@ -83,12 +91,7 @@ export async function latestDeletedLocation(db: PrismaClient, access: Access) {
   return receipt ?? null;
 }
 
-export async function restoreUnusedLocation(tx: Tx, access: Access, token: string) {
-  const [receipt] = await tx.$queryRaw<Receipt[]>`SELECT location, links, leagues FROM "UnusedLocationUndo"
-    WHERE "actorId"=${access.actorId} AND token=${token} AND (${access.admin} OR "ownerId"=${access.playerId})
-      AND "expiresAt">clock_timestamp() FOR UPDATE`;
-  if (!receipt) throw new LocationDeletionError(unavailable);
-  const { location, links, leagues } = receipt;
+export async function restoreRemovedLocation(tx: Tx, { location, links, leagues }: RemovedLocation) {
   if (location.parentLocationId) {
     const parent = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "InventoryLocation" WHERE id=${location.parentLocationId}
       AND "ownerPlayerId"=${location.ownerPlayerId} AND active AND kind='NORMAL' AND NOT "systemManaged"
@@ -106,6 +109,15 @@ export async function restoreUnusedLocation(tx: Tx, access: Access, token: strin
       WHERE g.id=${league.leagueId} AND ${leagueStamp}=${league.stamp} FOR SHARE OF g`;
     if (count !== 1) throw new LocationDeletionError(changed);
   }
+}
+
+export async function restoreUnusedLocation(tx: Tx, access: Access, token: string) {
+  const [receipt] = await tx.$queryRaw<RemovedLocation[]>`SELECT location, links, leagues FROM "UnusedLocationUndo"
+    WHERE "actorId"=${access.actorId} AND token=${token} AND (${access.admin} OR "ownerId"=${access.playerId})
+      AND "expiresAt">clock_timestamp() FOR UPDATE`;
+  if (!receipt) throw new LocationDeletionError(unavailable);
+  await restoreRemovedLocation(tx, receipt);
+  const { location } = receipt;
   await tx.inventoryAuditLog.create({ data: { changedByUserId: access.actorId, changeType: "location_delete_undone",
     beforeJson: { deleted: true, id: location.id }, afterJson: location, reason: "Undo location deletion." } });
   await tx.$executeRaw`DELETE FROM "UnusedLocationUndo" WHERE "actorId"=${access.actorId} AND token=${token}`;

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { lockDeckOwners } from "./deck-write-fence";
+import { restoreDeckStorage, type DeckStorageReceipt } from "./deck-storage-undo";
 
 type Tx = Prisma.TransactionClient;
 
@@ -8,7 +9,7 @@ export class DeckUndoConflict extends Error {}
 
 // The caller holds the writable deck and owner locks. Snapshot the database
 // records directly so nullable fields and original timestamps round-trip.
-export async function captureDeckList(tx: Tx, deckId: string, actorId: string, adminMode = false) {
+export async function captureDeckList(tx: Tx, deckId: string, actorId: string, adminMode = false, storageId: string | null = null) {
   const league = await tx.$queryRaw<{ id: string; leagueId: string; ownerId: string }[]>`
     SELECT l.id, l."leagueId", d."ownerUserId" AS "ownerId"
     FROM "CommanderLeagueDeck" l JOIN "Deck" d ON d.id = l."archiveDeckId"
@@ -30,7 +31,8 @@ export async function captureDeckList(tx: Tx, deckId: string, actorId: string, a
       COALESCE((SELECT jsonb_agg(jsonb_build_object('bundle', to_jsonb(b) - 'deckId', 'status', t.status))
                 FROM "TradeDeckBundle" b JOIN "Trade" t ON t.id = b."tradeId" WHERE b."deckId" = d.id), '[]')
     FROM "Deck" d LEFT JOIN "CommanderLeagueDeck" l ON l."archiveDeckId" = d.id
-    WHERE d.id = ${deckId} AND NOT EXISTS (SELECT FROM "InventoryLocation" WHERE "deckId" = d.id)`;
+    WHERE d.id = ${deckId} AND NOT EXISTS (SELECT FROM "InventoryLocation"
+      WHERE "deckId" = d.id AND id IS DISTINCT FROM ${storageId}::text)`;
   return saved ? token : null;
 }
 
@@ -48,9 +50,9 @@ export async function restoreDeckList(tx: Tx, actorId: string, token: string, ad
   });
   if (!receipt) throw new DeckUndoConflict();
   await lockDeckOwners(tx, [receipt.ownerId]);
-  const rows = await tx.$queryRaw<{ deckId: string; bundleCount: number; leagueId: string | null }[]>`
+  const rows = await tx.$queryRaw<{ deckId: string; bundleCount: number; leagueId: string | null; storage: DeckStorageReceipt | null }[]>`
     SELECT deck->>'id' AS "deckId", jsonb_array_length(bundles) AS "bundleCount",
-      deck->'leagueDeck'->>'leagueId' AS "leagueId" FROM "DeckListUndo" u
+      deck->'leagueDeck'->>'leagueId' AS "leagueId", deck->'storage' AS storage FROM "DeckListUndo" u
     WHERE "actorId" = ${actorId} AND token = ${token} AND "ownerId" = ${receipt.ownerId}
       AND "expiresAt" > clock_timestamp()
       AND (deck->>'folderId' IS NULL OR EXISTS (SELECT FROM "DeckFolder" f
@@ -86,6 +88,7 @@ export async function restoreDeckList(tx: Tx, actorId: string, token: string, ad
     WHERE u.token = ${token} AND b.id = saved->'bundle'->>'id' AND b."deckId" IS NULL
       AND (to_jsonb(b) - 'deckId') = saved->'bundle' AND t.id = b."tradeId" AND to_jsonb(t.status) = saved->'status'`;
   if (linked !== bundleCount) throw new DeckUndoConflict();
+  if (rows[0].storage) await restoreDeckStorage(tx, actorId, receipt.ownerId, rows[0].storage);
   await tx.deckListUndo.delete({ where: { token } });
   return deckId;
 }
