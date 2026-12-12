@@ -22,7 +22,7 @@ for (const { actionPath, viewport } of scenarios) {
     let requested!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
     const requestSeen = new Promise<void>((resolve) => { requested = resolve; });
-    await page.route(actionPath.startsWith("/public") ? "**/api/public/inventory/filter-suggestions?**" : "**/api/inventory/filter-suggestions?**", async (route) => {
+    await page.route("**/api/cards/search?**", async (route) => {
       const query = new URL(route.request().url()).searchParams.get("q");
       if (query === "Island") {
         requested();
@@ -33,7 +33,7 @@ for (const { actionPath, viewport } of scenarios) {
     });
     try {
       await page.goto(`${actionPath}?${filterScope}&displayMode=exact&pageSize=10&sort=setCode&sortDir=desc`);
-      const search = page.getByRole("combobox", { name: "Quick card name search" });
+      const search = page.getByRole("combobox", { name: "Quick card name search", exact: true });
       await search.fill("For");
       await expect(page.getByRole("option", { name: "Forest", exact: true })).toBeVisible();
       await search.fill("Island");
@@ -63,7 +63,7 @@ test("quick search drops superseded replies, clears options, and selects current
   let requested!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
   const requestSeen = new Promise<void>((resolve) => { requested = resolve; });
-  await page.route("**/api/public/inventory/filter-suggestions?**", async (route) => {
+  await page.route("**/api/cards/search?**", async (route) => {
     const query = new URL(route.request().url()).searchParams.get("q");
     if (query === "For") {
       requested();
@@ -75,7 +75,7 @@ test("quick search drops superseded replies, clears options, and selects current
   });
   try {
     await page.goto(`/public/inventory?${filterScope}&pageSize=10`);
-    const search = page.getByRole("combobox", { name: "Quick card name search" });
+    const search = page.getByRole("combobox", { name: "Quick card name search", exact: true });
     await search.fill("For");
     await requestSeen;
     await search.fill("Isl");
@@ -88,7 +88,7 @@ test("quick search drops superseded replies, clears options, and selects current
     await search.press("Enter");
     await expect(page).toHaveURL(/[?&]cardName=Island\+Sanctuary(?:&|$)/);
 
-    await page.route("**/api/public/inventory/filter-suggestions?**", (route) => route.fulfill({ json: { suggestions: [{ value: "Forest", label: "Forest" }] } }));
+    await page.route("**/api/cards/search?**", (route) => route.fulfill({ json: { suggestions: [{ value: "Forest", label: "Forest" }] } }));
     await search.fill("For");
     await expect(page.getByRole("option", { name: "Forest", exact: true })).toBeVisible();
     await search.fill("");

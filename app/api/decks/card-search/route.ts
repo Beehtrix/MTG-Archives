@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
     : undefined;
   const result = await searchDeckCardPrintings({
     query: q,
+    localOnly: request.nextUrl.searchParams.get("localOnly") === "1",
     ownerPlayerId: user.playerId,
     includeScryfall,
     limit,

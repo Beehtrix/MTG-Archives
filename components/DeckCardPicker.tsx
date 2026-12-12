@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { CardNameSearch } from "./CardNameSearch";
+import { usePrintingSearch } from "./PrintingSearch";
+
+import { useMemo, useState } from "react";
 import { DeckSection, FoilStatus } from "@prisma/client";
 import { ManaCost } from "@/components/mtg/ManaCost";
 import { SetSymbol } from "@/components/mtg/CardSymbols";
@@ -13,7 +16,6 @@ import {
   filterSelectClass,
 } from "@/components/filterStyles";
 import type {
-  DeckCardSearchResponse,
   DeckCardSearchResult,
 } from "@/lib/deck-search";
 import { addDeckCard } from "@/app/decks/actions";
@@ -35,40 +37,15 @@ export function DeckCardPicker({
 }) {
   const [query, setQuery] = useState("");
   const [includeScryfall, setIncludeScryfall] = useState(false);
-  const [response, setResponse] = useState<DeckCardSearchResponse | null>(null);
   const [selected, setSelected] = useState<DeckCardSearchResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [commitImmediately, setCommitImmediately] = useState(false);
   const [addInventoryCopy, setAddInventoryCopy] = useState(false);
   const [commitNewInventoryCopy, setCommitNewInventoryCopy] = useState(true);
-  const requestId = useRef(0);
-
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (trimmed.length < 2) return;
-    const id = ++requestId.current;
-    const timeout = window.setTimeout(async () => {
-      try {
-        const params = new URLSearchParams({ q: trimmed });
-        if (includeScryfall) params.set("scryfall", "1");
-        const res = await fetch(
-          `${cardSearchEndpoint}${cardSearchEndpoint.includes("?") ? "&" : "?"}${params.toString()}`,
-        );
-        if (!res.ok) throw new Error("Search failed.");
-        const json = (await res.json()) as DeckCardSearchResponse;
-        if (requestId.current === id) setResponse(json);
-      } catch (e) {
-        if (requestId.current === id)
-          setError(e instanceof Error ? e.message : "Search failed.");
-      } finally {
-        if (requestId.current === id) setLoading(false);
-      }
-    }, 350);
-    return () => window.clearTimeout(timeout);
-  }, [query, includeScryfall, cardSearchEndpoint]);
-
-  const results = response?.results ?? [];
+  const { data: response, options, results, loading, error } = usePrintingSearch(query, { endpoint: cardSearchEndpoint, includeScryfall });
+  function pick(result: DeckCardSearchResult) {
+    setSelected(result);
+    setCommitImmediately(false);
+  }
   const selectedAvailableLocations = selected?.availableLocations ?? [];
 
   const selectedLabel = useMemo(
@@ -84,16 +61,12 @@ export function DeckCardPicker({
       <h2 className="text-lg font-semibold">Add card</h2>
       <label className={cn(filterFieldClass, "block")}>
         Search for a card or printing
-        <input
+        <CardNameSearch aria-label="Search for a card or printing" options={options} onPick={pick}
           value={query}
-          onChange={(event) => {
-            const next = event.target.value;
+          onValue={next => {
             setQuery(next);
             setSelected(null);
             setCommitImmediately(false);
-            setResponse(null);
-            setError("");
-            setLoading(next.trim().length >= 2);
           }}
           placeholder="Card name or Scryfall query, e.g. command tower set:c20"
           className={cn(filterInputClass, "mt-1 w-full")}
@@ -107,9 +80,6 @@ export function DeckCardPicker({
             setIncludeScryfall(event.target.checked);
             setSelected(null);
             setCommitImmediately(false);
-            setResponse(null);
-            setError("");
-            setLoading(query.trim().length >= 2);
           }}
         />
         Broaden plain-name searches with Scryfall results
@@ -128,10 +98,7 @@ export function DeckCardPicker({
           <button
             type="button"
             key={result.cardId}
-            onClick={() => {
-              setSelected(result);
-              setCommitImmediately(false);
-            }}
+            onClick={() => pick(result)}
             className={`grid w-full gap-2 rounded border p-1.5 text-left md:grid-cols-[52px_1fr] ${selected?.cardId === result.cardId ? "border-sky-500 bg-sky-950/30" : result.ownedExactQuantity > 0 ? "border-emerald-800 bg-emerald-950/20" : "border-zinc-800 bg-zinc-950"}`}
           >
             {result.imageUri ? (

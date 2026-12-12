@@ -1,12 +1,15 @@
 "use client";
 
+import { CardNameSearch } from "./CardNameSearch";
+import { useWishlistPrintingSearch } from "./PrintingSearch";
+
 import { CardViewSwitch, useCardView } from "./WorkflowDefaults";
 
 import { CardDetailDrawer } from "./CardDetailDrawer";
 import { WishlistBulkActions } from "./WishlistBulkActions";
 import { wishlistSelectionRow, type WishlistSelectionRow } from "@/lib/wishlist-selection";
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState } from "react";
 import {
   ColumnDef,
   SortingState,
@@ -17,7 +20,6 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import type {
-  DeckCardSearchResponse,
   DeckCardSearchResult,
 } from "@/lib/deck-search";
 import type { WishlistGroup } from "@/lib/wishlist";
@@ -176,34 +178,10 @@ function WishlistPrintingPicker({
   defaultQuery: string;
 }) {
   const [query, setQuery] = useState(defaultQuery);
-  const [results, setResults] = useState<DeckCardSearchResult[]>([]);
-  const [selected, setSelected] = useState<DeckCardSearchResult | null>(null);
-  const [message, setMessage] = useState(
-    "Search owned/local printings or use Scryfall syntax such as command tower set:c20.",
-  );
-  const [pending, startTransition] = useTransition();
-
-  function search(includeScryfall = false) {
-    const clean = query.trim();
-    if (clean.length < 2) {
-      setMessage("Enter at least two characters.");
-      return;
-    }
-    startTransition(async () => {
-      setMessage(
-        includeScryfall
-          ? "Searching server Scryfall fallback…"
-          : "Searching owned and local printings…",
-      );
-      const res = await fetch(
-        `/api/decks/card-search?q=${encodeURIComponent(clean)}${includeScryfall ? "&scryfall=1" : ""}`,
-      );
-      const json = (await res.json()) as DeckCardSearchResponse;
-      setResults(json.results);
-      setSelected(json.results[0] ?? null);
-      setMessage(json.message);
-    });
-  }
+  const { data: response, results, options, search, loading: pending, error } = useWishlistPrintingSearch(query);
+  const [choice, setSelected] = useState<DeckCardSearchResult | null>(null);
+  const selected = results.find(row => row.cardId === choice?.cardId) ?? results[0] ?? null;
+  const message = error || response?.message || "Search for a card name or printing.";
 
   return (
     <div className="space-y-2 rounded border border-zinc-800 p-3">
@@ -211,9 +189,9 @@ function WishlistPrintingPicker({
       <div className="flex flex-wrap items-end gap-2">
         <label className={cn(filterFieldClass, "text-zinc-400")}>
           Printing search
-          <input
+          <CardNameSearch aria-label="Printing search" options={options} onPick={setSelected}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onValue={value => { setSelected(null); setQuery(value); }}
             className={cn(filterInputClass, "mt-1 block min-w-56")}
             placeholder="Card name or Scryfall query"
           />

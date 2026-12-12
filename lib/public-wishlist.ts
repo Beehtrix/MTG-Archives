@@ -35,18 +35,19 @@ function finish(value: string | null) {
   }
 }
 
-const cardSelect = { id: true, name: true, setCode: true, collectorNumber: true } as const;
+const cardSelect = { id: true, name: true, searchName: true, setCode: true, collectorNumber: true } as const;
 
 // Catalog references stay server-side until mapped to the public card browser.
 // These are public Card IDs, never Wishlist/deck/trade/inventory source IDs.
 export type PublicWishReference = PublicWish & {
   cardId?: string;
+  searchName?: string | null;
   setCode: string;
   collectorNumber: string | null;
   preferredFinish: string | null;
 };
-function reference(wish: PublicWish, card: { id?: string; setCode: string; collectorNumber: string | null }, preferredFinish: string | null): PublicWishReference {
-  return { ...wish, cardId: card.id, setCode: card.setCode, collectorNumber: card.collectorNumber, preferredFinish };
+function reference(wish: PublicWish, card: { id?: string; searchName?: string | null; setCode: string; collectorNumber: string | null }, preferredFinish: string | null): PublicWishReference {
+  return { ...wish, cardId: card.id, searchName: card.searchName, setCode: card.setCode, collectorNumber: card.collectorNumber, preferredFinish };
 }
 
 // Public queries select only the fields needed to compute wishes. Never serialize

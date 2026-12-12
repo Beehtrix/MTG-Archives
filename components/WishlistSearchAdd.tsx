@@ -1,8 +1,10 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { CardNameSearch } from "./CardNameSearch";
+import { useWishlistPrintingSearch } from "./PrintingSearch";
+
+import { useState } from "react";
 import type {
-  DeckCardSearchResponse,
   DeckCardSearchResult,
 } from "@/lib/deck-search";
 import { addManualWishlistItem } from "@/app/wishlist/actions";
@@ -17,46 +19,10 @@ import {
 
 export function WishlistSearchAdd() {
   const [query, setQuery] = useState("");
-  const [response, setResponse] = useState<DeckCardSearchResponse | null>(null);
-  const [selected, setSelected] = useState<DeckCardSearchResult | null>(null);
-  const [message, setMessage] = useState(
-    "Search owned/local printings or use Scryfall syntax such as command tower set:c20.",
-  );
-  const [pending, startTransition] = useTransition();
-  const searching = useRef(false);
-
-  function search(includeScryfall = false) {
-    if (searching.current) return;
-    const clean = query.trim();
-    if (clean.length < 2) {
-      setMessage("Enter at least two characters.");
-      return;
-    }
-    searching.current = true;
-    startTransition(async () => {
-      setMessage(
-        includeScryfall
-          ? "Searching local cache and server Scryfall fallback…"
-          : "Searching owned printings and local cache…",
-      );
-      try {
-        const res = await fetch(
-          `/api/decks/card-search?q=${encodeURIComponent(clean)}${includeScryfall ? "&scryfall=1" : ""}`,
-        );
-        if (!res.ok) throw new Error("Search unavailable. Please try again.");
-        const json = (await res.json()) as DeckCardSearchResponse;
-        setResponse(json);
-        setMessage(json.message);
-        setSelected(json.results[0] ?? null);
-      } catch {
-        setResponse(null);
-        setSelected(null);
-        setMessage("Search unavailable. Please try again.");
-      } finally {
-        searching.current = false;
-      }
-    });
-  }
+  const { data: response, results, options, search, loading: pending, error } = useWishlistPrintingSearch(query);
+  const [choice, setSelected] = useState<DeckCardSearchResult | null>(null);
+  const selected = results.find(row => row.cardId === choice?.cardId) ?? results[0] ?? null;
+  const message = error || response?.message || "Search for a card name or printing.";
 
   return (
     <details className="group rounded border border-zinc-800">
@@ -78,10 +44,9 @@ export function WishlistSearchAdd() {
         >
           <label className={filterFieldClass}>
             Card search
-            <input
+            <CardNameSearch aria-label="Card search" options={options} onPick={setSelected}
               value={query}
-              readOnly={pending}
-              onChange={(event) => setQuery(event.target.value)}
+              onValue={value => { setSelected(null); setQuery(value); }}
               className={cn(filterInputClass, "mt-1 block min-w-72")}
               placeholder="Card name or Scryfall query, e.g. command tower set:c20"
             />

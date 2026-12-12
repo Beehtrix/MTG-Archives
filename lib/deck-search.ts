@@ -1,3 +1,4 @@
+import { cardNameContains } from "./card-name-search";
 import { Card, InventoryLocationKind, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { normalizeCardName, upsertScryfallCard } from "./card-import";
@@ -218,6 +219,7 @@ export function orderDeckSearchResults(results: DeckCardSearchResult[]) {
 
 export async function searchDeckCardPrintings(input: {
   query: string;
+  localOnly?: boolean;
   ownerPlayerId?: string | null;
   leagueId?: string | null;
   includeScryfall?: boolean;
@@ -237,7 +239,7 @@ export async function searchDeckCardPrintings(input: {
   const normalizedSet = query.toLowerCase();
   const cardMatchWhere: Prisma.CardWhereInput = {
     OR: [
-      { name: { contains: query, mode: "insensitive" } },
+      cardNameContains(query),
       { setCode: { equals: normalizedSet, mode: "insensitive" } },
       { collectorNumber: query },
       { typeLine: { contains: query, mode: "insensitive" } },
@@ -263,6 +265,7 @@ export async function searchDeckCardPrintings(input: {
           setCode: normalizedSet,
           limit,
           includeTypeLine: true,
+          includeFaceNames: true,
         })
       : await prisma.card.findMany({
           where: localWhere,
@@ -282,7 +285,8 @@ export async function searchDeckCardPrintings(input: {
     ? "Showing cached printings; broadened with Scryfall when useful."
     : "No cached printings found; searched Scryfall.";
   const shouldSearchScryfall =
-    useScryfallSyntax || input.includeScryfall || local.length < 8;
+    !input.localOnly && (useScryfallSyntax || input.includeScryfall || local.length < 8);
+  if (input.localOnly) message = local.length ? "Showing cached printings." : "No cached printings found.";
   if (shouldSearchScryfall) {
     const result = await searchCardPrintsResult(query);
     if (result.ok) {

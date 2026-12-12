@@ -311,6 +311,8 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npx prisma migrate deploy
+      - name: Folded card-name and face lookup after catalog refresh
+        run: npx tsx scripts/verify-card-name-search.ts
       - name: Scryfall refresh preserves Pricing projections in both writer orders
         run: npx tsx scripts/verify-card-price-preservation.ts
       - name: Real database concurrency, rollback, retry, audit and undo checks

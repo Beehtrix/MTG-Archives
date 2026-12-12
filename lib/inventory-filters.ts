@@ -1,3 +1,4 @@
+import { cardNameContains } from "./card-name-search";
 import {
   FoilStatus,
   InventoryLocationKind,
@@ -325,7 +326,7 @@ export function buildInventoryWhereFromFilters(
   if (filters.cardName) {
     const search = filters.cardName;
     where.OR = [
-      { card: { name: { contains: search, mode: "insensitive" } } },
+      { card: cardNameContains(search) },
       { card: { setCode: { contains: search.toLowerCase() } } },
       { card: { setName: { contains: search, mode: "insensitive" } } },
       { card: { collectorNumber: { contains: search, mode: "insensitive" } } },

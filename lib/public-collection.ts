@@ -1,3 +1,4 @@
+import { cardNameContains } from "./card-name-search";
 import { enrichInventoryGroupsForFactSort } from "@/lib/inventory-sort-enrichment";
 import { inventoryPageScopeWhere, prepareInventoryPageGroups } from "./inventory-page-groups";
 import { inventorySortMetadataSelect as publicInventorySortMetadataSelect } from "./inventory-sort-metadata";
@@ -120,7 +121,7 @@ function buildPublicCardWhere(filters: PublicInventoryFilters) {
   const q = filters.q?.trim();
   const structured = parseInventoryFilters(filters as any);
   if (filters.cardName?.trim()) {
-    cardWhere.name = { contains: filters.cardName.trim(), mode: "insensitive" };
+    Object.assign(cardWhere, cardNameContains(filters.cardName));
   }
   if (filters.oracleText?.trim()) {
     cardWhere.oracleText = {

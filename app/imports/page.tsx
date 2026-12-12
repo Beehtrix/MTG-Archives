@@ -1,3 +1,4 @@
+import { CatalogCardNameInput } from "@/components/CatalogCardNameInput";
 import { undoInventoryImport } from "@/lib/import-undo";
 import { commitImportBatch } from "@/lib/import-commit";
 export const dynamic = "force-dynamic";
@@ -2517,7 +2518,9 @@ export default async function ImportsPage({
             <input type="hidden" name="resolveItemId" value={resolverItem.id} />
             <input type="hidden" name="status" value={activeReviewFilter} />
             <input type="hidden" name="q" value={reviewSearch} />
-            <input
+            <CatalogCardNameInput
+              key={JSON.stringify([resolverItem.id, resolverQuery])}
+              aria-label="Search for a replacement printing"
               name="resolverQ"
               defaultValue={resolverQuery}
               className="min-w-0 flex-1 border p-2 bg-[var(--app-surface-2)]"

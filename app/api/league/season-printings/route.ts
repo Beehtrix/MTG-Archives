@@ -1,3 +1,4 @@
+import { cardNameContains } from "@/lib/card-name-search";
 import { NextRequest } from "next/server";
 import { requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
   const cards = await prisma.card.findMany({
     where: {
       OR: [{ digital: false }, { digital: null }],
-      name: { contains: name, mode: "insensitive" },
+      ...cardNameContains(name),
       ...(set ? { setCode: { equals: set, mode: "insensitive" } } : {}),
       ...(number ? { collectorNumber: number } : {}),
     },

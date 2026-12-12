@@ -1,3 +1,7 @@
+## Current - Card-name search parity, December 11, 2026
+
+Brian confirmed the existing laptop claim for [#1161](https://github.com/sefaction/MTG-Archives/issues/1161) belongs to this worker. The interrupted batch resumes on `feature/1161-card-name-search` from `2c596fcc`. Search suggestions share a keyboard control and a scoped endpoint. PostgreSQL maintains folded card and face names on catalog writes. [Draft PR #1190](https://github.com/sefaction/MTG-Archives/pull/1190) tracks exact-head verification, the migration fixture, public and League access checks and desktop/phone review. Related drawer [PR #1189](https://github.com/sefaction/MTG-Archives/pull/1189) is ready at 6f95de67 with ten passing checks and desktop and phone review on port 13822. Individual merge approvals are pending.
+
 ## Current - Shared card detail drawer, December 11, 2026
 
 Attended laptop owner `attended-detail-1162` holds [#1162](https://github.com/sefaction/MTG-Archives/issues/1162) on `feature/1162-card-detail-drawer` from `2c596fcc`. Inventory, deck entries, Card Hunt, Pull and Collector share card details while retaining existing row actions and public/League visibility. The owner-scoped lookup runs when a drawer opens. The Collector and deck controls passed 32 focused tests. Cumulative Docker review, desktop and phone workflow checks, and exact-head CI are pending. [PR #1189](https://github.com/sefaction/MTG-Archives/pull/1189) tracks revisions, remaining checks and the local review handoff. Individual merge approval is pending.

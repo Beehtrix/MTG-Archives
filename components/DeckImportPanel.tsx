@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { CardNameSearch } from "./CardNameSearch";
+import { usePrintingSearch } from "./PrintingSearch";
+
+import { useMemo, useRef, useState, useTransition } from "react";
 import { DeckSection, FoilStatus } from "@prisma/client";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { SetSymbol } from "@/components/mtg/CardSymbols";
@@ -12,7 +15,6 @@ import type {
   DeckImportStatus,
 } from "@/lib/deck-import";
 import type {
-  DeckCardSearchResponse,
   DeckCardSearchResult,
 } from "@/lib/deck-search";
 import { commitDeckImport } from "@/app/decks/actions";
@@ -1034,44 +1036,37 @@ function ManualResolve({
   ) => void;
 }) {
   const [query, setQuery] = useState(line.parsedName ?? "");
-  const [results, setResults] = useState<DeckCardSearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const requestId = useRef(0);
-
-  useEffect(() => {
-    const trimmed = query.trim();
-    if (trimmed.length < 2) return;
-    const id = ++requestId.current;
-    const timeout = window.setTimeout(async () => {
-      try {
-        const res = await fetch(
-          `${cardSearchEndpoint}${cardSearchEndpoint.includes("?") ? "&" : "?"}${new URLSearchParams({ q: trimmed, scryfall: "1" }).toString()}`,
-        );
-        if (!res.ok) throw new Error("Search failed.");
-        const json = (await res.json()) as DeckCardSearchResponse;
-        if (requestId.current === id) setResults(json.results);
-      } catch (e) {
-        if (requestId.current === id)
-          setError(e instanceof Error ? e.message : "Search failed.");
-      } finally {
-        if (requestId.current === id) setLoading(false);
-      }
-    }, 350);
-    return () => window.clearTimeout(timeout);
-  }, [query, cardSearchEndpoint]);
-
+  const { results, options, loading, error } = usePrintingSearch(query, { endpoint: cardSearchEndpoint, includeScryfall: true });
+  function pick(result: DeckCardSearchResult) {
+    updateLine((current) => ({
+      ...current,
+      selectedCardId: result.cardId,
+      personalBasicLand: undefined,
+      seasonOwnership: undefined,
+      selectedCardSummary: {
+        cardId: result.cardId,
+        scryfallId: result.scryfallId,
+        name: result.name,
+        setCode: result.setCode,
+        setName: result.setName,
+        collectorNumber: result.collectorNumber,
+        rarity: result.rarity,
+        priceUsd: result.priceUsd,
+      },
+      ownedQuantity: result.ownedExactQuantity,
+      leaguePoolStatus: current.leaguePoolStatus
+        ? (result.ownedExactQuantity > 0 ? "IN_POOL" : "OUTSIDE_POOL")
+        : undefined,
+      locationSummary: result.locationSummary || null,
+      resolutionStatus: "MANUALLY_SELECTED",
+      resolutionMessage: "Printing manually selected during review.",
+      errors: [],
+      included: true,
+    }));
+  }
   return (
     <div className="w-80 space-y-2 rounded border border-zinc-800 bg-zinc-950 p-2">
-      <input
-        value={query}
-        onChange={(event) => {
-          const next = event.target.value;
-          setQuery(next);
-          setResults([]);
-          setError("");
-          setLoading(next.trim().length >= 2);
-        }}
+      <CardNameSearch aria-label="Search for a replacement printing" options={options} onPick={pick} value={query} onValue={setQuery}
         className={cn(filterInputClass, "w-full")}
         placeholder="Card name or Scryfall query, e.g. command tower set:c20"
       />
@@ -1089,33 +1084,7 @@ function ManualResolve({
             key={result.cardId}
             type="button"
             className={`block w-full rounded border p-2 text-left text-xs ${result.ownedExactQuantity ? "border-emerald-800 bg-emerald-950/30" : "border-zinc-800"}`}
-            onClick={() =>
-              updateLine((current) => ({
-                ...current,
-                selectedCardId: result.cardId,
-                personalBasicLand: undefined,
-                seasonOwnership: undefined,
-                selectedCardSummary: {
-                  cardId: result.cardId,
-                  scryfallId: result.scryfallId,
-                  name: result.name,
-                  setCode: result.setCode,
-                  setName: result.setName,
-                  collectorNumber: result.collectorNumber,
-                  rarity: result.rarity,
-                  priceUsd: result.priceUsd,
-                },
-                ownedQuantity: result.ownedExactQuantity,
-                leaguePoolStatus: current.leaguePoolStatus
-                  ? (result.ownedExactQuantity > 0 ? "IN_POOL" : "OUTSIDE_POOL")
-                  : undefined,
-                locationSummary: result.locationSummary || null,
-                resolutionStatus: "MANUALLY_SELECTED",
-                resolutionMessage: "Printing manually selected during review.",
-                errors: [],
-                included: true,
-              }))
-            }
+            onClick={() => pick(result)}
           >
             <strong>{result.name}</strong> · {result.setCode.toUpperCase()} #
             {result.collectorNumber} · {result.priceLabel}

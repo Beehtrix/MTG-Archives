@@ -384,7 +384,7 @@ test("advanced search UI uses token autocomplete and keeps display mode outside 
   assert.match(filterUi, /url\.searchParams\.set\("kind", kind\)/);
   assert.match(filterUi, /name="typeTokens"/);
   assert.match(filterUi, /onKeyDown/);
-  assert.match(filterUi, /function AutocompleteInput/);
+  assert.match(filterUi, /<CardNameSearch id=\{inputId\} name="cardName"/);
   assert.match(filterUi, /function TokenAutocompleteInput/);
   assert.match(filterUi, /function AutocompleteSuggestionList/);
   assert.match(filterUi, /function FilterChipBar/);
