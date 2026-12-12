@@ -72,7 +72,7 @@ async function run() {
   const secondLot = await db.inventoryItem.create({ data: {
     id: randomUUID(), currentOwnerId: owner, cardId, condition: "LP", locationId: loc, locationSection: "Lower", quantity: 4,
   } });
-  await db.inventoryLocation.update({ where: { id: loc }, data: { storageLayout: { capacity: 8 } } });
+  await db.inventoryLocation.update({ where: { id: loc }, data: { storageLayout: { capacity: 8, sections: [] } } });
   const sharedTrade = await db.trade.update({ where: { id: tradeId }, data: { requestedInventoryItemId: secondLot.id } });
   for (const scope of ["selected", "matching", "location"] as const) {
     await bulkDeleteInventoryItems(db, { actorUserId: owner, allowedOwnerId: owner, scope,
