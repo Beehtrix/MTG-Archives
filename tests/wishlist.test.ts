@@ -392,9 +392,8 @@ test("wishlist page includes inventory-style view, advanced filter, sort, and pa
   assert.match(table, /height=\{370\}/);
   assert.match(table, /aspect-\[63\/88\]/);
   assert.match(table, /loading="lazy"/);
-  assert.match(table, /Previous/);
-  assert.match(table, /Next/);
-  assert.match(table, /Infinite scroll sentinel/);
+  assert.match(table, /ServerListPagination label="Wishlist"/);
+  assert.match(table, /page=\{listPageInfo\(totalRows, page, pageSize\)\}/);
   assert.match(page, /Advanced Filters/);
   assert.doesNotMatch(page, /Trade Wants/);
   assert.doesNotMatch(page, /Trade-wanted quantity/);

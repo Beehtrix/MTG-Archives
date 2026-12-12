@@ -31,7 +31,7 @@ export function tradeVisibilityWhere(
       ? { OR: [{ proposerPlayerId: playerId }, { receiverPlayerId: playerId }] }
       : { id: { in: [] } };
 }
-export function readTradeHistory(params: TradeBrowseParams) {
+export function readTradeHistory(params: TradeBrowseParams, defaultSize = 25) {
   const selected = terminalTradeStatuses.find(
     (status) => status === params.historyStatus,
   );
@@ -43,7 +43,7 @@ export function readTradeHistory(params: TradeBrowseParams) {
       .slice(0, 200),
     status,
     page: listPage(params.page),
-    pageSize: listPageSize(params.pageSize),
+    pageSize: listPageSize(params.pageSize, defaultSize),
   };
 }
 export function tradeHistoryWhere(

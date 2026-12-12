@@ -905,20 +905,6 @@ export function WishlistTable({
     getSortedRowModel: getSortedRowModel(),
   });
 
-  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
-  function hrefFor(next: Record<string, string | number>) {
-    const params = new URLSearchParams();
-    Object.entries(query).forEach(([key, value]) => {
-      if (value) params.set(key, value);
-    });
-    params.set("viewMode", activeViewMode);
-    params.set("cardSize", cardSize);
-    Object.entries(next).forEach(([key, value]) =>
-      params.set(key, String(value)),
-    );
-    return `/wishlist?${params.toString()}`;
-  }
-
   const sizeClass = collectionCardGridClass(cardSize);
 
   return (

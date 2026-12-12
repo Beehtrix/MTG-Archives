@@ -1,3 +1,5 @@
+import { ServerListPagination } from "@/components/ServerListPagination";
+import { listPage, listPageInfo, listPageSize } from "@/lib/list-browse";
 import { CatalogCardNameInput } from "@/components/CatalogCardNameInput";
 import { undoInventoryImport } from "@/lib/import-undo";
 import { commitImportBatch } from "@/lib/import-commit";
@@ -112,6 +114,8 @@ type ParsedRow = {
 };
 
 type SearchParams = {
+  page?: string;
+  pageSize?: string;
   view?: string;
   batchId?: string;
   resolveItemId?: string;
@@ -1040,18 +1044,25 @@ export default async function ImportsPage({
   const historyWhere = isAdmin
     ? {}
     : { selectedPlayerId: userWithPlayer?.playerId ?? "__none__" };
+  const viewingHistory = params.view === "history";
+  const historySize = listPageSize(params.pageSize, user.listPageSize ?? 25);
+  const historyPage = listPageInfo(viewingHistory ? await prisma.importBatch.count({ where: historyWhere }) : 0,
+    listPage(params.page), historySize);
   const history = await prisma.importBatch.findMany({
     where: historyWhere,
     include: {
       selectedPlayer: true,
       items: { select: { status: true } },
     },
-    orderBy: { createdAt: "desc" },
-    take: 25,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: viewingHistory ? (historyPage.page - 1) * historySize : 0,
+    take: viewingHistory ? historySize : 25,
   });
-  const latestImportedBatch = history.find((batch) =>
-    ["IMPORTED", "imported"].includes(batch.status),
-  );
+  const latestImportedBatch = isAdmin && viewingHistory ? await prisma.importBatch.findFirst({
+    where: { ...historyWhere, status: { in: ["IMPORTED", "imported"] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, filename: true },
+  }) : null;
 
   const selectedItems = selectedBatch?.items ?? [];
   const activeReviewFilter = normalizeImportReviewFilter(params.status);
@@ -1619,6 +1630,8 @@ export default async function ImportsPage({
               </tbody>
             </table>
           </div>
+          <ServerListPagination label="Import history" path="/imports" anchor="#import-history"
+            query={params} page={historyPage} rememberSize />
         </section>
       )}
 

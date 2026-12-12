@@ -9,7 +9,7 @@ import { readActiveTransfers, tradeWishlistContext, wishSelect } from "@/lib/tra
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ServerListPagination } from "@/components/ServerListPagination";
-import { listPage, listPageInfo, listPageSize, listPageSizes, canonicalBrowseQuery } from "@/lib/list-browse";
+import { listPage, listPageInfo, listPageSize, canonicalBrowseQuery } from "@/lib/list-browse";
 import { tradeVisibilityWhere, tradeViewWhere, tradeHistoryWhere, readTradeHistory, tradeStatusTotal, activeTradeStatuses as activeStatuses, terminalTradeStatuses as terminalStatuses } from "@/lib/trade-browse";
 import type { ReactNode } from "react";
 import { Nav } from "@/components/Nav";
@@ -707,7 +707,7 @@ export default async function TradesPage({
 
   if (user.playerId) await ensureDefaultLocation(prisma, user.playerId);
   const visibilityWhere = tradeVisibilityWhere(isAdmin, user.playerId);
-  const historyFilters = readTradeHistory(params);
+  const historyFilters = readTradeHistory(params, user.listPageSize ?? 25);
   const [tradeCounts, historyTotal] = await Promise.all([
     prisma.trade.groupBy({ by: ["status"], where: visibilityWhere, _count: { _all: true } }),
     tradeView === "history" ? prisma.trade.count({ where: tradeHistoryWhere(visibilityWhere, params) }) : Promise.resolve(0),
@@ -1195,15 +1195,11 @@ export default async function TradesPage({
                 {terminalStatuses.filter(status => status !== TradeStatus.CANCELED).map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}
               </select>
             </label>
-            <label className="text-sm">Rows per page
-              <select name="pageSize" defaultValue={historyFilters.pageSize} className="mt-1 block rounded border border-zinc-700 bg-zinc-950 px-3 py-2">
-                {listPageSizes.map(size => <option key={size} value={size}>{size}</option>)}
-              </select>
-            </label>
+            <input type="hidden" name="pageSize" value={historyFilters.pageSize} />
             <button className={filterButtonClass}>Filter history</button>
             <Link href="/trades?view=history" className={filterButtonClass}>Clear filters</Link>
           </form>
-          <ServerListPagination label="Trade history" page={historyPage} query={{view:"history", historyQ:historyFilters.query, historyStatus:historyFilters.status, pageSize:String(historyPage.pageSize)}} path="/trades" />
+          <ServerListPagination rememberSize label="Trade history" page={historyPage} query={{view:"history", historyQ:historyFilters.query, historyStatus:historyFilters.status, pageSize:String(historyPage.pageSize)}} path="/trades" />
           {!historyTotal ? <p className="app-muted">No matching trade history. Clear the filters to show more.</p> : null}
         </section>
       ) : null}

@@ -1,3 +1,4 @@
+import { listPageSize } from "@/lib/list-browse";
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
@@ -123,13 +124,14 @@ export default async function WishlistPage({
       </section>
     </>
   );
+  const pageSize = listPageSize(params.pageSize, user.listPageSize ?? 25);
   if (reason === "members" || reason === "sets") {
     return (
       <main className="task-workspace space-y-6 p-4 sm:p-8">
         {heading}
         {reason === "members"
-          ? <MemberWishlist ownerUserId={user.id} viewerPlayerId={user.playerId} page={params.memberPage} />
-          : <SetCompletionWishlist ownerUserId={user.id} page={params.setPage} />}
+          ? <MemberWishlist ownerUserId={user.id} viewerPlayerId={user.playerId} page={params.memberPage} size={pageSize} />
+          : <SetCompletionWishlist ownerUserId={user.id} page={params.setPage} size={pageSize} />}
       </main>
     );
   }
@@ -137,7 +139,6 @@ export default async function WishlistPage({
   const sort = params.sort || "need";
   const viewMode = params.viewMode;
   const cardSize = normalizeCollectionCardSize(params.cardSize);
-  const pageSize = Math.min(100, asNumber(params.pageSize, 25));
   const page = Math.max(1, asNumber(params.page, 1));
   const [view, removal] = await Promise.all([
     getWishlistView(prisma, user.id, user.playerId, reason),
@@ -247,19 +248,7 @@ export default async function WishlistPage({
               <option value="mana">Mana value</option>
             </select>
           </label>
-          <label className={filterFieldClass}>
-            Page size
-            <select
-              name="pageSize"
-              defaultValue={pageSize}
-              className={cn(filterSelectClass, "mt-1 block")}
-            >
-              <option value="10">10</option>
-              <option value="25">25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-            </select>
-          </label>
+          <input type="hidden" name="pageSize" value={pageSize} />
           <input type="hidden" name="page" value="1" />
           <button className={filterPrimaryButtonClass}>Apply</button>
           <a href={selectedReason.href} className={filterButtonClass}>

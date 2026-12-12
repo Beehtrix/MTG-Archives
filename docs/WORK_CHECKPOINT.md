@@ -1,3 +1,7 @@
+## Current - Shared pagination, December 11, 2026
+
+The laptop owns #1163 on feature/1163-shared-pagination from 2c596fcc. Scope covers Locations, owner Wishlist, trade history, Imports and Notifications, with an account default for page size. The normal upgrade adds a nullable User column. Forty-eight focused tests passed. See the issue-linked PR for current-head CI and local review. Docker is currently qualifying the search and reversible-printing changes. Merge requires individual approval.
+
 ## Current - Card-name search parity, December 11, 2026
 
 Brian confirmed the existing laptop claim for [#1161](https://github.com/sefaction/MTG-Archives/issues/1161) belongs to this worker. The interrupted batch resumes on `feature/1161-card-name-search` from `2c596fcc`. Search suggestions share a keyboard control and a scoped endpoint. PostgreSQL maintains folded card and face names on catalog writes. [Draft PR #1190](https://github.com/sefaction/MTG-Archives/pull/1190) tracks exact-head verification, the migration fixture, public and League access checks and desktop/phone review. Related drawer [PR #1189](https://github.com/sefaction/MTG-Archives/pull/1189) is ready at 6f95de67 with ten passing checks and desktop and phone review on port 13822. Individual merge approvals are pending.

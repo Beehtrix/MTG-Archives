@@ -1,3 +1,5 @@
+import { listPage, listPageInfo, listPageSize } from "./list-browse";
+
 export type BrowsableLocation = {
   id: string;
   name: string;
@@ -14,6 +16,7 @@ export type LocationBrowseParams = {
   parent?: string;
   page?: string;
   treePage?: string;
+  pageSize?: string;
   edit?: string;
   selected?: string;
   panel?: string;
@@ -24,14 +27,6 @@ export type LocationBrowseParams = {
 };
 
 export const LOCATION_PAGE_SIZE = 25;
-
-function pageNumber(value: string | undefined, count: number) {
-  const parsed = Number(value);
-  return Math.min(
-    Math.max(1, Math.ceil(count / LOCATION_PAGE_SIZE)),
-    Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 1,
-  );
-}
 
 // Input MUST already be restricted to locations the viewer may manage.
 // Keep the full hierarchy for paths/counts, but bound the rendered cards/tree.
@@ -75,10 +70,13 @@ export function browseLocations<T extends BrowsableLocation>(
           .toLocaleLowerCase()
           .includes(query)),
   );
-  const page = pageNumber(params.page, matches.length);
+  const size = listPageSize(params.pageSize, LOCATION_PAGE_SIZE);
+  const list = listPageInfo(matches.length, listPage(params.page), size);
+  const page = list.page;
   const treeNodes =
     params.parent && !parent ? [] : (children.get(parent?.id ?? null) ?? []);
-  const treePage = pageNumber(params.treePage, treeNodes.length);
+  const tree = listPageInfo(treeNodes.length, listPage(params.treePage), size);
+  const treePage = tree.page;
   const breadcrumbs: T[] = [];
   const visited = new Set<string>();
   let current = parent;
@@ -95,17 +93,13 @@ export function browseLocations<T extends BrowsableLocation>(
     page,
     treePage,
     total: matches.length,
-    pages: Math.max(1, Math.ceil(matches.length / LOCATION_PAGE_SIZE)),
-    treeTotal: treeNodes.length,
-    treePages: Math.max(1, Math.ceil(treeNodes.length / LOCATION_PAGE_SIZE)),
-    items: matches.slice(
-      (page - 1) * LOCATION_PAGE_SIZE,
-      page * LOCATION_PAGE_SIZE,
-    ),
-    treeItems: treeNodes.slice(
-      (treePage - 1) * LOCATION_PAGE_SIZE,
-      treePage * LOCATION_PAGE_SIZE,
-    ),
+    list,
+    tree,
+    pages: list.totalPages,
+    treeTotal: tree.total,
+    treePages: tree.totalPages,
+    items: matches.slice((page - 1) * size, list.to),
+    treeItems: treeNodes.slice((treePage - 1) * size, tree.to),
   };
 }
 
@@ -120,6 +114,7 @@ export function locationBrowseHref(
     "parent",
     "page",
     "treePage",
+    "pageSize",
     "edit",
     "selected",
     "panel",

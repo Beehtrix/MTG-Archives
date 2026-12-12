@@ -1,3 +1,4 @@
+import { listPageSize } from "./list-browse";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { isAdminUser } from "./auth-policy";
@@ -8,6 +9,7 @@ import type {AcquisitionBatchStates} from "./acquisition-batch-state";
 export const batchDashboardQuery = z.object({
   view: z.enum(["pending", "all", "closed", "cancelled", "trash"]).catch("pending"),
   q: z.string().trim().max(100).catch(""),
+  pageSize: z.unknown().transform(value => listPageSize(value)),
   page: z.coerce.number().int().min(1).max(20000).catch(1),
 });
 export type BatchDashboardRow = {
@@ -94,16 +96,16 @@ export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: Acqu
         OR COALESCE(location,'') ILIKE ${search} OR section ILIKE ${search} OR owner ILIKE ${search})
     ), pagination AS (
       SELECT COUNT(*)::int AS total,
-        GREATEST(1, LEAST(${query.page}::int, CEIL(COUNT(*) / 25.0)::int)) AS page FROM filtered
+        GREATEST(1, LEAST(${query.page}::int, CEIL(COUNT(*)::numeric / ${query.pageSize}::int)::int)) AS page FROM filtered
     )
     SELECT COALESCE((SELECT jsonb_agg(to_jsonb(page)) FROM (
       SELECT id,"batchNumber",phase,cancelled,trashed,draining,"updatedAt","trashExpiresAt",location,section,owner,
         captured,evaluated,assigned,confirmed,added,ignored,processing,failed,pending,states FROM filtered
-      ORDER BY "updatedAt" DESC,id DESC LIMIT 25 OFFSET (SELECT (page - 1) * 25 FROM pagination)) page),'[]'::jsonb) AS rows,
+      ORDER BY "updatedAt" DESC,id DESC LIMIT ${query.pageSize} OFFSET (SELECT (page - 1) * ${query.pageSize}::int FROM pagination)) page),'[]'::jsonb) AS rows,
       (SELECT total FROM pagination) AS total, (SELECT page FROM pagination) AS page,
       (SELECT jsonb_build_object('batches',COUNT(*),'pending',COUNT(*) FILTER (WHERE pending),
         'captured',COALESCE(SUM(captured),0),'evaluated',COALESCE(SUM(evaluated),0),'assigned',COALESCE(SUM(assigned),0),
         'confirmed',COALESCE(SUM(confirmed),0),'added',COALESCE(SUM(added),0),'ignored',COALESCE(SUM(ignored),0)) FROM metrics WHERE NOT trashed) AS totals
   `;
-  return {...result, pages: Math.max(1, Math.ceil(result.total / 25))};
+  return {...result, pages: Math.max(1, Math.ceil(result.total / query.pageSize))};
 }

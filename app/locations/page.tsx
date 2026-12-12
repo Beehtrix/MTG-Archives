@@ -1,3 +1,5 @@
+import { ServerListPagination } from "@/components/ServerListPagination";
+import { listPageSize } from "@/lib/list-browse";
 export const dynamic = "force-dynamic";
 
 import { revalidatePath } from "next/cache";
@@ -110,6 +112,7 @@ export default async function LocationsPage({
     "parent",
     "page",
     "treePage",
+    "pageSize",
     "edit",
     "selected",
     "panel",
@@ -259,6 +262,7 @@ export default async function LocationsPage({
   const deckLocations = locationsWithPaths.filter(
     (location) => location.kind === InventoryLocationKind.DECK,
   );
+  browseParams.pageSize = String(listPageSize(browseParams.pageSize, user.listPageSize ?? 25));
   const browser = browseLocations(normalLocations, browseParams);
   type NormalLocation = (typeof normalLocations)[number];
   type NormalLocationTreeNode = NormalLocation & {
@@ -307,6 +311,7 @@ export default async function LocationsPage({
   const deckBrowser = browseLocations(deckLocations, {
     q: browseParams.q,
     page: browseParams.page,
+    pageSize: browseParams.pageSize,
   });
   const panel =
     browseParams.panel === "create"
@@ -1265,32 +1270,7 @@ export default async function LocationsPage({
               <p className={filterPanelClass}>No deck locations match.</p>
             )}
           </div>
-          <nav aria-label="Deck location pages" className="flex gap-4 text-sm">
-            {deckBrowser.page > 1 && (
-              <a
-                className="underline"
-                href={locationBrowseHref({
-                  view: "decks",
-                  q: browseParams.q,
-                  page: String(deckBrowser.page - 1),
-                })}
-              >
-                Previous decks
-              </a>
-            )}
-            {deckBrowser.page < deckBrowser.pages && (
-              <a
-                className="underline"
-                href={locationBrowseHref({
-                  view: "decks",
-                  q: browseParams.q,
-                  page: String(deckBrowser.page + 1),
-                })}
-              >
-                Next decks
-              </a>
-            )}
-          </nav>
+          <ServerListPagination label="Deck locations" path="/locations" query={{ view: "decks", q: browseParams.q, pageSize: browseParams.pageSize }} page={deckBrowser.list} rememberSize ariaLabel="Deck location pages" />
         </section>
       ) : (
         <section
@@ -1356,28 +1336,7 @@ export default async function LocationsPage({
                   {!browser.treeItems.length && (
                     <p className="py-2">No sub-locations.</p>
                   )}
-                  <div className="flex flex-wrap gap-3 py-2">
-                    {browser.treePage > 1 && (
-                      <a
-                        href={locationBrowseHref(browseParams, {
-                          treePage: String(browser.treePage - 1),
-                          edit: undefined,
-                        })}
-                      >
-                        Previous branches
-                      </a>
-                    )}
-                    {browser.treePage < browser.treePages && (
-                      <a
-                        href={locationBrowseHref(browseParams, {
-                          treePage: String(browser.treePage + 1),
-                          edit: undefined,
-                        })}
-                      >
-                        Next branches
-                      </a>
-                    )}
-                  </div>
+                  <ServerListPagination label="Location branches" path="/locations" query={{ ...browseParams, edit: undefined }} page={browser.tree} rememberSize pageKey="treePage" anchor="#normal-locations" />
                 </nav>
               </details>
               <div className="locations-results" aria-label="Location results">
@@ -1444,40 +1403,7 @@ export default async function LocationsPage({
                   </p>
                 )}
               </div>
-              <nav
-                aria-label="Location pages"
-                className="flex flex-wrap items-center gap-3 text-sm"
-              >
-                {browser.page > 1 && (
-                  <a
-                    className="underline"
-                    href={locationBrowseHref(browseParams, {
-                      page: String(browser.page - 1),
-                      selected: undefined,
-                      edit: undefined,
-                      panel: undefined,
-                    })}
-                  >
-                    Previous locations
-                  </a>
-                )}
-                <span className="text-[var(--app-muted)]">
-                  {browser.page} / {browser.pages}
-                </span>
-                {browser.page < browser.pages && (
-                  <a
-                    className="underline"
-                    href={locationBrowseHref(browseParams, {
-                      page: String(browser.page + 1),
-                      selected: undefined,
-                      edit: undefined,
-                      panel: undefined,
-                    })}
-                  >
-                    Next locations
-                  </a>
-                )}
-              </nav>
+              <ServerListPagination label="Locations" path="/locations" query={{ ...browseParams, selected: undefined, edit: undefined, panel: undefined }} page={browser.list} rememberSize ariaLabel="Location pages" anchor="#normal-locations" />
             </aside>
             <div className="locations-detail" id="location-detail">
               {selectedLocation ? (

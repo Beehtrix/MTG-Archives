@@ -1,3 +1,6 @@
+import { ServerListPagination } from "@/components/ServerListPagination";
+import { listPage, listPageInfo, listPageSize } from "@/lib/list-browse";
+import { prisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 
 import { Nav } from "@/components/Nav";
@@ -17,12 +20,15 @@ function categoryLabel(category: string) {
   return category.replaceAll("_", " ");
 }
 
-export default async function NotificationsPage() {
+export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ page?: string; pageSize?: string }> }) {
   const user = await requireLogin();
-  const [notifications, unreadCount] = await Promise.all([
-    listNotifications(user.id),
+  const query = await searchParams;
+  const [total, unreadCount] = await Promise.all([
+    prisma.notification.count({ where: { recipientUserId: user.id } }),
     getUnreadNotificationCount(user.id),
   ]);
+  const page = listPageInfo(total, listPage(query.page), listPageSize(query.pageSize, user.listPageSize ?? 100));
+  const notifications = await listNotifications(user.id, page.pageSize, (page.page - 1) * page.pageSize);
 
   return (
     <main className="task-workspace space-y-6 p-4 sm:p-8">
@@ -50,7 +56,7 @@ export default async function NotificationsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--app-border)] px-4 py-3">
           <h2 className="font-semibold">Recent activity</h2>
           <span className="app-muted text-sm">
-            {unreadCount} unread · {notifications.length} recent
+            {unreadCount} unread · {total} total
           </span>
         </div>
 
@@ -149,6 +155,7 @@ export default async function NotificationsPage() {
           </div>
         )}
       </section>
+    <ServerListPagination label="Notifications" path="/notifications" query={query} page={page} rememberSize />
     </main>
   );
 }

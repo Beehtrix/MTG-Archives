@@ -159,6 +159,7 @@ model User {
   scanOnlyWithSpace            Boolean                             @default(false)
   moveOnlyWithSpace            Boolean                             @default(false)
   navigationLayout             String                              @default("sidebar")
+  listPageSize                 Int?
   preferredPriceProvider       String                              @default("scryfall")
   inventoryDefaultVisibility   DefaultCollectionVisibility         @default(PRIVATE)
   deckDefaultVisibility        DefaultCollectionVisibility         @default(PRIVATE)
