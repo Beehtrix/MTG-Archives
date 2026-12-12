@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient, TradeStatus } from "@prisma/client";
+import { rememberStorageMove } from "./storage-move-undo";
 import { normalizeLocationSection } from "./inventory-locations";
 import { buildReservedInventoryQuantities } from "./trade-lines";
 
@@ -55,6 +56,7 @@ type StorageMoveInput = {
     selectedGroups?: Array<{ itemIds: string[]; quantity: number }>;
     expectedStacks?: ExpectedStorageStack[];
     reason?: string;
+    offerUndo?: boolean;
   };
 
 export async function moveInventoryStorageBatch(
@@ -274,9 +276,10 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
       reason: input.reason || "Organize physical storage.",
     }),
   );
+  const auditsBySource = new Map(audits.map(audit => [audit.inventoryItemId, audit]));
   for (const [sourceId, destinationId] of partialDestinationIds)
     audits.push({
-      ...audits.find((a) => a.inventoryItemId === sourceId)!,
+      ...auditsBySource.get(sourceId)!,
       inventoryItemId: destinationId,
       changeType: "storage_batch_move_received",
     });
@@ -284,6 +287,8 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
     await tx.inventoryAuditLog.createMany({
       data: audits.slice(offset, offset + 500),
     });
+  if (input.offerUndo && plan.length)
+    await rememberStorageMove(tx, input.actorUserId, destination, plan, partialDestinationIds);
   return {
     movedEntries: plan.length,
     movedCards: plan.reduce((sum, entry) => sum + entry.quantity, 0),

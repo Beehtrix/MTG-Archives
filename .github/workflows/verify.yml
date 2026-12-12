@@ -424,6 +424,8 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/ci/inventory-delete-reservations.ts
+      - name: Storage moves restore the original lots and respect reservations
+        run: npx tsx scripts/ci/storage-move-undo.ts
       - name: Deck commits respect active trade reservations and concurrent commits
         run: npx tsx scripts/ci/deck-commit-reservations.ts
       - name: Immediate card handoff ownership, stock, replay and rollback

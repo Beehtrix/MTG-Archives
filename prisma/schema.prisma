@@ -136,6 +136,7 @@ enum NotificationDeliveryAttemptStatus {
 }
 
 model User {
+  storageMoveUndo StorageMoveUndo?
   scanConnectorGrants          ScanConnectorGrant[]
   scannerAgents                ScannerAgent[]
   scannerPairings              ScannerPairing[]
@@ -1089,6 +1090,34 @@ model CardHandoff {
   @@index([fromPlayerId, createdAt, id])
   @@index([toPlayerId, createdAt, id])
   @@index([fromPlayerId, cardId, createdAt])
+}
+
+model StorageMoveUndo {
+  id            String @id
+  actorUserId   String @unique
+  actor         User @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  ownerPlayerId String
+  destination   String
+  movedCards    Int
+  expiresAt     DateTime
+  lines         StorageMoveUndoLine[]
+}
+
+model StorageMoveUndoLine {
+  receiptId         String
+  receipt           StorageMoveUndo @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  sourceId          String
+  splitId           String?
+  originalLocation  String?
+  originalSection   String?
+  originalQuantity  Int
+  reserved          Int
+  sourceStamp       String
+  splitStamp        String?
+  originStamp       String?
+  destinationStamp  String
+
+  @@id([receiptId, sourceId])
 }
 
 model BulkCleanupAction {

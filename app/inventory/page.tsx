@@ -15,6 +15,7 @@ import { InventoryWorkspace } from "@/components/InventoryWorkspace";
 import { prisma } from "@/lib/prisma";
 import { scannerCapacityDestinations } from "@/lib/scanner-capacity";
 import { getStorageLocations } from "@/lib/storage-summary";
+import { StorageMoveUndoNotice } from "@/components/StorageMoveUndoNotice";
 import { moveInventoryStorageBatch } from "@/lib/inventory-storage-move";
 import { InventoryBrowser } from "@/components/InventoryBrowser";
 import {
@@ -617,6 +618,7 @@ export default async function InventoryPage({
         selectionMode,
       });
       const result = await moveInventoryStorageBatch(prisma, {
+        offerUndo: true,
         actorUserId: actionUser.id,
         destinationLocationId,
         destinationLocationSection,
@@ -843,6 +845,7 @@ export default async function InventoryPage({
           "Choose a positive quantity no greater than this stack contains.",
         );
       const result = await moveInventoryStorageBatch(prisma, {
+        offerUndo: true,
         itemIds: [inventoryItemId],
         expectedStacks: [source],
         destinationLocationId,
@@ -1083,6 +1086,7 @@ export default async function InventoryPage({
         </div>
         <a className="inventory-add-action" href="/imports">Add cards</a>
       </div>
+      {user && <StorageMoveUndoNotice actorId={user.id} ownerId={adminModeActive ? null : user.playerId ?? ""} />}
       {adminModeActive ? (
         <details className="border border-zinc-800 rounded p-3 space-y-2">
           <summary className="font-semibold cursor-pointer">

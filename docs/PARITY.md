@@ -21,7 +21,7 @@ public wishlist, deck editor, Card Hunt, Pull, Collector and Trades.
 | Finish / foil display | `InventoryBrowser` | Every card surface | Wishlist ignores finish |
 | Price formatting | `money()` in `lib/pricing-analytics.ts` | Everywhere a price shows | Local copies in Wishlist; about 19 inline `toFixed(2)` |
 | Confirm before destructive actions | `confirmAction` and `SubmitButton` | Deletes, irreversible changes and discarding edits | Deck, playtest, storage layout and owner Wishlist removal use shared browser confirmation. The conflict-safe undo work remains in #1167. |
-| Undo after a change | in-place undo in `AcquisitionCapture` | Moves and deletes in Inventory, decks, Wishlist, Locations | Only scanning has undo |
+| Undo after a change | in-place undo in `AcquisitionCapture` | Moves and deletes in Inventory, decks, Wishlist, Locations | Inventory and Locations can undo the latest physical storage move for five minutes. Deck moves and removals still need undo. |
 | Loading states | `feedback/BrowseLoading`, `SubmitButton` and `BrowseSubmitButton` | Long-running pages, lookups and actions | Wishlist, public Wishlist, Trades, Locations, Imports, Card Hunt, Collector and Notifications share route loading feedback. Native GET searches and server actions use their corresponding submit controls. |
 | CSV export | `InventoryExportForm`, `/api/inventory/export` | Inventory, Wishlist, trade history, Locations | Only Inventory and decks |
 | Phone layout | `InventoryWorkspace` + phone column defaults | Every key workflow | Wishlist, deck editor, Trades and Locations rely on breakpoints only; not checked on a phone |

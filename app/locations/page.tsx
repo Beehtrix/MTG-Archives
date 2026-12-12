@@ -30,6 +30,7 @@ import { Nav } from "@/components/Nav";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { getAccessScope, getCurrentUser, requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { StorageMoveUndoNotice } from "@/components/StorageMoveUndoNotice";
 import { moveInventoryStorageBatch } from "@/lib/inventory-storage-move";
 import { storageSections, isVault } from "@/lib/storage-sections";
 import { VaultSectionMap } from "@/components/VaultSectionMap";
@@ -559,6 +560,7 @@ export default async function LocationsPage({
     if (source.kind !== "NORMAL" || source.systemManaged)
       throw new Error("Use the deck return workflow for committed inventory.");
     await moveInventoryStorageBatch(prisma, {
+      offerUndo: true,
       actorUserId: ctx.user.id,
       destinationLocationId,
       sourceLocationId,
@@ -948,6 +950,7 @@ export default async function LocationsPage({
           </a>
         </div>
       </header>
+      <StorageMoveUndoNotice actorId={user.id} ownerId={adminModeActive ? null : user.playerId ?? ""} />
       <nav className="locations-view-nav" aria-label="Location views">
         <a
           href="/locations"
