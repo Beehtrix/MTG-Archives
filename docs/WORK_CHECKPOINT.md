@@ -1,3 +1,7 @@
+## Current - Approved remaining PR integration, December 12, 2026
+
+Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.
+
 ## Current - Price alert finish scope, December 12, 2026
 
 Sole laptop worker on fix/1156-price-alert-finish-scope from 2c596fcc for #1156. The price alert settings describe the selected finish and label the non-foil default. Existing subscriptions and digest matching retain their finish selection. Five focused price digest tests passed. Desktop and phone identified the Non-foil default, saved Foil and Etched respectively, and retained the selection after reloading. PR #1265 tracks current-head CI and individual review. PR #1265 is refreshed against main d1594bad. Five focused digest tests passed. The selector and bound options match the browser-qualified desktop and phone revision. The current PR checks cover the merged base.
