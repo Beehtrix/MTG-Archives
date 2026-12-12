@@ -462,6 +462,11 @@ function inventoryRowControlName(row: InventoryRow) {
   ].filter(Boolean).join(", ");
 }
 
+function skippedProtectedMessage(count = 0) {
+  if (!count) return "";
+  return ` Skipped ${count} deck-committed or trade-reserved ${count === 1 ? "stack" : "stacks"}.`;
+}
+
 function selectionEntryLabel(count: number) {
   return count === 1 ? "entry" : "entries";
 }
@@ -1761,6 +1766,7 @@ export function InventoryBrowser({
         movedEntries: number;
         movedCards: number;
         skippedEntries: number;
+        protectedEntries?: number;
         destinationLocationName: string;
         sourceLocationName?: string;
         refreshedLocations?: StorageLocation[];
@@ -1771,6 +1777,7 @@ export function InventoryBrowser({
     | {
         success: true;
         deletedEntries: number;
+        protectedEntries?: number;
         deletedCards: number;
         undoAvailable?: boolean;
         scope: "selected" | "matching" | "location";
@@ -2254,7 +2261,7 @@ export function InventoryBrowser({
           return;
         }
         setMessage(
-          `Deleted ${result.deletedCards} cards across ${result.deletedEntries} inventory entries.`,
+          `Deleted ${result.deletedCards} cards across ${result.deletedEntries} inventory entries.${skippedProtectedMessage(result.protectedEntries)}`,
         );
         clearSelection();
         if (input?.itemIds) setSelected(null);
@@ -3076,7 +3083,7 @@ export function InventoryBrowser({
                       return;
                     }
                     setMessage(
-                      `Moved ${result.movedCards} ${movedCardLabel(result.movedCards)} across ${result.movedEntries} ${selectionEntryLabel(result.movedEntries)} to ${result.destinationLocationName}${bulkSection ? ` / ${bulkSection}` : " (no section)"}.`,
+                      `Moved ${result.movedCards} ${movedCardLabel(result.movedCards)} across ${result.movedEntries} ${selectionEntryLabel(result.movedEntries)} to ${result.destinationLocationName}${bulkSection ? ` / ${bulkSection}` : " (no section)"}.${skippedProtectedMessage(result.protectedEntries)}`,
                     );
                     if (result.refreshedLocations?.length) {
                       setLiveStorageLocations((current) => {

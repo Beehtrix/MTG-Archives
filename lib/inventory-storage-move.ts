@@ -1,6 +1,7 @@
 import { LocationValidationError } from "./location-validation";
 import { storageSectionKey } from "./storage-layout";
-import { Prisma, PrismaClient, TradeStatus } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
+import { activeInventoryTradeStatuses, reservedInventoryStackIds } from "./inventory-reserved-stacks";
 import { rememberStorageMove } from "./storage-move-undo";
 import { normalizeLocationSection } from "./inventory-locations";
 import { buildReservedInventoryQuantities } from "./trade-lines";
@@ -11,12 +12,6 @@ export type ExpectedStorageStack = {
   locationId: string | null;
   locationSection: string | null;
 };
-const activeStatuses = [
-  TradeStatus.PROPOSED,
-  TradeStatus.ACCEPTED_PENDING_EXCHANGE,
-  TradeStatus.PARTIALLY_COMMITTED,
-];
-
 export function planStorageMove<T extends ExpectedStorageStack>(
   rows: T[],
   destinationId: string,
@@ -53,6 +48,7 @@ type StorageMoveInput = {
     where?: Prisma.InventoryItemWhereInput;
     allowedOwnerId?: string;
     sourceLocationId?: string;
+    skipProtectedStacks?: boolean;
     quantityLimit?: number;
     selectedQuantities?: Record<string, number>;
     selectedGroups?: Array<{ itemIds: string[]; quantity: number }>;
@@ -139,6 +135,9 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
   const expected = new Map(
     (input.expectedStacks ?? []).map((row) => [row.id, row]),
   );
+  const protectedIds = input.skipProtectedStacks
+    ? await reservedInventoryStackIds(tx, rows.map(row => row.id))
+    : new Set<string>();
   for (const row of rows) {
     if (row.location?.kind === "DECK" || row.location?.systemManaged)
       throw new LocationValidationError(
@@ -158,6 +157,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
       );
     }
   }
+  const movableRows = rows.filter(row => !protectedIds.has(row.id));
   let selectedQuantities = input.selectedQuantities;
   if (input.selectedGroups) {
     const rowsById = new Map(rows.map((row) => [row.id, row]));
@@ -178,6 +178,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
         throw new LocationValidationError("Selected copy amount exceeds the available stack.");
       let remaining = group.quantity;
       for (const row of groupRows) {
+        if (protectedIds.has(row.id)) continue;
         const atDestination = row.locationId === destination.id &&
           storageSectionKey(row.locationSection) === storageSectionKey(section);
         selectedQuantities[row.id] = atDestination ? 0 :
@@ -189,26 +190,26 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
       throw new LocationValidationError("Selected copy amounts do not match the selected inventory.");
   }
   const plan = planStorageMove(
-    rows,
+    movableRows,
     destination.id,
     section,
     input.quantityLimit,
     selectedQuantities,
   );
   const partials = plan.filter((entry) => entry.quantity < entry.row.quantity);
-  if (partials.length) {
+  if (partials.length && !input.skipProtectedStacks) {
     const partialIds = partials.map(({ row }) => row.id);
     const [lines, legacy] = await Promise.all([
       tx.tradeLine.findMany({
         where: {
           inventoryItemId: { in: partialIds },
-          trade: { status: { in: activeStatuses } },
+          trade: { status: { in: activeInventoryTradeStatuses } },
         },
         select: { inventoryItemId: true, quantity: true },
       }),
       tx.trade.findMany({
         where: {
-          status: { in: activeStatuses },
+          status: { in: activeInventoryTradeStatuses },
           lines: { none: {} },
           OR: [
             { offeredInventoryItemId: { in: partialIds } },
@@ -295,6 +296,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
     movedEntries: plan.length,
     movedCards: plan.reduce((sum, entry) => sum + entry.quantity, 0),
     skippedEntries: rows.length - plan.length,
+    protectedEntries: protectedIds.size,
     destinationLocationName: destination.name,
   };
 }
