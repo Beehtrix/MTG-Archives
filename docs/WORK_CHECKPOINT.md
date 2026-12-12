@@ -1,6 +1,6 @@
 ## Current - Active administrator safeguards, December 12, 2026
 
-Sole laptop worker on fix/1154-admin-account-guards from 2c596fcc for #1154. Account editing protects self-deactivation and the last active effective administrator in one database transaction. The shared authorization policy is consulted after serialization. #1153 tracks the separate legacy-role decision. PostgreSQL concurrency, browser refusals and exact-head CI are pending. Individual merge approval is required.
+Sole laptop worker on fix/1154-admin-account-guards from 2c596fcc for #1154. Account editing protects self-deactivation and the last active effective administrator in one database transaction. The shared authorization policy is consulted after serialization. #1153 tracks the separate legacy-role decision. [PR #1243](https://github.com/sefaction/MTG-Archives/pull/1243) passed all ten hosted checks at product head c34932da. In a disposable PostgreSQL database two simultaneous demotions left exactly one active administrator with a valid session. The 1366-pixel desktop and 390-pixel phone account editors explained both self-deactivation and last-admin refusals and kept the original role and session. Cumulative local build 20bcdec0 contains the change. The PR records final-head CI. Individual merge approval is required.
 
 ## Current - Commander League 2027, December 10, 2026
 
