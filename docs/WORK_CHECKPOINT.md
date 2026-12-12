@@ -1,3 +1,20 @@
+## Current - bounded Inventory pages, December 12, 2026
+
+Partial #1111. Branch `perf/1111-inventory-sql-pages` from `2c596fcc`. [Sole worker claim](https://github.com/sefaction/MTG-Archives/issues/1111#issuecomment-7649020384). The initial owner page, list API and public reader now share a selector. Exact-printing name, quantity, set and release-date pages can filter, order and limit group keys in PostgreSQL. The application path still handles grouped cards, price/JSON filters, other sorts, unsupported access predicates and PostgreSQL without ICU. Private, admin and public hydration retain their original scope. Normal startup installs the optional ICU collation.
+
+288 PostgreSQL page comparisons matched the established totals, ordering and ownership/visibility across scopes. 155 focused tests passed. In the 100,000-lot / 150,000-copy synthetic fixture, warm median group selection fell from 651 to 81 ms for owner name order and from 898 to 140 ms for public name order. The initial public SQL plan took 980 ms. Its correlated user check triggered expensive PostgreSQL JIT compilation, and an equivalent set-membership query removed that bottleneck without changing global server settings. The query still aggregates matching lots for exact totals. Product head `69f22e21` passed all ten CI checks. [PR #1231](https://github.com/sefaction/MTG-Archives/pull/1231) awaits individual approval. The temporary HTTP app stopped and its exact-owner lock was released.
+
+Full HTML responses were timed after one warm-up, with three measured requests each. Authentication used the normal login, public requests were anonymous. Times are medians in milliseconds on synthetic data.
+
+| Page | 15k copies before / after | 150k copies before / after |
+| --- | ---: | ---: |
+| Owner, name | 232 to 225 | 854 to 265 |
+| Owner, quantity | 188 to 130 | 1,090 to 232 |
+| Public, name | 233 to 236 | 4,931 to 310 |
+| Public, quantity | 260 to 164 | 1,618 to 298 |
+
+The large public name baseline ranged from 1,469 to 9,253 ms. Exact totals still aggregate matching lots. Grouped-card and price views use the application path. Keep #1111 open to address those views and measure the remaining collection-size and cold-cache cost. At widths of 1,366 and 390 pixels, the real owner and public routes displayed the filtered second page. The cumulative production build `61f27015` is running on the laptop at port 13821. Integrated name search uses the folded column from #1190. Main and this branch work without that column.
+
 ## Current - preserving manual Wishlist details, December 12, 2026
 
 Issue #1109, branch `fix/1109-wishlist-details` from `2c596fcc`, [sole laptop claim](https://github.com/sefaction/MTG-Archives/issues/1109#issuecomment-7648906424). Main reproduced the quick-add data loss. The quantity increment succeeded while priority, notes, finish, condition and language were erased. The fix preserves omitted details. Search treats empty optional fields as defaults on re-add, and Edit shows the three printing preferences and permits explicit clearing. Owner-only updates still verify the current account. The separate connector quantity-setting tool already preserves omitted metadata.

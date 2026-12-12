@@ -1,8 +1,7 @@
+import { readInventoryGroupPage } from "@/lib/read-inventory-group-page";
 import { inventoryRowFacts } from "@/lib/inventory-row-facts";
-import { enrichInventoryGroupsForFactSort } from "@/lib/inventory-sort-enrichment";
 import { selectInventoryCardPrice } from "@/lib/inventory-price";
-import { inventoryPageScopeWhere, prepareInventoryPageGroups } from "@/lib/inventory-page-groups";
-import { inventorySortMetadataSelect } from "@/lib/inventory-sort-metadata";
+import { inventoryPageScopeWhere } from "@/lib/inventory-page-groups";
 export const dynamic = "force-dynamic";
 import {
   getAccessScope,
@@ -23,7 +22,6 @@ import {
   FoilStatus,
   InventoryLocationKind,
   InventorySourceType,
-  type Prisma,
 } from "@prisma/client";
 import {
   searchLocalThenScryfallCards,
@@ -46,7 +44,6 @@ import {
   ensureDefaultLocation,
   getInventoryExactPrintings,
   getInventoryGroupedByCard,
-  rollupInventoryPrintingGroups,
   getLocationsForOwner,
   withLocationPaths,
   orderInventoryItemsByPageGroups,
@@ -59,10 +56,6 @@ import { getManaFacesForDto } from "@/lib/mtg/mana-display";
 import {
   formatSelectedPrice,
 } from "@/lib/price-history";
-import {
-  enrichInventoryGroupsForLocationSort,
-  isInventoryLocationSort,
-} from "@/lib/inventory-sort";
 import {
   buildInventoryWhereFromFilters,
   constrainInventoryWhereToPostFilters,
@@ -138,75 +131,19 @@ export default async function InventoryPage({
   const inventoryQueryStartedAt = process.hrtime.bigint();
 
   const rollupPrinting = displayMode === "exact" && !adminModeActive;
-  const exactGroupBy = {
-    by: [
-      "currentOwnerId",
-      "cardId",
-      "foilStatus",
-      "condition",
-      "language",
-    ],
-    where,
-    _sum: { quantity: true as const },
-    _count: { _all: true as const },
-    orderBy: [
-      { cardId: "asc" },
-      { currentOwnerId: "asc" },
-      { foilStatus: "asc" },
-      { condition: "asc" },
-      { language: "asc" },
-    ],
-  } satisfies Prisma.InventoryItemGroupByArgs;
-  const groupedGroupBy = {
-    by: ["cardId", "foilStatus"],
-    where,
-    _sum: { quantity: true as const },
-    _count: { _all: true as const },
-    orderBy: [{ cardId: "asc" }],
-  } satisfies Prisma.InventoryItemGroupByArgs;
-
-  const [allGroups, players, zeroQuantityCount] = await Promise.all([
-    displayMode === "grouped" || rollupPrinting
-      ? prisma.inventoryItem.groupBy(groupedGroupBy)
-      : prisma.inventoryItem.groupBy(exactGroupBy),
+  const [pageData, players, zeroQuantityCount] = await Promise.all([
+    readInventoryGroupPage(prisma, {
+      where, filters, displayMode,
+      grouping: rollupPrinting ? "printing" : "owner", sort: String(sortField), direction: sortDirection,
+      skip: querySkip, take: queryPageSize, preferredProvider: userWithPlayer?.preferredPriceProvider,
+    }),
     prisma.player.findMany({ orderBy: { displayName: "asc" } }),
     adminModeActive
       ? prisma.inventoryItem.count({ where: { quantity: { lte: 0 } } })
       : Promise.resolve(0),
   ]);
-  const inventoryGroupFields =
-    displayMode === "grouped" || rollupPrinting
-      ? ["cardId", "foilStatus"]
-      : ["currentOwnerId", "cardId", "foilStatus", "condition", "language"];
-  const printingGroups = rollupPrinting
-    ? rollupInventoryPrintingGroups(allGroups)
-    : allGroups;
-  const locationSortableGroups = isInventoryLocationSort(String(sortField))
-    ? await enrichInventoryGroupsForLocationSort(
-        prisma,
-        printingGroups,
-        where,
-        inventoryGroupFields,
-      )
-    : printingGroups;
-  const sortableGroups = await enrichInventoryGroupsForFactSort(prisma, locationSortableGroups, where, inventoryGroupFields, String(sortField));
-  const cardSortData = await prisma.card.findMany({
-    where: {
-      id: {
-        in: Array.from(new Set(sortableGroups.map((group) => group.cardId))),
-      },
-    },
-    select: inventorySortMetadataSelect(String(sortField), filters),
-  });
-  const cardSortById = new Map(cardSortData.map((card) => [card.id, card]));
-  const groupMatchesClientSafeFilters = (group: any) =>
-    inventoryCardMatchesPostFilters(cardSortById.get(group.cardId), filters, group.foilStatus);
-  const filteredPrintingGroups = sortableGroups.filter(
-    groupMatchesClientSafeFilters,
-  );
-  const { filteredGroups, sortedGroups } = prepareInventoryPageGroups(filteredPrintingGroups, cardSortById, displayMode, String(sortField), sortDirection, userWithPlayer?.preferredPriceProvider);
-  const pageGroups = sortedGroups.slice(querySkip, querySkip + queryPageSize);
-  const totalMatchingCount = filteredGroups.length;
+  const pageGroups = pageData.groups;
+  const totalMatchingCount = pageData.totalGroups;
   const totalPages = Math.max(1, Math.ceil(totalMatchingCount / queryPageSize));
 
   const pageGroupWhere = { AND: [where, inventoryPageScopeWhere(pageGroups, displayMode, rollupPrinting)] };
@@ -233,7 +170,7 @@ export default async function InventoryPage({
       sortField,
       sortDirection,
       firstReturnedCardName:
-        cardSortById.get(pageGroups[0]?.cardId)?.name ?? null,
+        pageData.firstName,
       rowsReturned: pageGroups.length,
       rawRowsHydratedForVisibleGroups: items.length,
       totalMatchingCount,
@@ -1180,11 +1117,7 @@ export default async function InventoryPage({
         <div className="inventory-results">
           <p className="inventory-result-summary">
             {totalMatchingCount.toLocaleString()} results ·{" "}
-            {filteredPrintingGroups
-              .reduce(
-                (sum: number, entry: any) => sum + (entry._sum?.quantity ?? 0),
-                0,
-              )
+            {pageData.totalCopies
               .toLocaleString()}{" "}
             physical copies
           </p>
@@ -1229,10 +1162,7 @@ export default async function InventoryPage({
             handoffActorUserId={user?.id}
             displayMode={displayMode}
             totalMatchingCount={totalMatchingCount}
-            totalMatchingCards={filteredPrintingGroups.reduce(
-              (sum: number, entry: any) => sum + (entry._sum?.quantity ?? 0),
-              0,
-            )}
+            totalMatchingCards={pageData.totalCopies}
             currentPage={Math.min(currentPage, totalPages)}
             totalPages={totalPages}
             hasPreviousPage={currentPage > 1}
