@@ -1,3 +1,5 @@
+import { settleScannerNoFeed } from "../lib/scanner-no-feed";
+import { manageAcquisitionBatch } from "../lib/acquisition-batch-lifecycle";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, mkdir } from "node:fs/promises";
@@ -18,7 +20,7 @@ import { getAcquisitionSession } from "../lib/acquisition-store";
 import { captureSummary } from "../lib/acquisition-domain";
 import { readAcquisitionPhotoBytes, photoDigest } from "../lib/acquisition-files";
 import { eligibleScannerOriginals } from "../lib/scanner-retention";
-import { purgeCommittedAcquisitionPhotos } from "../lib/acquisition-photo-retention";
+import { purgeCommittedAcquisitionPhotos, purgeTrashedAcquisitionPhotos } from "../lib/acquisition-photo-retention";
 import { ensureCorrectionAccount } from "../lib/acquisition-correction-library";
 
 // Real route/parser/auth/store, with only its ambient singleton directed to
@@ -318,6 +320,38 @@ export async function verifyScannerRuns(db: PrismaClient) {
     assert.equal(fenced.feedAuthorized, false); assert.equal(fenced.reconciliationRequired, true);
     assert.equal((await db.scannerRun.findUniqueOrThrow({ where: { id: rolled.runId } })).helperIdentity, null,
       "An uncertain older start marker cannot be backfilled from this retry's helper");
+    const observedNoFeed = { runId: rolled.runId, observedNoFeed: true, helperStoppedAndSpoolEmpty: true };
+    const rolledDb = await db.scannerRun.findUniqueOrThrow({ where: { id: rolled.runId } });
+    await assert.rejects(settleScannerNoFeed(db, other, observedNoFeed));
+    await assert.rejects(settleScannerNoFeed(db, tag, { ...observedNoFeed, helperStoppedAndSpoolEmpty: false }));
+    const blockedSlot = await db.acquisitionCaptureSlot.create({ data: { runId: rolledDb.acquisitionRunId, requestKey: randomUUID(), position: 0 } });
+    await assert.rejects(settleScannerNoFeed(db, tag, observedNoFeed), /capture evidence/);
+    await db.acquisitionCaptureSlot.delete({ where: { id: blockedSlot.id } });
+    const oldTrash = new Date(Date.now() - 40 * 86400000);
+    await manageAcquisitionBatch(db, actor, rolled.sessionId, "trash", oldTrash);
+    await purgeTrashedAcquisitionPhotos(db);
+    assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: rolled.sessionId } })).deletedAt, null);
+    assert.equal((await settleScannerNoFeed(db, tag, observedNoFeed)).replay, false);
+    assert.equal((await settleScannerNoFeed(db, tag, observedNoFeed)).replay, true);
+    const settled = await db.scannerRun.findUniqueOrThrow({ where: { id: rolled.runId } });
+    assert.equal(settled.outcome, null);
+    assert.equal(settled.executionId, rolledClaim.executionId);
+    assert.equal((settled.reconciliation as { mode: string }).mode, "OPERATOR_OBSERVED_NO_FEED");
+    assert.equal(await scannerStartMarkerExists(rolled.runId), true);
+    assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: rolled.sessionId } })).scannerReserved, 0);
+    await assert.rejects(claimScannerRun(db, otherAgent.token, rolledClaim, epoch));
+    const fresh = await createScannerBatch(db, actor, { ...input, agentId: otherAgent.agentId, requestKey: randomUUID() }, epoch);
+    // Trash can encounter the persisted marker before a helper has retried.
+    const freshClaim = { ...rolledClaim, runId: fresh.runId, executionId: randomUUID() };
+    await claimScannerRun(db, otherAgent.token, freshClaim, epoch);
+    await db.scannerRun.update({ where: { id: fresh.runId }, data: { status: "QUEUED", executionId: null } });
+    await manageAcquisitionBatch(db, actor, fresh.sessionId, "trash");
+    await settleScannerNoFeed(db, tag, { ...observedNoFeed, runId: fresh.runId });
+    const settledBeforeRetry = await db.scannerRun.findUniqueOrThrow({ where: { id: fresh.runId } });
+    assert.equal(settledBeforeRetry.executionId, freshClaim.executionId);
+    assert.equal(settledBeforeRetry.outcome, null);
+    await purgeTrashedAcquisitionPhotos(db);
+    assert.ok((await db.acquisitionSession.findUniqueOrThrow({ where: { id: rolled.sessionId } })).deletedAt);
     console.log("PASS: actual claim route persists/echoes immutable helper hash/module/version, known/legacy conflicting replay and uncertain-marker backfill refuse, later pulses cannot rewrite original-source provenance");
     // A destination can change after browser START. Recheck before any motor
     // authorization, and keep pre-start stop distinct from native cancellation.

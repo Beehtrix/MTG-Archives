@@ -18,6 +18,7 @@ export type BatchDashboardRow = {
   owner: string; captured: number; evaluated: number; assigned: number; confirmed: number;
   added: number; ignored: number; processing: number; failed: number; pending: boolean;
   draining: boolean;
+  uncertainScannerRunId?: string | null;
   states: AcquisitionBatchStates;
 };
 export type BatchDashboard = {
@@ -43,6 +44,8 @@ export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: Acqu
       SELECT s.*, r.id AS "runId", l.name AS location, p."displayName" AS owner,
         (s."cancelledAt" IS NOT NULL OR s.phase='CANCELLED') AS cancelled,
         (s."trashedAt" IS NOT NULL) AS trashed,
+        (SELECT CASE WHEN scan.status='RECONCILIATION' THEN scan.id END FROM "ScannerRun" scan
+          WHERE scan."acquisitionRunId"=r.id AND s."createdByUserId"=${actor.userId} ORDER BY scan.segment DESC LIMIT 1) AS "uncertainScannerRunId",
         EXISTS (SELECT 1 FROM "ScannerRun" scan WHERE scan."acquisitionRunId"=r.id AND NOT
           (scan.status IN ('DRAINED','CANCELLED_BEFORE_START') OR scan.status='ERROR' AND scan.outcome IS NOT NULL AND scan.outcome<>'null'::jsonb)) AS draining,
         (l.id IS NOT NULL AND l.active AND NOT l."systemManaged" AND l.kind='NORMAL' AND l."ownerPlayerId"=s."ownerPlayerId") AS "storageAssigned"
@@ -85,7 +88,7 @@ export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: Acqu
         AND COALESCE(c.review->>'condition','')<>'' AND COALESCE(c.review->>'finish','UNKNOWN')<>'UNKNOWN' AS confirmed) review
       GROUP BY s.id
     ), metrics AS (
-      SELECT s.id,s."batchNumber",s.phase,s.cancelled,s.trashed,s.draining,s."updatedAt",s."trashExpiresAt",s.location,s.section,s.owner,
+      SELECT s.id,s."batchNumber",s.phase,s.cancelled,s.trashed,s.draining,s."uncertainScannerRunId",s."updatedAt",s."trashExpiresAt",s.location,s.section,s.owner,
         c.captured,c.evaluated,c.assigned,c.confirmed,c.added,c.ignored,c.processing,c.failed,
         jsonb_build_object('queued',c.processing,'evaluated',c."evaluatedPending",
           'confirmed',c."confirmedPending",'inventory',c.added,'ignored',c."ignoredPending") AS states,
@@ -99,7 +102,7 @@ export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: Acqu
         GREATEST(1, LEAST(${query.page}::int, CEIL(COUNT(*)::numeric / ${query.pageSize}::int)::int)) AS page FROM filtered
     )
     SELECT COALESCE((SELECT jsonb_agg(to_jsonb(page)) FROM (
-      SELECT id,"batchNumber",phase,cancelled,trashed,draining,"updatedAt","trashExpiresAt",location,section,owner,
+      SELECT id,"batchNumber",phase,cancelled,trashed,draining,"uncertainScannerRunId","updatedAt","trashExpiresAt",location,section,owner,
         captured,evaluated,assigned,confirmed,added,ignored,processing,failed,pending,states FROM filtered
       ORDER BY "updatedAt" DESC,id DESC LIMIT ${query.pageSize} OFFSET (SELECT (page - 1) * ${query.pageSize}::int FROM pagination)) page),'[]'::jsonb) AS rows,
       (SELECT total FROM pagination) AS total, (SELECT page FROM pagination) AS page,
