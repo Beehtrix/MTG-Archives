@@ -181,7 +181,9 @@ async function verify() {
     data: { active: false },
   });
   await assert.rejects(undo(fourth.id), /changed/);
-  await db.$executeRaw`UPDATE "StorageMoveUndo" SET "expiresAt"=clock_timestamp() WHERE id=${fourth.id}`;
+  // The column stores milliseconds. Truncate first so rounding cannot place
+  // the expiry a fraction of a millisecond ahead of the following read.
+  await db.$executeRaw`UPDATE "StorageMoveUndo" SET "expiresAt"=date_trunc('milliseconds',clock_timestamp()) WHERE id=${fourth.id}`;
   assert.equal(await latest(), undefined);
   await assert.rejects(undo(fourth.id), /no longer/);
   console.log(
