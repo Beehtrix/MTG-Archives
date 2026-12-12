@@ -1,9 +1,9 @@
+import { hasBrowserOrigin } from "./browser-request";
 import { ZodError } from "zod";
 import { getCurrentUser, isAdminModeEnabled } from "./auth";
 import { HandoffError } from "./card-handoffs";
 export async function handoffActor(request: Request) {
-  const origin = request.headers.get("origin");
-  if (!origin || new URL(origin).host !== request.headers.get("host"))
+  if (!hasBrowserOrigin(request))
     throw new HandoffError("Reload this page before confirming.", 403);
   const user = await getCurrentUser();
   if (!user) throw new HandoffError("Sign in before giving cards.", 401);

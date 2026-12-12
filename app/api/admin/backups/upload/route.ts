@@ -1,8 +1,11 @@
+import { browserWriteError } from "@/lib/browser-request";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, isAdminModeEnabled, isAdminUser } from "@/lib/auth";
 import { saveUploadedBackupArchive } from "@/lib/backup";
 
 export async function POST(request: NextRequest) {
+  const requestError = browserWriteError(request);
+  if (requestError) return requestError;
   const user = await getCurrentUser();
   const adminModeActive = user ? await isAdminModeEnabled(user) : false;
   if (!user || !isAdminUser(user, user.player) || !adminModeActive) {

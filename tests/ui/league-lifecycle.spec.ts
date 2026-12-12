@@ -233,6 +233,7 @@ test("League season, linked printings, member decks and recorded matches retain 
     expect(
       (
         await contexts[1].request.post(`/api/decks/${deckIds[0]}/bulk-remove`, {
+          headers: { origin: new URL(baseURL!).origin },
           data: { rowIds: [] },
         })
       ).status(),

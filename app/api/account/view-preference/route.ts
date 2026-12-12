@@ -1,3 +1,4 @@
+import { browserWriteError } from "@/lib/browser-request";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -6,6 +7,8 @@ import { preferenceSchemas, type PreferenceKey } from "@/lib/view-preferences";
 const change = z.object({ viewer: z.string(), key: z.string(), value: z.unknown() }).strict();
 
 export async function PATCH(request: Request) {
+  const requestError = browserWriteError(request, true);
+  if (requestError) return requestError;
   const user = await getCurrentUser();
   if (!user) return new Response(null, { status: 401 });
   const parsed = change.safeParse(await request.json().catch(() => null));

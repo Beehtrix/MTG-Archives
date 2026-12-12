@@ -1,3 +1,4 @@
+import { browserWriteError } from "@/lib/browser-request";
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser, isAdminModeEnabled, isAdminUser } from "@/lib/auth";
@@ -9,7 +10,9 @@ async function requireApiAdminMode() {
   return Boolean(user && isAdminUser(user, user.player) && adminModeActive);
 }
 
-export async function POST() {
+export async function POST(request: Request) {
+  const requestError = browserWriteError(request);
+  if (requestError) return requestError;
   if (!(await requireApiAdminMode())) {
     return NextResponse.json(
       { error: "Admin mode required." },

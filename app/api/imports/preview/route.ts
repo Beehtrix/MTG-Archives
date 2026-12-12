@@ -1,3 +1,4 @@
+import { hasBrowserOrigin } from "@/lib/browser-request";
 import { revalidatePath } from "next/cache";
 import { getAccessScope, getCurrentUser } from "@/lib/auth";
 import { createCsvPreview, CsvPreviewError } from "@/lib/import-csv-preview";
@@ -9,8 +10,7 @@ function seeOther(location: string) {
 }
 
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin");
-  if (!origin || !URL.canParse(origin) || new URL(origin).host !== request.headers.get("host"))
+  if (!hasBrowserOrigin(request))
     return new Response("Reload the import page before uploading.", { status: 403 });
   const user = await getCurrentUser();
   if (!user) return seeOther("/login");
