@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { ViewerTime } from "@/components/ViewerTime";
 import type { ReactNode } from "react";
 import { Nav } from "@/components/Nav";
 import { requireLogin } from "@/lib/auth";
@@ -19,8 +20,7 @@ import {
 
 function dateLabel(value: string | null) {
   if (!value) return "--";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return <ViewerTime value={value} />;
 }
 
 function numberLabel(value: number | null | undefined) {
@@ -64,8 +64,8 @@ function StatCard({
   detail,
 }: {
   label: string;
-  value: string;
-  detail?: string;
+  value: React.ReactNode;
+  detail?: React.ReactNode;
 }) {
   return (
     <div className="rounded border border-zinc-800 bg-zinc-900/60 p-3">
@@ -916,7 +916,7 @@ export default async function PricingPage({
             <StatCard
               label="Latest observed"
               value={dateLabel(dashboard.stats.latestObservedDate)}
-              detail={`Ingested ${dateLabel(dashboard.stats.latestIngestedAt)}`}
+              detail={<>Ingested {dateLabel(dashboard.stats.latestIngestedAt)}</>}
             />
             <StatCard
               label="Providers"

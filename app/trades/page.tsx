@@ -1,5 +1,6 @@
 import { BrowseSubmitButton } from "@/components/feedback/BrowseSubmitButton";
 import { listExportHref } from "@/lib/list-csv";
+import { ViewerTime } from "@/components/ViewerTime";
 import { TradeViewTabs } from "@/components/TradeViewTabs";
 import { toTradeBuilderItem } from "@/lib/trade-builder-item";
 import { ordinaryTradeStock } from "@/lib/trade-inventory";
@@ -1346,7 +1347,7 @@ export default async function TradesPage({
                         ) : null}
                       </div>
                       <p className="truncate text-xs text-zinc-500">
-                        {trade.proposedAt.toLocaleString()}
+                        <ViewerTime value={trade.proposedAt} />
                       </p>
                     </div>
                     <div className="grid min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-2 text-sm">
@@ -1450,7 +1451,7 @@ export default async function TradesPage({
                             <span className="font-semibold">
                               {event.eventType}
                             </span>{" "}
-                            - {event.createdAt.toLocaleString()}{" "}
+                            - <ViewerTime value={event.createdAt} />{" "}
                             {event.actorPlayer
                               ? `by ${event.actorPlayer.displayName}`
                               : event.actorUser

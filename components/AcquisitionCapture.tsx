@@ -1,5 +1,6 @@
 "use client";
 import { storageSectionKey } from "@/lib/storage-layout";
+import { ViewerTime } from "@/components/ViewerTime";
 import type {CSSProperties} from "react";
 import { ScanToolbar, ScanGroup, ScanCardWorkspace } from "./ScanToolbar";
 import reviewStyles from "./AcquisitionReview.module.css";
@@ -810,7 +811,7 @@ export function AcquisitionCapture({
           {progress.correctionLibrary.warnings.length > 0 && <p className="text-sm">{progress.correctionLibrary.warnings.some(w => w.code === "WAITING_FOR_SPACE")
             ? "The correction library has reached its allowance. Originals will stay protected until space is available or you remove the examples."
             : "Some originals could not be copied. They remain protected for retry; review saves can continue."}</p>}
-          {progress.correctionLibrary.oldestPendingAt && <p className="text-sm">Oldest pending copy: {new Date(progress.correctionLibrary.oldestPendingAt).toLocaleString()}</p>}
+          {progress.correctionLibrary.oldestPendingAt && <p className="text-sm">Oldest pending copy: <ViewerTime value={progress.correctionLibrary.oldestPendingAt} /></p>}
           <a className="underline text-sm" href="/imports/corrections">Manage correction photos</a>
         </div>
       )}

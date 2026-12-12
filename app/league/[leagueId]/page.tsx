@@ -1,3 +1,4 @@
+import { ViewerTime } from "@/components/ViewerTime";
 import { LeaguePicker } from "@/components/league/LeaguePicker";
 export const dynamic = "force-dynamic";
 
@@ -19,8 +20,9 @@ import {
 } from "../actions";
 
 function dateLabel(value: Date, seasonPod: boolean) {
+  if (!seasonPod) return <ViewerTime value={value} format="date" />;
   return new Intl.DateTimeFormat("en-US", {
-    ...(seasonPod ? { timeZone: "UTC" } : {}),
+    timeZone: "UTC",
     month: "short",
     day: "numeric",
     year: "numeric",

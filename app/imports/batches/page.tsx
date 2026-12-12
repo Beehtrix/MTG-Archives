@@ -1,6 +1,7 @@
 import { ScannerNoFeedForm } from "@/components/ScannerNoFeedForm";
 import { ServerListPagination } from "@/components/ServerListPagination";
 import { listPageInfo, listPageSize } from "@/lib/list-browse";
+import { ViewerTime } from "@/components/ViewerTime";
 import { Nav } from "@/components/Nav";
 import { ImportTaskNav } from "@/components/ImportTaskNav";
 import { AcquisitionBatchActions } from "@/components/AcquisitionBatchActions";
@@ -50,7 +51,7 @@ export default async function BatchDashboardPage({searchParams}: {searchParams: 
           <span className="rounded border border-[var(--app-border)] px-2 py-1 text-xs">{batch.trashed ? "In Trash" : batch.cancelled ? batch.draining ? "Cancelled · waiting for scanner" : "Cancelled" : !batch.pending ? "Closed" : batch.phase === "PAUSED" ? "Waiting for refill" : batch.phase === "CAPTURING" ? "Scanning" : batch.phase === "STOPPING" ? "Finishing accepted load" : "Needs review"}</span></div>
         <AcquisitionBatchStateBar total={batch.captured} states={batch.states} />
         {!batch.cancelled && !batch.trashed && batch.pending && <p className="text-sm">{format(batch.captured - batch.ignored - batch.confirmed)} {batch.captured - batch.ignored - batch.confirmed === 1 ? "match needs" : "matches need"} confirmation · {format(batch.confirmed - batch.added)} confirmed {batch.confirmed - batch.added === 1 ? "card awaits" : "cards await"} Inventory addition{batch.failed ? ` · ${format(batch.failed)} ${batch.failed === 1 ? "card needs" : "cards need"} processing attention` : ""}</p>}
-        {batch.trashExpiresAt && batch.trashed && <p className="text-sm">Restore before {new Date(batch.trashExpiresAt).toLocaleString("en-US", {timeZone: "America/Chicago"})}.</p>}
+        {batch.trashExpiresAt && batch.trashed && <p className="text-sm">Restore before <ViewerTime value={batch.trashExpiresAt} />.</p>}
         <div className="flex flex-wrap items-start gap-3">{!batch.trashed && <a href={`/imports/scan?batch=${encodeURIComponent(batch.id)}`} className={button}>{batch.cancelled ? "View saved cards" : batch.pending ? "Resume review" : "View batch"}</a>}
           {batch.uncertainScannerRunId && <ScannerNoFeedForm key={batch.uncertainScannerRunId} runId={batch.uncertainScannerRunId} />}
           <AcquisitionBatchActions id={batch.id} batchNumber={batch.batchNumber} cancelled={batch.cancelled} trashed={batch.trashed} draining={batch.draining} /></div>

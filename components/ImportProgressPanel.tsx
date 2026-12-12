@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewerTime } from "@/components/ViewerTime";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ProgressBar } from "./feedback/ProgressBar";

@@ -1199,7 +1199,7 @@ export default async function ImportsPage({
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-[var(--app-muted)]">
-                    {batch.createdAt.toLocaleString()} -{" "}
+                    <ViewerTime value={batch.createdAt} /> -{" "}
                     {batch.selectedPlayer.displayName}
                   </div>
                   <div className="mt-1 text-xs text-[var(--app-muted)]">
@@ -1253,7 +1253,7 @@ export default async function ImportsPage({
                           {batch.filename}
                         </a>
                       </td>
-                      <td>{batch.createdAt.toLocaleString()}</td>
+                      <td><ViewerTime value={batch.createdAt} /></td>
                       <td>{batch.selectedPlayer.displayName}</td>
                       <td>{batch.totalRows}</td>
                       <td>{batch.matchedRows}</td>
