@@ -56,3 +56,21 @@ special repair script or manual image-hash edit is part of subsequent updates.
 Changes that introduce future deployment requirements must ship a normal upgrade
 path and disclose any exceptional prerequisite before asking Brian to update.
 Never describe a successful source push as an installed production update.
+
+## Runtime environment settings in installed Compose files
+
+For existing installations, updating the web image alone does not update the
+private Compose Manager YAML. To opt into these settings, copy the corresponding
+explicit environment mappings from the current template into the installed
+`web`, `backup` and `pricing-worker` services, preserving all other settings.
+Set `COOKIE_SECURE=true` only when browser access is over HTTPS. Backup retention
+is disabled when unset or zero; review any configured positive retention limits
+before enabling them, because successful backup creation may prune old backups.
+`BACKUP_APPDATA_PATHS` optionally overrides the backup source list. Leave
+`RUN_SEED_ON_START=false` for ordinary updates. The normal templates deliberately
+do not forward `WIPE_DB_ON_START`; a stale `.env` flag must not enable a database
+reset during an ordinary update. The entrypoint already clears known failed
+migration markers; `AUTO_RESOLVE_FAILED_MIGRATION` is not an implemented switch.
+Validate the resolved settings locally with `docker compose config` without
+publishing the output (it can contain credentials), then use the normal update
+procedure. No existing installed configuration is changed by this source update.

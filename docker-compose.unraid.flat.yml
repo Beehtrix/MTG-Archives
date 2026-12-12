@@ -54,6 +54,11 @@ services:
     pull_policy: always
     restart: unless-stopped
     environment:
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-0}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-0}
+      BACKUP_APPDATA_PATHS: ${BACKUP_APPDATA_PATHS:-}
+      RUN_SEED_ON_START: ${RUN_SEED_ON_START:-false}
       DATABASE_URL: ${DATABASE_URL:-postgresql://mtginventory:mtginventory@postgres:5432/mtginventory?schema=public}
       PRICING_DATABASE_URL: ${PRICING_DATABASE_URL:-postgresql://mtgpricing:mtgpricing@pricing-postgres:5432/mtgpricing?schema=public}
       NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-MTG Inventory}
@@ -189,6 +194,9 @@ services:
     restart: unless-stopped
     command: npm run worker:prices
     environment:
+      PRICING_AUTO_SCHEDULE_ENABLED: ${PRICING_AUTO_SCHEDULE_ENABLED:-true}
+      PRICING_DAILY_REFRESH_ENABLED: ${PRICING_DAILY_REFRESH_ENABLED:-true}
+      PRICING_DAILY_IDENTIFIER_MAPPING_ENABLED: ${PRICING_DAILY_IDENTIFIER_MAPPING_ENABLED:-true}
       PRICING_DATABASE_URL: ${PRICING_DATABASE_URL:-postgresql://mtgpricing:mtgpricing@pricing-postgres:5432/mtgpricing?schema=public}
       APP_DATABASE_URL: ${APP_DATABASE_URL:-postgresql://mtginventory:mtginventory@postgres:5432/mtginventory?schema=public}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
@@ -279,6 +287,9 @@ services:
       - -lc
       - echo 'Backup utility container ready. Run docker compose exec backup npm run backup:create'; tail -f /dev/null
     environment:
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-0}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-0}
+      BACKUP_APPDATA_PATHS: ${BACKUP_APPDATA_PATHS:-}
       DATABASE_URL: ${DATABASE_URL:-postgresql://mtginventory:mtginventory@postgres:5432/mtginventory?schema=public}
       BACKUP_DIR: ${BACKUP_DIR:-/app/backups}
       UPLOADS_DATA_PATH: ${UPLOADS_DATA_PATH:?UPLOADS_DATA_PATH must be set in .env}
