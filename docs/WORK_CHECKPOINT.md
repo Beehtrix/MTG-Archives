@@ -1,6 +1,6 @@
 ## Current - Deck health and read-only views, December 12, 2026
 
-Sole laptop worker on fix/1142-deck-health-and-privacy from 2c596fcc for #1142. The header and editor count deck-size sections, with separate section totals. Read-only views omit ownership metrics when the inventory is unavailable. The owner and League views retain their existing access checks. Local and hosted verification and individual approval are pending.
+Sole laptop worker on fix/1142-deck-health-and-privacy from 2c596fcc for #1142. The header and editor count deck-size sections, with separate section totals. Read-only views omit ownership metrics when the inventory is unavailable. The owner and League views retain their existing access checks. The 100-card main deck showed 40% owned coverage and 60 missing to its owner. Four sideboard and seven maybeboard cards stayed out of its size and colors. A read-only visitor saw no ownership figures or private location. Desktop and phone also passed the League view. All 51 focused tests passed. PR #1261 tracks hosted checks and individual review.
 
 ## Current - Commander League 2027, December 10, 2026
 
