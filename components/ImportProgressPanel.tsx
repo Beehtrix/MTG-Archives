@@ -54,6 +54,8 @@ export function ImportProgressPanel({
     initialResolutionJob ?? null,
   );
   const [failures, setFailures] = useState(0);
+  const [useLocalTime, setUseLocalTime] = useState(false);
+  useEffect(() => setUseLocalTime(true), []);
   const shouldPoll = useMemo(
     () =>
       !progress.terminal || Boolean(resolutionJob && !resolutionJob.terminal),
@@ -167,7 +169,9 @@ export function ImportProgressPanel({
               <span className="text-zinc-400">Last updated</span>
               <div className="font-semibold">
                 {resolutionJob.lastHeartbeatAt
-                  ? new Date(resolutionJob.lastHeartbeatAt).toLocaleTimeString()
+                  ? <time dateTime={resolutionJob.lastHeartbeatAt}>{useLocalTime
+                      ? new Date(resolutionJob.lastHeartbeatAt).toLocaleTimeString()
+                      : new Date(resolutionJob.lastHeartbeatAt).toISOString().slice(11, 19) + " UTC"}</time>
                   : "—"}
               </div>
             </div>
