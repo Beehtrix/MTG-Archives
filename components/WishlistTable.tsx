@@ -3,33 +3,23 @@
 import { CardNameSearch } from "./CardNameSearch";
 import { useWishlistPrintingSearch } from "./PrintingSearch";
 
-import { CardViewSwitch, useCardView } from "./WorkflowDefaults";
+import { InventoryBrowser, type InventoryRow } from "./InventoryBrowser";
+import { ownerWishlistRow, ownerWishFromRow, type OwnerWish as WishlistTableRow } from "@/lib/owner-wishlist-row";
+import { ownerWishOrder, ownerWishSortFields } from "@/lib/owner-wishlist-sort";
 
 import { CardDetailDrawer } from "./CardDetailDrawer";
 import { WishlistBulkActions } from "./WishlistBulkActions";
-import { wishlistSelectionRow, type WishlistSelectionRow } from "@/lib/wishlist-selection";
+import { wishlistRevision, wishlistSelectionRow, type WishlistSelectionRow } from "@/lib/wishlist-selection";
 import Link from "next/link";
 import { PrintingPicker } from "./PrintingPicker";
 import { useMemo, useState } from "react";
-import {
-  ColumnDef,
-  SortingState,
-  VisibilityState,
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
+import type { ColumnDef, VisibilityState } from "@tanstack/react-table";
 import type {
   DeckCardSearchResult,
 } from "@/lib/deck-search";
 import type { WishlistGroup } from "@/lib/wishlist";
 import { CardManaCost, ColorIdentityIcons, SetSymbol } from "./mtg/CardSymbols";
-import {
-  collectionCardGridClass,
-  normalizeCollectionCardSize,
-  type CollectionCardSize,
-} from "./cardGrid";
+import type { CollectionCardSize } from "./cardGrid";
 import { SubmitButton } from "./feedback/SubmitButton";
 import { commitDeckCardToDeck } from "@/app/decks/actions";
 import {
@@ -49,16 +39,6 @@ import {
   filterInputClass,
   filterPrimaryButtonClass,
 } from "./filterStyles";
-
-type WishlistTableRow = WishlistGroup & {
-  deckNamesLabel: string;
-  deckNamesTitle: string;
-  priorityLabel: string;
-  notesLabel: string;
-  colorIdentityLabel: string;
-  priceLabel: string;
-  setLabel: string;
-};
 
 const defaultVisibility: VisibilityState = {
   select: true,
@@ -136,7 +116,7 @@ function RowActionMenu({
         {firstManual ? (
           <form action={remove}>
             {removeError && <p role="alert">{removeError}</p>}
-            <input type="hidden" name="revision" value={firstManual.updatedAt?.toISOString() ?? ""} />
+            <input type="hidden" name="revision" value={wishlistRevision(firstManual.updatedAt) ?? ""} />
             <input type="hidden" name="wishlistItemId" value={firstManual.id} />
             <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove the manual wish for ${row.card.name}?`} className="block w-full rounded px-3 py-2 text-left text-sm text-red-200 hover:bg-red-950/40">
               Remove manual wishlist entry
@@ -348,7 +328,7 @@ function WishlistDetailDrawer({
                 className="grid gap-2 rounded border border-zinc-800 p-3 md:grid-cols-[90px_130px_1fr_auto_auto]"
               >
                 <input type="hidden" name="wishlistItemId" value={item.id} />
-                <input type="hidden" name="revision" value={item.updatedAt?.toISOString() ?? ""} />
+                <input type="hidden" name="revision" value={wishlistRevision(item.updatedAt) ?? ""} />
                 <label className={cn(filterFieldClass, "text-zinc-400")}>
                   Qty
                   <input
@@ -697,6 +677,7 @@ export function WishlistTable({
   lastRemoval,
   groups,
   totalRows,
+  totalCards,
   page,
   pageSize,
   cardSize: initialCardSize,
@@ -705,6 +686,7 @@ export function WishlistTable({
   lastRemoval?: { token: string; count: number; remainingMs: number };
   groups: WishlistGroup[];
   totalRows: number;
+  totalCards: number;
   page: number;
   pageSize: number;
   cardSize: CollectionCardSize;
@@ -760,126 +742,127 @@ export function WishlistTable({
     });
   }
 
-  const columns = useMemo<ColumnDef<WishlistTableRow>[]>(
+  const columns = useMemo<ColumnDef<InventoryRow>[]>(
     () => [
       {
         id: "select",
-        header: () => (
-          <input
+        header: ({ table }) => {
+          const data = table.getCoreRowModel().rows.map(row => ownerWishFromRow(row.original));
+          return <input
             type="checkbox"
             aria-label="Select this page of wishlist rows"
             checked={data.length > 0 && data.every(row => selection.has(row.key))}
             onChange={event => selectRows(data, event.target.checked)}
-          />
-        ),
+          />;
+        },
         cell: ({ row }) => (
           <input
             type="checkbox"
-            aria-label={`Select ${row.original.card.name}`}
-            checked={selection.has(row.original.key)}
-            onChange={event => selectRows([row.original], event.target.checked)}
+            aria-label={`Select ${ownerWishFromRow(row.original).card.name}`}
+            checked={selection.has(ownerWishFromRow(row.original).key)}
+            onChange={event => selectRows([ownerWishFromRow(row.original)], event.target.checked)}
           />
         ),
         enableSorting: false,
       },
       {
         id: "cardName",
-        accessorFn: (row) => row.card.name,
+        accessorFn: (row) => ownerWishFromRow(row).card.name,
         header: "Card Name",
         cell: ({ row }) => (
           <button
             className="text-left text-sky-200 underline"
-            onClick={() => setDetailRow(row.original)}
+            onClick={() => setDetailRow(ownerWishFromRow(row.original))}
           >
-            {row.original.card.name}
+            {ownerWishFromRow(row.original).card.name}
           </button>
         ),
       },
       {
         id: "wantedQty",
-        accessorKey: "needQuantity",
+        accessorFn: (row) => ownerWishFromRow(row).needQuantity,
         header: "Need",
       },
-      { id: "manualQty", accessorKey: "manualQuantity", header: "Manual Qty" },
+      { id: "manualQty", accessorFn: (row) => ownerWishFromRow(row).manualQuantity, header: "Manual Qty" },
       {
         id: "deckNeededQty",
-        accessorKey: "deckQuantity",
+        accessorFn: (row) => ownerWishFromRow(row).deckQuantity,
         header: "Deck Needed Qty",
       },
       {
         id: "available",
-        accessorKey: "readyQuantity",
+        accessorFn: (row) => ownerWishFromRow(row).readyQuantity,
         header: "Ready",
       },
       {
         id: "missing",
-        accessorKey: "getQuantity",
+        accessorFn: (row) => ownerWishFromRow(row).getQuantity,
         header: "Get",
       },
-      { id: "source", accessorKey: "sourceLabel", header: "Source" },
+      { id: "source", accessorFn: (row) => ownerWishFromRow(row).sourceLabel, header: "Source" },
       {
         id: "decks",
-        accessorKey: "deckNamesLabel",
+        accessorFn: (row) => ownerWishFromRow(row).deckNamesLabel,
         header: "Decks",
         cell: ({ row }) => (
-          <span title={row.original.deckNamesTitle}>
-            {row.original.deckNamesLabel}
+          <span title={ownerWishFromRow(row.original).deckNamesTitle}>
+            {ownerWishFromRow(row.original).deckNamesLabel}
           </span>
         ),
       },
       {
         id: "set",
-        accessorKey: "setLabel",
+        accessorFn: (row) => ownerWishFromRow(row).setLabel,
         header: "Set",
         cell: ({ row }) => (
           <SetSymbol
-            setCode={row.original.card.setCode}
-            setName={row.original.card.setName}
-            rarity={row.original.card.rarity}
+            setCode={ownerWishFromRow(row.original).card.setCode}
+            setName={ownerWishFromRow(row.original).card.setName}
+            rarity={ownerWishFromRow(row.original).card.rarity}
           />
         ),
       },
-      { id: "rarity", accessorFn: (row) => row.card.rarity, header: "Rarity" },
+      { id: "rarity", accessorFn: (row) => ownerWishFromRow(row).card.rarity, header: "Rarity" },
       {
         id: "manaCost",
-        accessorFn: (row) => row.card.manaCost || "",
+        accessorFn: (row) => ownerWishFromRow(row).card.manaCost || "",
         header: "Mana Cost",
-        cell: ({ row }) => <CardManaCost card={row.original.card} />,
+        cell: ({ row }) => <CardManaCost card={ownerWishFromRow(row.original).card} />,
       },
       {
         id: "typeLine",
-        accessorFn: (row) => row.card.typeLine,
+        accessorFn: (row) => ownerWishFromRow(row).card.typeLine,
         header: "Type Line",
       },
       {
         id: "colorIdentity",
-        accessorKey: "colorIdentityLabel",
+        accessorFn: (row) => ownerWishFromRow(row).colorIdentityLabel,
         header: "Color Identity",
         cell: ({ row }) => (
-          <ColorIdentityIcons value={row.original.colorIdentityLabel} />
+          <ColorIdentityIcons value={ownerWishFromRow(row.original).colorIdentityLabel} />
         ),
       },
       {
         id: "price",
-        accessorFn: (row) => row.estimatedPrice ?? -1,
+        accessorFn: (row) => ownerWishFromRow(row).estimatedPrice ?? -1,
         header: "Price",
-        cell: ({ row }) => row.original.priceLabel,
+        cell: ({ row }) => ownerWishFromRow(row.original).priceLabel,
       },
-      { id: "priority", accessorKey: "priorityLabel", header: "Priority" },
-      { id: "notes", accessorKey: "notesLabel", header: "Notes" },
+      { id: "priority", accessorFn: (row) => ownerWishFromRow(row).priorityLabel, header: "Priority" },
+      { id: "notes", accessorFn: (row) => ownerWishFromRow(row).notesLabel, header: "Notes" },
       {
         id: "actions",
         header: "Actions",
         cell: ({ row }) => (
           <RowActionMenu
-            row={row.original}
-            onDetails={() => setDetailRow(row.original)}
+            row={ownerWishFromRow(row.original)}
+            onDetails={() => setDetailRow(ownerWishFromRow(row.original))}
           />
         ),
         enableSorting: false,
       },
     ],
-    [data, selection],
+    [selection],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table manages its own stable table instance API.

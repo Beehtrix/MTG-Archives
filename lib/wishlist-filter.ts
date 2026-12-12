@@ -54,6 +54,8 @@ export function filterWishlistGroups(
       (availability !== "available" || group.readyQuantity > 0) &&
       (availability !== "missing" || group.getQuantity > 0),
   );
+  const cardName = params.cardName?.trim().toLowerCase();
+  if (cardName) groups = groups.filter(group => textIncludes(group.card.name, cardName));
   if (q) {
     groups = groups.filter(
       (group) =>

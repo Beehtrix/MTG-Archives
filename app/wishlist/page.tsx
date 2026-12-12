@@ -24,11 +24,6 @@ import {
   filterSelectClass,
 } from "@/components/filterStyles";
 
-function asNumber(value: string | undefined, fallback: number) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 const wishlistReasons = [
   { value: "combined", label: "Combined", href: "/wishlist" },
   { value: "decks", label: "Deck needs", href: "/wishlist?reason=decks" },
@@ -106,7 +101,12 @@ export default async function WishlistPage({
       FROM "WishlistRemoval" WHERE "ownerUserId" = ${user.id} AND "expiresAt" > clock_timestamp()`,
   ]);
 
-  const groups = sortGroups(filterWishlistGroups(view.groups, params), sort);
+  // Reuse this request's owner-scoped projection for autocomplete. Keep the
+  // other filters active when replacing an existing card-name search.
+  const searchGroups = filterWishlistGroups(view.groups, { ...params, cardName: undefined });
+  const suggestionNames = [...new Set(searchGroups.map(group => group.card.name))].sort((a, b) => a.localeCompare(b));
+  const matching = params.cardName ? filterWishlistGroups(searchGroups, { cardName: params.cardName }) : searchGroups;
+  const groups = orderedWishes(matching, sort, params.sortDir);
   const totalRows = groups.length;
   const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -162,6 +162,8 @@ export default async function WishlistPage({
         </div>
       </section>
 
+      <InventoryQuickCardNameSearch actionPath="/wishlist" params={params}
+        suggestionNames={suggestionNames} />
       <form className="space-y-3 rounded border border-zinc-800 p-4">
         <input type="hidden" name="reason" value={reason} />
         <div className="flex flex-wrap items-end gap-3">
@@ -176,6 +178,9 @@ export default async function WishlistPage({
           </label>
           <label className={filterFieldClass}>
             Availability
+            {params.cardName && <input type="hidden" name="cardName" value={params.cardName} />}
+            {params.browse && <input type="hidden" name="browse" value={params.browse} />}
+            {params.sortDir && <input type="hidden" name="sortDir" value={params.sortDir} />}
             {viewMode && <input type="hidden" name="viewMode" value={viewMode} />}
             <WishlistCardSizeField />
             <select
@@ -192,22 +197,25 @@ export default async function WishlistPage({
             Sort
             <select
               name="sort"
-              defaultValue={sort}
+              defaultValue={ownerWishOrder(sort).field}
               className={cn(filterSelectClass, "mt-1 block")}
             >
-              <option value="need">Need quantity</option>
-              <option value="name">Card name</option>
-              <option value="manual">Manual quantity</option>
-              <option value="deck">Deck-needed quantity</option>
+              <option value="wantedQty">Need quantity</option>
+              <option value="cardName">Card name</option>
+              <option value="manualQty">Manual quantity</option>
+              <option value="deckNeededQty">Deck-needed quantity</option>
               <option value="available">Ready quantity</option>
               <option value="missing">Get quantity</option>
               <option value="price">Price</option>
               <option value="priority">Priority</option>
               <option value="source">Source</option>
-              <option value="deckName">Deck name</option>
+              <option value="decks">Deck name</option>
               <option value="rarity">Rarity</option>
               <option value="set">Set</option>
-              <option value="mana">Mana value</option>
+              <option value="manaCost">Mana value</option>
+              <option value="typeLine">Type line</option>
+              <option value="colorIdentity">Color identity</option>
+              <option value="notes">Notes</option>
             </select>
           </label>
           <input type="hidden" name="pageSize" value={pageSize} />
@@ -354,9 +362,10 @@ export default async function WishlistPage({
       <WishlistTable
         groups={pageGroups}
         key={JSON.stringify([user.id, reason, availability, Object.entries(params).filter(([name]) =>
-          !["page", "pageSize", "sort", "cardSize", "viewMode", "reason", "tab"].includes(name)).sort()])}
+          !["page", "pageSize", "sort", "sortDir", "browse", "cardSize", "viewMode", "reason", "tab"].includes(name)).sort()])}
         lastRemoval={removal[0]}
         totalRows={totalRows}
+        totalCards={groups.reduce((sum, group) => sum + group.needQuantity, 0)}
         page={safePage}
         pageSize={pageSize}
         cardSize={cardSize}

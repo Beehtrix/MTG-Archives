@@ -165,7 +165,19 @@ type InventoryRelatedPart = {
   collectorNumber?: string | null;
 };
 
+type OwnerWishlistControls = {
+  columns: ColumnDef<InventoryRow>[];
+  defaults: VisibilityState;
+  phoneDefaults: VisibilityState;
+  initialSize: CollectionCardSize;
+  toolbar: React.ReactNode;
+  binderActions: (row: InventoryRow) => React.ReactNode;
+  showDetails: (row: InventoryRow) => void;
+  sortFields: readonly string[];
+};
+
 export type InventoryRow = {
+  ownerWish?: import("@/lib/owner-wishlist-row").OwnerWish;
   leagueStock?: LeagueStockActionsProps["stock"];
   pull?: {quantity:number;location?:string;destination?:string};
   wishlist?: { category: string; categoryLabel: string; printing: string; finish: string };
@@ -1712,8 +1724,10 @@ export function InventoryBrowser({
   huntOwnerId,
   handoffActorUserId,
   collectionKind = "inventory",
+  ownerWishlist,
 }: {
   collectionKind?: "inventory" | "wishlist";
+  ownerWishlist?: OwnerWishlistControls;
   rows: InventoryRow[];
   storageLocations?: StorageLocation[];
   players: PickRef[];
@@ -1783,7 +1797,10 @@ export function InventoryBrowser({
   handoffActorUserId?: string;
 }) {
   const wishlistMode = collectionKind === "wishlist";
-  const sortableFields: readonly string[] = wishlistMode ? PUBLIC_WISHLIST_SORT_FIELDS : INVENTORY_SORT_FIELDS;
+  const wishEditor = wishlistMode && uiMode === "owner-editable" ? ownerWishlist : undefined;
+  const sizeStorageKey = wishEditor ? "wishlistCardSize" : "inventoryCardSize";
+  const columnsStorageKey = wishEditor ? "wishlistColumns" : "inventoryColumns";
+  const sortableFields: readonly string[] = wishEditor?.sortFields ?? (wishlistMode ? PUBLIC_WISHLIST_SORT_FIELDS : INVENTORY_SORT_FIELDS);
   const router = useRouter();
   const [sorting, setSorting] = useState<SortingState>(
     initialSortField
@@ -1811,7 +1828,7 @@ export function InventoryBrowser({
   const [auditError, setAuditError] = useState("");
   // The server and first client render must agree. Restore browser preferences
   // after hydration so a saved binder/column layout cannot rebuild the page.
-  const [viewMode, setViewMode] = useCardView("inventoryViewMode");
+  const [viewMode, setViewMode] = useCardView(wishEditor ? "wishlistViewMode" : "inventoryViewMode");
   const { moveOnlyWithSpace } = useWorkflowDefaults();
   const [savedSize, setCardSize] = useViewPreference("inventoryCardSize");
   const cardSize = savedSize ?? "medium";
@@ -2654,7 +2671,7 @@ export function InventoryBrowser({
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table manages its own stable table instance API.
   const table = useReactTable({
     data: renderedRows,
-    columns: cols,
+    columns: wishEditor?.columns ?? cols,
     state: { sorting, columnVisibility, pagination: effectivePagination },
     manualSorting: true,
     onPaginationChange: setPagination,
@@ -2687,7 +2704,7 @@ export function InventoryBrowser({
                 checked={c.getIsVisible()}
                 onChange={c.getToggleVisibilityHandler()}
               />{" "}
-              {typeof c.columnDef.header === "string" ? c.columnDef.header : "Preferred Price"}
+              {c.id === "select" ? "Select" : typeof c.columnDef.header === "string" ? c.columnDef.header : "Preferred Price"}
             </label>
           ))}
       </div>
@@ -2717,6 +2734,7 @@ export function InventoryBrowser({
           <option key={section} value={section} />
         ))}
       </datalist>
+      {wishEditor?.toolbar}
       {message ? (
         <div
           className="border border-emerald-700 bg-emerald-950 text-emerald-300 p-2 text-sm"
@@ -3467,6 +3485,7 @@ export function InventoryBrowser({
                       (event.shiftKey || event.ctrlKey || event.metaKey)
                     )
                       selectRow(row, event);
+                    else if (wishEditor) wishEditor.showDetails(row);
                     else setSelected(row);
                   }}
                   className={cn(
@@ -3569,6 +3588,7 @@ export function InventoryBrowser({
                     ) : null}
                   </div>
                 </button>
+                {wishEditor?.binderActions(row)}
               </div>
             );
           })}

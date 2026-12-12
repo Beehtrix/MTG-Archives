@@ -11,7 +11,7 @@ public wishlist, deck editor, Card Hunt, Pull, Collector and Trades.
 |---|---|---|---|
 | Bulk select and actions | `components/InventoryBrowser.tsx` selection bar, "select all matching" | Card lists the owner can edit | Owner Wishlist supports selection across pages, editing manual wishes, removal with undo and export. Deck editor has its own copy. Trades, Card Hunt and Collector have none. |
 | Filter panel synced to the URL | `InventoryAdvancedSearch` + `InventoryWorkspace`, `updateBrowseQuery` | Card lists, deck library, Locations | Three URL-sync implementations (`updateBrowseQuery`, `useBrowseQuery`, `LocationBrowseFilters`); owner Wishlist and Trades use plain forms |
-| Server-side sort | `inventorySortNavigation` | Card lists, deck library, Trades | Wishlist header sort only reorders one page; deck library sorts on the client; Trades has no sort |
+| Server-side sort | `inventorySortNavigation` | Card lists, deck library, Trades | Owner Wishlist uses the shared browser with server-side sort in table and binder. Deck library sorts on the client and Trades has no sort. |
 | Card-name search with keyboard list | `CardNameSearch` and `/api/cards/search` | Every card-name lookup | Inventory, public lists, Wishlist, Decks, single-card add, Trades and League use the shared keyboard control. Each workflow retains its existing visibility and selection rules. |
 | Card detail drawer | `components/CardDetailDrawer.tsx` | Card lists | Wishlist, Trades, Inventory, deck editor, Card Hunt, Pull and Collector use the drawer. Personal collection details appear in private Archive workflows. Public lists and League retain their scoped data. |
 | Printing / edition picker | `PrintingPicker` | Deck rows, Card Hunt, League season, scan review, owner Wishlist | Deck, Hunt, League, scan review and both owner Wishlist printing-change forms use the shared picker. |
@@ -24,7 +24,7 @@ public wishlist, deck editor, Card Hunt, Pull, Collector and Trades.
 | Undo after a change | in-place undo in `AcquisitionCapture` | Moves and deletes in Inventory, decks, Wishlist, Locations | Inventory and Locations can undo the latest physical storage move for five minutes. Deck moves and removals still need undo. |
 | Loading states | `feedback/BrowseLoading`, `SubmitButton` and `BrowseSubmitButton` | Long-running pages, lookups and actions | Wishlist, public Wishlist, Trades, Locations, Imports, Card Hunt, Collector and Notifications share route loading feedback. Native GET searches and server actions use their corresponding submit controls. |
 | CSV export | `buildCsv` in `lib/list-csv.ts` | Inventory, owner Wishlist, trade history, Locations | Filtered and selected exports share CSV quoting and formula protection. Decks also offers an importable text decklist. |
-| Phone layout | `InventoryWorkspace` + phone column defaults | Every key workflow | Wishlist, deck editor, Trades and Locations rely on breakpoints only; not checked on a phone |
+| Phone layout | `InventoryWorkspace` + phone column defaults | Every key workflow | Owner Wishlist uses phone column defaults. Table, binder, editing and keyboard lookup passed at 390 pixels. Deck editor, Trades and Locations still need separate coverage. |
 
 Intentional differences: public pages never show private stock, prices the
 owner hid, or edit controls; league views follow league rules for what can be

@@ -1,3 +1,7 @@
+## Current - owner Wishlist browsing, December 11, 2026
+
+Sole laptop worker resumed #1169 on `feature/1169-owner-shared-browser`, based on #1214. The owner Wishlist now uses the public Wishlist browser with private editing, scoped keyboard suggestions, and real infinite loading. #1217 covers printing selection separately. [PR #1218](https://github.com/sefaction/MTG-Archives/pull/1218) product revision `7e41204b` passed all ten CI jobs. The synthetic Docker installation on port 13821 ran cumulative revision `9f50366c`. Its only subsequent source change was a TypeScript annotation. Desktop and phone checks covered second-page note editing, selection, binder sorting, two keyboard name searches without a network lookup, public projection, anonymous denial and private-account isolation. #1190 fixes the search reset reproduced during qualification. #1136 still tracks the cost of loading a full Wishlist page. The local runtime guard is released. Individual merge approval remains pending.
+
 ## Current - owner Wishlist printing selection, December 11, 2026
 
 Sole laptop worker on `feature/1169-wishlist-printing-picker`, based on [#1205](https://github.com/sefaction/MTG-Archives/pull/1205). Covers [#1206](https://github.com/sefaction/MTG-Archives/issues/1206) within [#1169](https://github.com/sefaction/MTG-Archives/issues/1169). Both printing-change forms use personal owned and available counts, keyboard selection and explicit submission. Check the PR for current evidence. The wider owner browser migration remains open.

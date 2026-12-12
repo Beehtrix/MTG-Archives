@@ -1,5 +1,9 @@
 import type { WishlistGroup } from "./wishlist";
 
+export function wishlistRevision(value: Date | string | undefined) {
+  return typeof value === "string" ? value : value?.toISOString();
+}
+
 export function wishlistSelectionRow(group: WishlistGroup) {
   return {
     key: group.key,
@@ -12,7 +16,7 @@ export function wishlistSelectionRow(group: WishlistGroup) {
     missing: group.getQuantity,
     wishes: group.sources.manual.map((item) => ({
       id: item.id,
-      revision: item.updatedAt?.toISOString(),
+      revision: wishlistRevision(item.updatedAt),
     })),
   };
 }

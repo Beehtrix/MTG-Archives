@@ -16,6 +16,7 @@ type InventoryQuickCardNameSearchProps = {
   actionPath: string;
   params: Record<string, string | string[] | undefined>;
   suggestionsEndpoint?: string;
+  suggestionNames?: string[];
 };
 
 type AutocompleteOption = {
@@ -51,6 +52,7 @@ export function InventoryQuickCardNameSearch(props: InventoryQuickCardNameSearch
 function QuickCardNameForm({
   actionPath,
   params,
+  suggestionNames,
   suggestionsEndpoint = actionPath.startsWith("/public")
     ? "/api/public/inventory/filter-suggestions"
     : "/api/inventory/filter-suggestions",

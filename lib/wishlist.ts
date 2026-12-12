@@ -29,7 +29,7 @@ export type WishlistCardSummary = Pick<
 
 export type WishlistManualSource = {
   id: string;
-  updatedAt?: Date;
+  updatedAt?: Date | string;
   cardId: string;
   quantity: number;
   priority: string | null;
