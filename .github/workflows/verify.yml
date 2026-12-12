@@ -313,6 +313,8 @@ jobs:
       - run: npx prisma migrate deploy
       - name: Scryfall refresh preserves Pricing projections in both writer orders
         run: npx tsx scripts/verify-card-price-preservation.ts
+      - name: Failed migration startup and orderly shutdown
+        run: node scripts/verify-failed-migration-startup.mjs
       - name: Real database concurrency, rollback, retry, audit and undo checks
         run: npx tsx scripts/verify-import-commit.ts
       - name: Card Hunt preferences, reservations, ownership and read-only conservation
