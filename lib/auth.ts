@@ -12,6 +12,8 @@ import {
   SESSION_MAX_AGE_SECONDS,
 } from "./auth-sessions";
 
+// A precomputed cost-12 hash keeps unsuccessful lookups on the password-check path.
+const DUMMY_PASSWORD_HASH = "$2a$12$ddpSrKXt95ntNVLrJBLM6OWEKHbz.LcCsmF9Q8vk9b9ALNAC4ewz6";
 const COOKIE_NAME = "mtg_inventory_session";
 const LEGACY_COOKIE_NAME = "boxleague_session";
 const ADMIN_MODE_COOKIE_NAME = "mtg_admin_mode";
@@ -113,13 +115,9 @@ export async function login(identifier: string, password: string) {
       ],
     },
   });
-  if (!user || !user.isActive)
-    return {
-      ok: false as const,
-      reason: "Invalid username/email or password.",
-    };
-  const ok = await bcrypt.compare(password, user.passwordHash);
-  if (!ok)
+  const hash = user?.isActive ? user.passwordHash : DUMMY_PASSWORD_HASH;
+  const ok = await bcrypt.compare(password, hash);
+  if (!user?.isActive || !ok)
     return {
       ok: false as const,
       reason: "Invalid username/email or password.",

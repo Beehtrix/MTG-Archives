@@ -3,6 +3,35 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { isAdminUser } from "../lib/auth-policy";
 
+import bcrypt from "bcryptjs";
+import { loadServerActions } from "./helpers/server-actions";
+
+test("login checks one password for unknown, disabled and active accounts", async () => {
+  const stored = await bcrypt.hash("fixture password", 4);
+  const failures = { ok: false, reason: "Invalid username/email or password." };
+  const hashes: string[] = [];
+  for (const user of [null, { isActive: false, passwordHash: stored }, { isActive: true, passwordHash: stored }]) {
+    const { login } = loadServerActions("lib/auth.ts", {
+      "./prisma": { prisma: { user: { findFirst: async () => user } } },
+      bcryptjs: {
+        default: {
+          compare: async (password: string, hash: string) => {
+            hashes.push(hash);
+            assert.equal(password, "submitted password");
+            // Even a successful dummy comparison must never create a session.
+            return !user?.isActive;
+          },
+        },
+      },
+    });
+    assert.deepEqual(await login("identifier", "submitted password"), failures);
+  }
+  assert.equal(hashes.length, 3);
+  assert.equal(bcrypt.getRounds(hashes[0]), 12);
+  assert.deepEqual(hashes, [hashes[0], hashes[0], stored]);
+  assert.notEqual(hashes[0], stored);
+});
+
 const authSource = readFileSync("lib/auth.ts", "utf8");
 const adminPageSource = readFileSync("app/admin/page.tsx", "utf8");
 
