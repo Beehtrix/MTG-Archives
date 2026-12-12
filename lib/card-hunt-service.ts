@@ -1,3 +1,4 @@
+import { ordinaryTradeStock, ordinaryStockLocation } from "./trade-inventory";
 import { Prisma, TradeStatus, type PrismaClient } from "@prisma/client";
 import { applyHuntReplacements } from "./hunt-replacements";
 import { z } from "zod";
@@ -341,7 +342,7 @@ export async function buildCardHunt(
     });
   }
   const ownedLocations = await db.inventoryLocation.findMany({
-    where: { ownerPlayerId: user.playerId },
+    where: { ownerPlayerId: user.playerId, ...ordinaryStockLocation },
   });
   const locationParents = new Map(ownedLocations.map((row) => [row.id, row]));
   const paths = buildLocationPathMap(ownedLocations);
@@ -429,7 +430,7 @@ export async function buildCardHunt(
             };
   }
   const items = await db.inventoryItem.findMany({
-    where: { currentOwnerId: user.playerId, quantity: { gt: 0 }, ...match },
+    where: { AND: [ordinaryTradeStock, match], currentOwnerId: user.playerId, quantity: { gt: 0 } },
     orderBy: { id: "asc" },
     include: {
       card: {

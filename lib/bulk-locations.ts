@@ -1,3 +1,4 @@
+import { ordinaryStockLocation } from "./trade-inventory";
 import { storageSectionKey } from "./storage-layout";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
@@ -16,7 +17,7 @@ import { lockInventoryDestinations } from "./inventory-capacity";
 type Db = Prisma.TransactionClient;
 export async function bulkDestinations(tx: Db, ownerId: string) {
   const rows = await tx.inventoryLocation.findMany({
-      where: { ownerPlayerId: ownerId },
+      where: { ownerPlayerId: ownerId, ...ordinaryStockLocation },
     }),
     byId = new Map(rows.map((row) => [row.id, row])),
     paths = buildLocationPathMap(rows);
@@ -144,7 +145,7 @@ export async function changeBulkLocation(
             return { id: box.id, message: `Created ${name}.` };
           }
           const before = await tx.inventoryLocation.findFirst({
-            where: { id: value.locationId, ownerPlayerId: actor.playerId },
+            where: { id: value.locationId, ownerPlayerId: actor.playerId, ...ordinaryStockLocation },
           });
           if (
             !before ||

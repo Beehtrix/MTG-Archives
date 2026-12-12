@@ -198,6 +198,14 @@ async function main() {
     assert.deepEqual(await db.inventoryItem.findMany({ where: { currentOwnerId: rollback.owner }, orderBy: { id: "asc" } }), rollbackBefore);
     assert.equal(await db.inventoryAuditLog.count(), auditBefore);
     assert.equal(await db.bulkCleanupAction.count({ where: { actorUserId: rollback.owner } }), 0);
+    await db.$executeRawUnsafe(`CREATE FUNCTION bulk_cleanup_fixture_rule() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.notes = 'bulk-cleanup-rollback-fixture' THEN RAISE EXCEPTION 'injected destination write failure' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`);
+    await db.$executeRawUnsafe(`CREATE TRIGGER bulk_cleanup_fixture_constraint BEFORE INSERT ON "InventoryItem" FOR EACH ROW EXECUTE FUNCTION bulk_cleanup_fixture_rule()`);
+    const refused = { ...rollbackInput, requestId: randomUUID() };
+    try {
+      assert.equal((await performBulkAction(db, rollback.owner, refused)).status, "REJECTED");
+      assert.equal((await performBulkAction(db, rollback.owner, refused)).replay, true);
+    }
+    finally { await db.$executeRawUnsafe(`DROP TRIGGER bulk_cleanup_fixture_constraint ON "InventoryItem"`); await db.$executeRawUnsafe(`DROP FUNCTION bulk_cleanup_fixture_rule()`); }
     assert.equal((await performBulkAction(db, rollback.owner, rollbackInput)).status, "APPLIED");
     const guarded = await seedBulkCleanup(db, tag + "-guarded");
     await saveBulkSettings(db, guarded.owner, { action: "SETTINGS", enabled: true, maxCopies: 4, includeDecks: false, revision: 0 });

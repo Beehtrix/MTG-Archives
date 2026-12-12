@@ -1,3 +1,7 @@
+import { buildCardHunt } from "../lib/card-hunt-service";
+import { bulkOwner, bulkStock } from "../lib/bulk-cleanup-service";
+import { bulkDestinations } from "../lib/bulk-locations";
+import { getHandoffOptions } from "../lib/card-handoffs";
 import type { Card, User } from "@prisma/client";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -277,6 +281,27 @@ async function main() {
   const ordinary = await prisma.inventoryItem.create({
     data: { currentOwnerId: users[0].playerId!, cardId: cards[0].id, quantity: 9, condition: "NM", notes: "outside-League fixture" },
   });
+  const tracked = owned(0)[0].inventoryItem;
+  const seasonBox = tracked.locationId!;
+  const parked = await prisma.inventoryItem.create({ data: {
+    cardId: cards[0].id, currentOwnerId: ordinary.currentOwnerId, locationId: seasonBox, quantity: 3, condition: "NM",
+  } });
+  try {
+    await prisma.$transaction(async tx => {
+      const hunt = await buildCardHunt(tx, viewer, { text: "20 Sol Ring" });
+      assert.equal(hunt.planned, 9);
+      assert(!hunt.locations.some(box => box.id === seasonBox));
+      const owner = await bulkOwner(tx, viewer.id);
+      const cleanup = await bulkStock(tx, owner, [cards[0].id]);
+      assert.deepEqual(cleanup.stock.map(row => row.id), [ordinary.id]);
+      assert(!(await bulkDestinations(tx, owner.playerId)).locations.some(box => box.id === seasonBox));
+    });
+    const choices = await getHandoffOptions(prisma, { userId: viewer.id, adminMode: false },
+      [ordinary.id, tracked.id, parked.id]);
+    assert.deepEqual(choices.lots.map(row => row.id), [ordinary.id]);
+  } finally {
+    await prisma.inventoryItem.delete({ where: { id: parked.id } });
+  }
   for (const mode of ["exact","grouped"]) {
     const result = await readInventoryList(new URLSearchParams({displayMode:mode}), viewer, false, seasonScope);
     assert.equal(result.totalMatchingCards, copies.length);
