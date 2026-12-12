@@ -25,13 +25,9 @@ Dockerized Next.js App Router application for tracking multi-user Magic: The Gat
 docker compose up -d --build
 ```
 
-On startup the web container runs Prisma migrations and then runs `prisma:bootstrap-admin` to ensure the configured admin account exists. `RUN_SEED_ON_START=false` by default; the application does not require demo data to start.
+The web container runs migrations and provisions the first administrator on a fresh installation. Set a private temporary `SEED_ADMIN_PASSWORD` before the first start. The administrator changes it at first login.
 
-Bootstrap only creates a missing account (username matching is case-insensitive).
-An existing account's password, role, active status, profile and owner link are
-preserved on restart. Changing `SEED_ADMIN_PASSWORD` does not reset an existing
-password; use the authenticated account/admin password controls. An existing
-disabled or non-admin account is not silently reactivated or promoted by startup.
+A persistent provisioning record survives account renames and deletions. The upgrade automatically records an existing installation when it contains any user. Ordinary restarts and updates preserve accounts and work with the seed password unset. Use authenticated account controls to reset a password.
 
 ## Deployment modes
 

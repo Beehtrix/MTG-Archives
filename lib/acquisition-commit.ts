@@ -36,6 +36,8 @@ export type AcquisitionCommitPreview = {
     totalCapacity: number | null;
     sectionCapacity: number | null;
     remaining: number | null;
+    pendingTotal?: number;
+    pendingSection?: number;
   };
   overfill: number;
   scope?: "confirmed";

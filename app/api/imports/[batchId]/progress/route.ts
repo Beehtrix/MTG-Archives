@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { canAccessImportBatch, getAccessScope, requireLogin } from "@/lib/auth";
-import { calculateImportProgress } from "@/lib/import-progress";
+import { importProgressFromCounts } from "@/lib/import-progress";
 import {
   getImportResolutionJobConfig,
   getLatestImportResolutionJob,
@@ -26,7 +26,6 @@ export async function GET(
       warningRows: true,
       errorRows: true,
       createdAt: true,
-      items: { select: { status: true } },
       selectedPlayerId: true,
     },
   });
@@ -48,10 +47,11 @@ export async function GET(
     getImportResolutionJobConfig(),
   );
   const resolutionJob = await getLatestImportResolutionJob(prisma, batch.id);
-  const progress = calculateImportProgress({
-    batchStatus: batch.status,
-    itemStatuses: batch.items.map((item) => item.status),
+  const counts = await prisma.importBatchItem.groupBy({
+    by: ["status"], where: {importBatchId: batch.id}, _count: {_all:true},
   });
+  const progress = importProgressFromCounts(batch.status, new Map(counts.map(row => [row.status, row._count._all])));
+
   return Response.json({
     success: true,
     batch: {

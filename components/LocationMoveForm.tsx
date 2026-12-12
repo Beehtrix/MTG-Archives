@@ -1,4 +1,5 @@
 "use client";
+import { LocationActionForm, type LocationFormResult } from "./LocationActionForm";
 
 import { useMemo, useState } from "react";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
@@ -17,7 +18,7 @@ export type LocationMoveOption = {
 type Props = {
   locations: LocationMoveOption[];
   source: LocationMoveOption;
-  moveAction: (formData: FormData) => Promise<void>;
+  moveAction: (formData: FormData) => Promise<LocationFormResult>;
 };
 
 function visibilityText(value?: "PRIVATE" | "PUBLIC") {
@@ -41,7 +42,7 @@ export function LocationMoveForm({ locations, source, moveAction }: Props) {
       : "";
 
   return (
-    <form action={moveAction} className="space-y-3">
+    <LocationActionForm action={moveAction} label="Move all cards" className="space-y-3">
       <input type="hidden" name="sourceLocationId" value={source.id} />
       <p className="break-words text-sm">
         <strong>{source.name}</strong> — {source.quantity.toLocaleString()}{" "}
@@ -98,6 +99,6 @@ export function LocationMoveForm({ locations, source, moveAction }: Props) {
           Move entire location
         </SubmitButton>
       </div>
-    </form>
+    </LocationActionForm>
   );
 }

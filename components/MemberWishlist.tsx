@@ -1,3 +1,5 @@
+import { ServerListPagination } from "./ServerListPagination";
+import { listPage, listPageInfo } from "@/lib/list-browse";
 import { TradeWishlistOwnership } from "./TradeWishlistOwnership";
 import { readWishlistOwnership } from "@/lib/trade-wishlist-ownership";
 import { TradeWishlistStatus } from "@prisma/client";
@@ -12,24 +14,22 @@ export async function MemberWishlist({
   viewerPlayerId,
   page,
   preview = false,
+  size = 25,
 }: {
   ownerUserId: string;
   viewerPlayerId: string | null;
   page?: string;
   preview?: boolean;
+  size?: number;
 }) {
-  const pageSize = preview ? 5 : 25;
+  const pageSize = preview ? 5 : size;
   const where = { ownerUserId, status: TradeWishlistStatus.OPEN };
   const total = preview ? 0 : await prisma.tradeWishlistItem.count({ where });
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const requestedPage = Number(page);
-  const currentPage = Number.isSafeInteger(requestedPage)
-    ? Math.min(pageCount, Math.max(1, requestedPage))
-    : 1;
+  const paging = listPageInfo(total, listPage(page), size);
   const wishes = await prisma.tradeWishlistItem.findMany({
     where,
     orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-    skip: (currentPage - 1) * pageSize,
+    skip: (paging.page - 1) * pageSize,
     take: pageSize,
     select: {
       id: true,
@@ -77,21 +77,8 @@ export async function MemberWishlist({
           No open member wishes.
         </p>
       )}
-      {pageCount > 1 && (
-        <nav aria-label="Member wish pages" className="flex flex-wrap items-center gap-3">
-          {currentPage > 1 && (
-            <Link href={`${membersHref}&memberPage=${currentPage - 1}`} className={filterButtonClass}>
-              Previous
-            </Link>
-          )}
-          <span className="text-sm text-zinc-400">Page {currentPage} of {pageCount}</span>
-          {currentPage < pageCount && (
-            <Link href={`${membersHref}&memberPage=${currentPage + 1}`} className={filterButtonClass}>
-              Next
-            </Link>
-          )}
-        </nav>
-      )}
+      {!preview && <ServerListPagination label="Member wish pages" ariaLabel="Member wish pages" path="/wishlist"
+        query={{ reason: "members", pageSize: String(size) }} pageKey="memberPage" page={paging} rememberSize />}
     </section>
   );
 }

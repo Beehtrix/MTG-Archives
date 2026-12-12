@@ -31,6 +31,7 @@ test("folder move validation blocks self and descendant circular parents", () =>
     { id: "b", parentId: "a" },
     { id: "c", parentId: "b" },
   ];
+  assert.equal(canMoveFolder("outside", "a", [{ id: "a", parentId: "b" }, { id: "b", parentId: "a" }]), false);
   assert.equal(canMoveFolder("a", "a", folders), false);
   assert.equal(canMoveFolder("a", "c", folders), false);
   assert.equal(canMoveFolder("b", null, folders), true);
@@ -60,4 +61,12 @@ test("deck color identity is WUBRG sorted and uses commander cards when present"
     calculateDeckColorIdentity([{ card: { colorIdentity: [] } }]),
     "",
   );
+});
+
+test("reserve sections do not supply colors to a deck without a commander", () => {
+  assert.equal(calculateDeckColorIdentity([
+    { section: DeckSection.MAINBOARD, card: { colorIdentity: ["G"] } },
+    { section: DeckSection.SIDEBOARD, card: { colorIdentity: ["R"] } },
+    { section: DeckSection.MAYBEBOARD, card: { colorIdentity: ["B"] } },
+  ]), "G");
 });

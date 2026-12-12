@@ -55,6 +55,9 @@ test("Collector groups reversible and ordinary printings together but keeps fini
     variants: { owned: 1, total: 2, percent: 50 },
   });
   const detail = collectorDetail(cards, owned, "me", { mode: "grouped", page: 1, missingOnly: false });
-  assert.deepEqual(detail.rows, [{ id: oracle, name: "Sol Ring", quantity: 1 }]);
+  assert.deepEqual(detail.rows, [{
+    id: oracle, name: "Sol Ring", quantity: 1,
+    catalogPrintings: ["SLD #123 Nonfoil Price unavailable", "SLD #124 Nonfoil Price unavailable"],
+  }]);
   assert.equal(collectorDetail(cards, owned, "me", { mode: "variants", page: 1, missingOnly: false }).rows[0].name, "Sol Ring");
 });

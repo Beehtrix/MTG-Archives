@@ -1,9 +1,11 @@
 "use server";
 
+import { changeWishlistSelection, WishlistSelectionError } from "@/lib/wishlist-bulk";
+import { wishlistDetails } from "@/lib/wishlist-details";
 import { lockWritableDeck } from "@/lib/deck-write-fence";
 import { revalidatePath } from "next/cache";
 import { getAccessScope, requireLogin } from "@/lib/auth";
-import { findOrImportCard } from "@/lib/card-import";
+import { addManualWish, positiveQuantity } from "@/lib/manual-wishlist";
 import { canManageDeck } from "@/lib/decks";
 import { compareCheapestPlayableCards } from "@/lib/deck-search";
 import {
@@ -16,78 +18,22 @@ function formString(fd: FormData, name: string) {
   return String(fd.get(name) || "").trim();
 }
 
-function positiveQuantity(value: FormDataEntryValue | null) {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, 999) : 1;
-}
-
 export async function addManualWishlistItem(fd: FormData) {
   const user = await requireLogin();
-  const cardId = formString(fd, "cardId");
-  const scryfallId = formString(fd, "scryfallId");
-  const cardName = formString(fd, "cardName");
-  let card = cardId
-    ? await prisma.card.findUnique({ where: { id: cardId } })
-    : null;
-  if (!card && scryfallId) {
-    const match = await findOrImportCard({
-      scryfallId,
-      name: cardName || scryfallId,
-    });
-    card = match.card;
-  }
-  if (!card)
-    throw new Error(
-      "Select a specific card printing before adding it to your wishlist.",
-    );
-  const quantity = positiveQuantity(fd.get("quantity"));
-  const priority = formString(fd, "priority") || null;
-  const notes = formString(fd, "notes") || null;
-  const desiredFinish = formString(fd, "desiredFinish") || null;
-  const desiredCondition = formString(fd, "desiredCondition") || null;
-  const desiredLanguage = formString(fd, "desiredLanguage") || null;
-  await prisma.wishlistItem.upsert({
-    where: { ownerUserId_cardId: { ownerUserId: user.id, cardId: card.id } },
-    create: {
-      ownerUserId: user.id,
-      cardId: card.id,
-      quantity,
-      priority,
-      notes,
-      desiredFinish,
-      desiredCondition,
-      desiredLanguage,
-    },
-    update: {
-      quantity: { increment: quantity },
-      priority,
-      notes,
-      desiredFinish,
-      desiredCondition,
-      desiredLanguage,
-    },
-  });
-  console.info("wishlist_item_added", {
-    ownerUserId: user.id,
-    cardId: card.id,
-    quantity,
-  });
+  if (!await addManualWish(user.id, fd))
+    throw new Error("Select a specific card printing before adding it to your wishlist.");
   revalidatePath("/wishlist");
 }
 
 export async function updateManualWishlistItem(fd: FormData) {
   const user = await requireLogin();
   const id = formString(fd, "wishlistItemId");
-  const quantity = positiveQuantity(fd.get("quantity"));
+  const quantity = fd.has("quantity") ? positiveQuantity(fd.get("quantity")) : undefined;
   await prisma.wishlistItem.updateMany({
     where: { id, ownerUserId: user.id },
     data: {
       quantity,
-      priority: formString(fd, "priority") || null,
-      notes: formString(fd, "notes") || null,
-      desiredFinish: formString(fd, "desiredFinish") || null,
-      desiredCondition: formString(fd, "desiredCondition") || null,
-      desiredLanguage: formString(fd, "desiredLanguage") || null,
+      ...wishlistDetails(fd, "edit"),
     },
   });
   console.info("wishlist_item_updated", {
@@ -98,15 +44,21 @@ export async function updateManualWishlistItem(fd: FormData) {
   revalidatePath("/wishlist");
 }
 
-export async function removeManualWishlistItem(fd: FormData) {
+export async function removeManualWishlistItem(_previous: string, fd: FormData) {
   const user = await requireLogin();
   const id = formString(fd, "wishlistItemId");
-  await prisma.wishlistItem.deleteMany({ where: { id, ownerUserId: user.id } });
+  try {
+    await changeWishlistSelection(prisma, user.id, [{ id, revision: formString(fd, "revision") }], { action: "remove" });
+  } catch (error) {
+    if (error instanceof WishlistSelectionError) return error.message;
+    throw error;
+  }
   console.info("wishlist_item_removed", {
     ownerUserId: user.id,
     wishlistItemId: id,
   });
   revalidatePath("/wishlist");
+  return "";
 }
 
 async function applyDeckCardPrintingChange(input: {

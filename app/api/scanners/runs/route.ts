@@ -1,3 +1,4 @@
+import { noFeedObservation, settleScannerNoFeed } from "@/lib/scanner-no-feed";
 import { prisma } from "@/lib/prisma";
 import { acquisitionActor, acquisitionError, acquisitionProgressDto } from "@/lib/acquisition-api";
 import { getAcquisitionProgress } from "@/lib/acquisition-store";
@@ -10,6 +11,7 @@ const schema = z.discriminatedUnion("action", [
   scannerBatchSchema.innerType().extend({ action: z.literal("create") }).strict(),
   scannerBatchSchema.innerType().extend({ action: z.literal("retire") }).strict(),
   z.object({ action: z.literal("stop"), runId: z.string().uuid() }).strict(),
+  noFeedObservation.extend({ action: z.literal("settle-no-feed") }).strict(),
   scannerReconcileSchema.extend({ action: z.literal("reconcile") }).strict(),
   scannerRefillSchema.extend({ action: z.literal("refill") }).strict(),
   z.object({ action: z.literal("end"), runId: z.string().uuid() }).strict(),
@@ -43,7 +45,8 @@ export async function POST(request: Request) {
       return Response.json(acquisitionProgressDto(await getAcquisitionProgress(prisma, actor, run.sessionId)),
         { headers: { "Cache-Control": "no-store" } });
     }
-    const result = action === "stop-series" ? await stopScannerSeries(prisma, actor.userId, input.runId) :
+    const result = action === "settle-no-feed" ? await settleScannerNoFeed(prisma, actor.userId, value) :
+      action === "stop-series" ? await stopScannerSeries(prisma, actor.userId, input.runId) :
       action === "refill" ? await refillScannerBatch(prisma, actor.userId, value, await scannerSiteEpoch()) :
       action === "end" ? await endScannerBatch(prisma, actor.userId, input.runId) :
       action === "stop" ? await stopScannerBatch(prisma, actor.userId, input.runId) :

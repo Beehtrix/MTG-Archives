@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { unlinkSync } from "node:fs";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import {
+  copyBackupAppdata,
   getApplicationBackupDir,
   getBackupDir,
+  applyRetention,
+  reserveBackupWorkspace,
+  getCompletedBackup,
+  saveUploadedBackupArchive,
   getBackupPathForFilename,
   listBackups,
   getDefaultAppdataPaths,
@@ -44,6 +50,63 @@ function tarEntry(name: string, data: Buffer, type = "0") {
 }
 
 const manifestFixture = { app: "mtg-archives", createdAt: "2026-12-10T20:00:00.000Z" };
+
+function completeBundle() {
+  const manifest = { app: "MTG Archives", backupVersion: 1, createdAt: manifestFixture.createdAt,
+    database: { name: "fixture", format: "pg_dump_custom", filename: "database.dump" },
+    included: { database: true, appdata: false }, appdata: [] };
+  return gzipSync(Buffer.concat([
+    tarEntry("manifest.json", Buffer.from(JSON.stringify(manifest))),
+    tarEntry("database.dump", randomBytes(256 * 1024)), Buffer.alloc(1024),
+  ]));
+}
+
+test("simultaneous backup starts reserve distinct canonical names without touching an existing archive", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "backup-collision-"));
+  try {
+    const now = new Date("2026-12-12T00:00:00Z");
+    const original = join(dir, "mtg-archives-backup-20261212-000000.tar.gz");
+    await writeFile(original, "keep");
+    const reservations = await Promise.all([reserveBackupWorkspace(dir, now), reserveBackupWorkspace(dir, now)]);
+    assert.deepEqual(reservations.map(row => row.finalPath).sort(), [
+      join(dir, "mtg-archives-backup-20261212-000001.tar.gz"), join(dir, "mtg-archives-backup-20261212-000002.tar.gz"),
+    ]);
+    assert.equal(await readFile(original, "utf8"), "keep");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("partial archives stay out of listing, download, upload replacement and retention", async () => {
+  const root = await mkdtemp(join(tmpdir(), "backup-publish-"));
+  const env = { BACKUP_DIR: process.env.BACKUP_DIR, BACKUP_RETENTION_COUNT: process.env.BACKUP_RETENTION_COUNT, BACKUP_RETENTION_DAYS: process.env.BACKUP_RETENTION_DAYS };
+  Object.assign(process.env, { BACKUP_DIR: root, BACKUP_RETENTION_COUNT: "2", BACKUP_RETENTION_DAYS: "0" });
+  const name = (n: number) => `mtg-archives-backup-20261212-00000${n}.tar.gz`;
+  try {
+    const dir = join(root, "application");
+    await mkdir(dir);
+    const good = completeBundle(), truncated = good.subarray(0, Math.floor(good.length / 2));
+    for (const i of [1, 2]) await writeFile(join(dir, name(i)), good);
+    await writeFile(join(dir, name(3)), truncated);
+    await writeFile(join(dir, name(4)), good.subarray(0, good.length - 1));
+    assert.equal((await readManifestFromBackup(join(dir, name(3)))).app, "MTG Archives");
+    assert.deepEqual((await listBackups(dir)).map(entry => entry.filename), [name(2), name(1)]);
+    await assert.rejects(getCompletedBackup(name(3)), /Completed backup not found/);
+    await assert.rejects(saveUploadedBackupArchive(truncated, name(2)));
+    assert.deepEqual(await readFile(join(dir, name(2))), good);
+    assert.deepEqual(await applyRetention(dir), []);
+    // A damaged current archive cannot shadow a completed legacy copy.
+    await writeFile(join(root, name(3)), good);
+    assert.equal((await getCompletedBackup(name(3))).path, join(root, name(3)));
+    // A file that changes after verification loses its proof even under the same name.
+    await writeFile(join(dir, name(2)), truncated);
+    assert.deepEqual((await listBackups(dir)).map(entry => entry.filename), [name(1)]);
+    assert.ok(!(await readdir(dir)).some(entry => entry.startsWith(".upload-")));
+  } finally {
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("backup manifest is read from the archive head without decompressing the payload", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mtg-manifest-head-"));
@@ -84,14 +147,12 @@ test("backup manifest head reader skips leading pax metadata entries", async () 
   }
 });
 
-test("backup listing tolerates files that are not gzip archives", async () => {
+test("backup listing excludes files that are not gzip archives", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mtg-manifest-junk-"));
   try {
     const name = "mtg-archives-backup-20261210-200002.tar.gz";
     await writeFile(join(dir, name), "not a gzip archive");
-    const [entry] = await listBackups(dir);
-    assert.equal(entry.filename, name);
-    assert.equal(entry.manifest, null);
+    assert.deepEqual(await listBackups(dir), []);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -219,8 +280,8 @@ test("application backup listing keeps existing root archives available", async 
     await mkdir(currentDir);
     const legacyName = "mtg-archives-backup-20260814-192158.tar.gz";
     const currentName = "mtg-archives-backup-20260926-120000.tar.gz";
-    await writeFile(join(root, legacyName), "legacy fixture");
-    await writeFile(join(currentDir, currentName), "current fixture");
+    await writeFile(join(root, legacyName), completeBundle());
+    await writeFile(join(currentDir, currentName), completeBundle());
     assert.equal(getBackupPathForFilename(legacyName), join(root, legacyName));
     assert.equal(
       getBackupPathForFilename(currentName),
@@ -385,7 +446,10 @@ test("admin backup page is admin-mode protected and exposes create UI", async ()
   const page = await readFile("app/admin/backups/page.tsx", "utf8");
 
   assert.match(page, /requireAdminMode/);
-  assert.match(page, /Create Backup/);
+  const form = await readFile("app/admin/backups/CreateBackupForm.tsx", "utf8");
+  assert.match(page, /<CreateBackupForm action=\{createBackupAction\}/);
+  assert.match(form, /Create Backup/);
+  assert.match(form, /role="alert"/);
   assert.match(page, /Upload Backup/);
   assert.match(page, /Restore Backup/);
   assert.match(page, /Delete Backup/);
@@ -419,8 +483,7 @@ test("admin backup download route requires admin mode and streams archives", asy
   const page = await readFile("app/admin/backups/page.tsx", "utf8");
 
   assert.match(route, /isAdminModeEnabled/);
-  assert.match(route, /getBackupPathForFilename/);
-  assert.match(route, /readManifestFromBackup/);
+  assert.match(route, /getCompletedBackup/);
   assert.match(route, /Content-Disposition/);
   assert.match(route, /createReadStream/);
   assert.match(page, /Download/);
@@ -433,8 +496,51 @@ test("backup deletion uses the shared filename guard", async () => {
 
   assert.match(source, /deleteBackupByFilename/);
   assert.match(source, /getBackupPathForFilename\(filename, backupDir\)/);
-  assert.match(source, /readManifestFromBackup\(backupPath\)/);
+  assert.match(source, /await getCompletedBackup\(filename\)/);
   assert.match(source, /Refusing to delete a backup outside BACKUP_DIR/);
   assert.match(page, /deleteBackupAction/);
   assert.match(page, /deleteBackupByFilename/);
+});
+
+test("a scan photo can expire after enumeration without losing the other backup entries", async t => {
+  const root = await mkdtemp(join(tmpdir(), "mtg-live-scan-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = join(root, "appdata"), uploads = join(source, "uploads");
+  const photos = join(uploads, "acquisition-v1"), dest = join(root, "staged");
+  await mkdir(photos, { recursive: true });
+  const expired = join(photos, "expired.original");
+  await Promise.all([
+    writeFile(expired, "old scan"), writeFile(join(photos, "live.preview.jpg"), "complete photo"),
+    writeFile(join(photos, "writing.part"), "partial"), writeFile(join(uploads, "notes.part"), "ordinary user data"),
+  ]);
+  let expiredDuringCopy = false;
+  await copyBackupAppdata(source, dest, uploads, path => {
+    if (path === expired) {
+      unlinkSync(path);
+      expiredDuringCopy = true;
+    }
+    return true;
+  });
+  assert.equal(expiredDuringCopy, true);
+  const stagedPhotos = join(dest, "uploads", "acquisition-v1");
+  assert.deepEqual(await readdir(stagedPhotos), ["live.preview.jpg"]);
+  assert.equal(await readFile(join(stagedPhotos, "live.preview.jpg"), "utf8"), "complete photo");
+  assert.equal(await readFile(join(dest, "uploads", "notes.part"), "utf8"), "ordinary user data");
+});
+
+test("a backup still fails on destination errors or missing files outside live scan storage", async t => {
+  const root = await mkdtemp(join(tmpdir(), "mtg-live-scan-errors-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const uploads = join(root, "uploads"), photos = join(uploads, "acquisition-v1"), dest = join(root, "staged");
+  await mkdir(photos, { recursive: true });
+  await writeFile(join(photos, "scan.original"), "preserve");
+  await mkdir(join(dest, "acquisition-v1", "scan.original"), { recursive: true });
+  await assert.rejects(copyBackupAppdata(uploads, dest, uploads, () => true));
+  assert.equal(await readFile(join(photos, "scan.original"), "utf8"), "preserve");
+  const durable = join(uploads, "ledger.csv");
+  await writeFile(durable, "durable");
+  await assert.rejects(copyBackupAppdata(uploads, join(root, "retry"), uploads, path => {
+    if (path === durable) unlinkSync(path);
+    return true;
+  }), { code: "ENOENT" });
 });

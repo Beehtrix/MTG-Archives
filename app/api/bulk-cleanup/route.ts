@@ -53,6 +53,11 @@ export async function POST(request: Request) {
         "/imports/scan",
       ])
         revalidatePath(path);
+    if ("status" in result && result.status === "REJECTED") {
+      return Response.json({ ...result, error: result.message, definite: true, outcomeKnown: true }, {
+        status: 409, headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     return Response.json(result, {
       headers: { "Cache-Control": "private, no-store" },
     });

@@ -1,3 +1,4 @@
+import { formatMoney } from "./format-money";
 import { createNotification } from "@/lib/notifications";
 import { finishForFoilStatus } from "@/lib/price-history";
 import { queryPricingJson } from "@/lib/pricing-db-query";
@@ -192,14 +193,6 @@ export function dailyPricingMovementSql(input: {
   SELECT *, COUNT(*) OVER()::int AS "totalMovers"
   FROM eligible ORDER BY ABS("collectionImpact") DESC, ABS("absoluteChange") DESC
   LIMIT ${MAX_DIGEST_CARDS}`;
-}
-
-function money(value: number, currency: string) {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 2,
-  }).format(value);
 }
 
 async function recordDigestProgress(userId: string, importedDate: string, now: Date, sent = false) {
@@ -424,7 +417,7 @@ export async function processDailyPricingDigests(now = new Date()) {
         );
         const top = movers.slice(0, 3).map((row) => {
           const card = byUuid.get(row.mtgjsonUuid);
-          return `${card?.name ?? "Unknown printing"} ${row.absoluteChange > 0 ? "+" : ""}${money(row.absoluteChange, preference.currency)}`;
+          return `${card?.name ?? "Unknown printing"} ${row.absoluteChange > 0 ? "+" : ""}${formatMoney(row.absoluteChange, preference.currency)}`;
         });
         const count = movers[0]?.totalMovers ?? 0;
         const href = `/pricing/digest/${observedDate}`;

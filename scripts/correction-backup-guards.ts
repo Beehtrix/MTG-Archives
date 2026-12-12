@@ -1,3 +1,4 @@
+import { listActiveCorrectionBackupGuards } from "../lib/acquisition-correction-backup";
 import { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { loadEnvFile } from "../lib/backup";
@@ -17,6 +18,6 @@ async function main() {
     });
     console.log(JSON.stringify({ released: changed.count }));
   }
-  console.log(JSON.stringify({ activeBackupGuards: await db.correctionBackupGuard.findMany({ where: { releasedAt: null }, select: { id: true, createdAt: true } }) }));
+  console.log(JSON.stringify({ activeBackupGuards: await listActiveCorrectionBackupGuards(db) }));
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; }).finally(() => db.$disconnect());

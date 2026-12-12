@@ -6,6 +6,7 @@ import Module from "node:module";
 import path from "node:path";
 import ts from "typescript";
 import { PrismaClient, type TradeStatus } from "@prisma/client";
+import { moveInventoryStorageBatch } from "../../lib/inventory-storage-move";
 import { bulkDeleteInventoryItems } from "../../lib/inventory-locations";
 import { writeInventoryReceipt } from "../../lib/inventory-receipt";
 
@@ -128,6 +129,32 @@ async function main() {
     itemIds: [reserved.items[1].id],
   }), /reserved in active trades/);
   assert.deepEqual(await graph(reserved), beforeBulkDelete);
+  const owner = reserved.players[0], actor = reserved.users[0].id, card = reserved.cards[0];
+  const dest = await db.inventoryLocation.create({data: {ownerPlayerId: owner, name: "Destination", normalizedName: "dest"}});
+  const deck = await db.deck.create({data: {name: "Committed", ownerUserId: actor}});
+  const deckLocation = await db.inventoryLocation.create({data: {ownerPlayerId: owner, name: "Committed",
+    normalizedName: "committed", kind: "DECK", systemManaged: true, deckId: deck.id}});
+  const committed = await db.inventoryItem.create({data: {cardId: card, currentOwnerId: owner, condition: "NM", quantity: 1, locationId: deckLocation.id}});
+  const loose = await db.inventoryItem.create({data: {cardId: card, currentOwnerId: owner, condition: "NM", quantity: 4}});
+  const protectedIds = [committed.id, reserved.items[0].id, reserved.items[1].id];
+  const itemIds = [...protectedIds, loose.id];
+  const common = {actorUserId: actor, allowedOwnerId: owner, skipProtectedStacks: true};
+  const moved = await moveInventoryStorageBatch(db, {...common, destinationLocationId: dest.id, itemIds,
+    selectedGroups: [{itemIds, quantity: 2}]});
+  assert.equal(moved.movedCards, 2);
+  assert.equal(moved.protectedEntries, 3);
+  assert.equal((await db.inventoryItem.findUniqueOrThrow({where: {id: loose.id}})).quantity, 2);
+  assert.equal((await db.inventoryItem.findFirstOrThrow({where: {locationId: dest.id}})).quantity, 2);
+  const allProtected = await bulkDeleteInventoryItems(db, {...common, itemIds: protectedIds});
+  assert.equal(allProtected.deletedCards, 0);
+  assert.equal(allProtected.protectedEntries, 3);
+  const deleted = await bulkDeleteInventoryItems(db, {...common, where: {cardId: card}, scope: "matching"});
+  assert.equal(deleted.deletedCards, 4);
+  assert.equal(deleted.protectedEntries, 3);
+  assert.equal(await db.inventoryItem.count({where: {id: {in: protectedIds}}}), 3);
+  assert.deepEqual((await graph(reserved)).trade, beforeBulkDelete.trade);
+  assert.equal(await db.inventoryAuditLog.count({where: {inventoryItemId: {in: protectedIds}}}), 0);
+  console.log("Grouped partial move and matching bulk deletion preserved deck and reserved stacks.");
   const results = [];
   for (const status of ["PROPOSED", "ACCEPTED_PENDING_EXCHANGE", "PARTIALLY_COMMITTED"] as const) {
     for (const mode of ["owner-delete", "admin-delete", "admin-zero-cleanup"] as const) {
@@ -219,6 +246,8 @@ main().catch(error => { console.error(error); process.exitCode = 1; }).finally(a
       await db.tradeEvent.deleteMany({ where: { tradeId: { in: tradeIds } } });
       await db.trade.deleteMany({ where: { id: { in: tradeIds } } });
       await db.inventoryItem.deleteMany({ where: { cardId: { in: f.cards } } });
+      await db.inventoryLocation.deleteMany({ where: { ownerPlayerId: { in: f.players } } });
+      await db.deck.deleteMany({ where: { ownerUserId: { in: f.users.map((u: any) => u.id) } } });
       await db.card.deleteMany({ where: { id: { in: f.cards } } });
       await db.user.deleteMany({ where: { id: { in: f.users.map((u: any) => u.id) } } });
       await db.player.deleteMany({ where: { id: { in: f.players } } });

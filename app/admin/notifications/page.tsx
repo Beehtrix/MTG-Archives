@@ -1,3 +1,4 @@
+import { ViewerTime } from "@/components/ViewerTime";
 import { AdminNav } from "@/components/admin/AdminNav";
 export const dynamic = "force-dynamic";
 
@@ -80,7 +81,7 @@ async function retryDelivery(formData: FormData) {
 }
 
 function dateLabel(value: Date | null) {
-  return value ? value.toLocaleString() : "—";
+  return value ? <ViewerTime value={value} /> : "—";
 }
 
 function StatusPill({ status }: { status: NotificationDeliveryStatus }) {

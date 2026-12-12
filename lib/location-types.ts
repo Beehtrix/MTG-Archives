@@ -1,3 +1,4 @@
+import { LocationValidationError } from "./location-validation";
 import type { PrismaClient } from "@prisma/client";
 
 type LocationTypeClient = Pick<PrismaClient, "locationType">;
@@ -39,7 +40,7 @@ export async function ensureLocationType(
   const name = cleanLocationTypeName(rawName || "");
   if (!name) return null;
   if (isReservedLocationTypeName(name)) {
-    throw new Error(
+    throw new LocationValidationError(
       "Deck is a system-managed location type. Commit cards from a deck page instead.",
     );
   }

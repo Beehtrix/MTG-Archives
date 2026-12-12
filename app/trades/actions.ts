@@ -162,71 +162,40 @@ export async function actOnTrade(fd: FormData) {
   revalidatePath("/notifications");
 }
 
-async function completeTradeIfReady(
-  tradeId: string,
-  actorUserId: string,
-  force = false,
-) {
-  await prisma.$transaction((tx) =>
-    completeTradeInTransaction(tx, tradeId, actorUserId, force),
-  );
-}
-
 export async function confirmPhysicalTrade(fd: FormData) {
   const actor = await requireLogin();
   const actorScope = await getAccessScope(actor);
   const actorIsAdmin = actorScope?.mode === "admin";
-  const trade = await loadTradeForAction(
-    String(fd.get("tradeId") || ""),
-    prisma,
-  );
-  if (!physicalStatuses.includes(trade.status))
-    throw new Error("This trade is not awaiting physical confirmation.");
-  const destinationLocationId = String(fd.get("destinationLocationId") || "");
-  if (actorIsAdmin && fd.get("forceComplete")) {
-    if (trade.deckBundles.length)
-      throw new Error(
-        "Whole-deck trades require both participants' confirmations and recipient settings.",
-      );
-    const reason = String(fd.get("reason") || "");
-    if (!reason) throw new Error("Admin force complete requires a reason.");
-    await prisma.$transaction((tx) =>
-      recordTradeEvent(tx, {
-        tradeId: trade.id,
-        eventType: "admin_force_complete",
-        actorUserId: actor.id,
-        actorPlayerId: actor.playerId,
-        message: reason,
-      }),
-    );
-    await completeTradeIfReady(trade.id, actor.id, true);
-    revalidatePath("/trades");
-    revalidatePath("/notifications");
-    return;
-  }
-  const plan = await planPhysicalConfirmation(
-    prisma,
-    actor,
-    trade,
-    destinationLocationId,
-  );
-  await prisma.$transaction(
-    async (tx) => {
-      await recordPhysicalConfirmation(
-        tx,
-        actor,
-        trade,
-        plan,
-        trade.deckBundles.length
-          ? parseTradeDeckReceipts(fd.get("deckReceiptsJson"))
-          : [],
-      );
+  const tradeId = String(fd.get("tradeId") || "");
+  await prisma.$transaction(async tx => {
+    // Serialize the plan, confirmation, event and transfer against the same trade.
+    await tx.$queryRaw`SELECT id FROM "Trade" WHERE id=${tradeId} FOR UPDATE`;
+    const trade = await loadTradeForAction(tradeId, tx);
+    if (!physicalStatuses.includes(trade.status))
+      throw new Error("This trade is not awaiting physical confirmation.");
+
+    if (actorIsAdmin && fd.get("forceComplete")) {
       if (trade.deckBundles.length)
-        await completeTradeInTransaction(tx, trade.id, actor.id);
-    },
-    trade.deckBundles.length ? { timeout: 30000 } : undefined,
-  );
-  if (!trade.deckBundles.length) await completeTradeIfReady(trade.id, actor.id);
+        throw new Error("Whole-deck trades require both participants' confirmations and recipient settings.");
+      const reason = String(fd.get("reason") || "").trim();
+      if (!reason) throw new Error("Admin force complete requires a reason.");
+      await recordTradeEvent(tx, { tradeId, eventType: "admin_force_complete", actorUserId: actor.id,
+        actorPlayerId: actor.playerId, message: reason });
+      await completeTradeInTransaction(tx, tradeId, actor.id, true);
+      return;
+    }
+
+    if (fd.get("finishConfirmed") === "1") {
+      if (trade.deckBundles.length || !trade.proposerCommittedAt || !trade.receiverCommittedAt ||
+          (actor.playerId !== trade.proposerPlayerId && actor.playerId !== trade.receiverPlayerId))
+        throw new Error("Only a participant can finish an exchange that both people confirmed.");
+    } else {
+      const plan = await planPhysicalConfirmation(tx, actor, trade, String(fd.get("destinationLocationId") || ""));
+      await recordPhysicalConfirmation(tx, actor, trade, plan,
+        trade.deckBundles.length ? parseTradeDeckReceipts(fd.get("deckReceiptsJson")) : []);
+    }
+    await completeTradeInTransaction(tx, tradeId, actor.id);
+  }, { timeout: 30000 });
   revalidatePath("/trades");
   revalidatePath("/notifications");
 }

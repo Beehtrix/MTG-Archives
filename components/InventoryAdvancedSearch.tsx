@@ -1,5 +1,7 @@
 "use client";
 
+import { CardNameSearch, inventoryNameSearchUrl, useCardSearch } from "./CardNameSearch";
+
 import type { FormEvent } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -339,113 +341,20 @@ function AutocompleteSuggestionList({
   );
 }
 
-function AutocompleteInput({
-  label,
-  name,
-  initialValue,
-  placeholder,
-  options,
-  suggestionsEndpoint,
-  suggestionKind,
-}: {
-  label: string;
-  name: string;
-  initialValue: string;
-  placeholder: string;
-  options: AutocompleteOption[];
-  suggestionsEndpoint?: string;
-  suggestionKind: "cardName" | "typeLine" | "set";
-}) {
+function CardNameFilter({ initial, endpoint, options }: { initial: string; endpoint: string; options: AutocompleteOption[] }) {
   const inputId = useId();
-  const listId = `${inputId}-listbox`;
-  const [value, setValue] = useState(initialValue);
-  const [open, setOpen] = useState(false);
-  const [highlighted, setHighlighted] = useState(0);
-  const {
-    options: suggestions,
-    hasMore,
-    loading,
-  } = useAutocompleteSuggestions({
-    endpoint: suggestionsEndpoint,
-    kind: suggestionKind,
-    input: value,
-    staticOptions: options,
-    limit: 30,
-  });
-
-  function choose(option: AutocompleteOption) {
-    setValue(option.value);
-    setOpen(false);
-    setHighlighted(0);
-  }
-
-  function chooseAndSubmit(
-    option: AutocompleteOption,
-    form: HTMLFormElement | null,
-  ) {
-    choose(option);
-    window.setTimeout(() => form?.requestSubmit(), 0);
-  }
-
-  return (
-    <div className="relative">
-      <label className={filterLabelClass} htmlFor={inputId}>
-        {label}
-      </label>
-      <input
-        id={inputId}
-        name={name}
-        value={value}
-        onChange={(event) => {
-          setValue(event.target.value);
-          setOpen(true);
-          setHighlighted(0);
-        }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" && suggestions.length) {
-            event.preventDefault();
-            setOpen(true);
-            setHighlighted((current) => (current + 1) % suggestions.length);
-          }
-          if (event.key === "ArrowUp" && suggestions.length) {
-            event.preventDefault();
-            setOpen(true);
-            setHighlighted(
-              (current) =>
-                (current - 1 + suggestions.length) % suggestions.length,
-            );
-          }
-          if (event.key === "Enter" && open && suggestions[highlighted]) {
-            event.preventDefault();
-            chooseAndSubmit(suggestions[highlighted], event.currentTarget.form);
-          }
-          if (event.key === "Escape") {
-            setOpen(false);
-          }
-        }}
-        onBlur={() => setOpen(false)}
-        placeholder={placeholder}
-        autoComplete="off"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-haspopup="listbox"
-        aria-controls={open && suggestions.length ? listId : undefined}
-        aria-expanded={open && suggestions.length ? "true" : "false"}
-        className={cn(filterInputClass, "mt-1 w-full")}
-      />
-      {open ? (
-        <AutocompleteSuggestionList
-          id={listId}
-          options={suggestions}
-          highlighted={highlighted}
-          onChoose={choose}
-          hasMore={hasMore}
-          loading={loading}
-        />
-      ) : null}
-    </div>
-  );
+  const [value, setValue] = useState(initial);
+  const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+  const { data } = useCardSearch<{ suggestions: AutocompleteOption[] }>(value.trim()
+    ? inventoryNameSearchUrl(endpoint, value, params) : null);
+  return <label className={filterLabelClass} htmlFor={inputId}>Card name
+    <CardNameSearch id={inputId} name="cardName" aria-label="Card name" className={filterInputClass} placeholder="Sol Ring" value={value} onValue={setValue} onPick={(name, via) => {
+        setValue(name);
+        if (via === "keyboard") window.setTimeout(() => (document.getElementById(inputId) as HTMLInputElement | null)?.form?.requestSubmit(), 0);
+      }}
+      options={(data?.suggestions ?? options.filter(row => row.label.toLowerCase().includes(value.toLowerCase())).slice(0, 12))
+        .map(row => ({ key: row.value, label: row.label, item: row.value }))} />
+  </label>;
 }
 
 function TokenAutocompleteInput({
@@ -1389,15 +1298,7 @@ export function InventoryAdvancedSearch({
                     value={workspace.cardName}
                   />
                 ) : (
-                  <AutocompleteInput
-                    label="Card name"
-                    name="cardName"
-                    initialValue={first(params, "cardName")}
-                    placeholder="Sol Ring"
-                    options={cardOptions}
-                    suggestionsEndpoint={suggestionsEndpoint}
-                    suggestionKind="cardName"
-                  />
+                  <CardNameFilter initial={first(params, "cardName")} endpoint={suggestionsEndpoint} options={cardOptions} />
                 )}
                 <TokenAutocompleteInput
                   label="Type line"

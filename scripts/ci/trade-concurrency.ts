@@ -39,6 +39,13 @@ function wrap(client: any, transaction = false): any {
       return target.$transaction(typeof fn === 'function' ? (tx: any) => fn(wrap(tx, true)) : fn, options);
     };
     const value = target[key];
+    if (transaction && key === '$queryRaw') return async (...args: any[]) => {
+      const ctx = context.getStore();
+      const sql = Array.from(args[0]?.strings ?? args[0] ?? []).join(" ");
+      if (ctx?.reads === 0 && sql.includes('FROM "Trade"') && sql.includes('FOR UPDATE'))
+        await gates.beforeTradeLock?.();
+      return value.apply(target, args);
+    };
     if (typeof key === 'string' && ['trade','inventoryItem'].includes(key)) return new Proxy(value, {get(model, method) {
       const fn = model[method];
       if (typeof fn !== 'function') return fn;
@@ -135,11 +142,16 @@ try {
   for (const mode of ['duplicate','simultaneous','admin-overlap']) {
     scenario = mode;
     const f = await fixture(mode);
-    gates = {'read-1':barrier('initial'), 'read-2':barrier('completion-load'), status:barrier('transaction-status')};
+    const baseline = process.env.EXPECT_TRADE_DEFECT === '1';
+    // The historical action reads without a lock. The fixed action locks before
+    // reading. Synchronize the two actual requests at their respective boundary.
+    gates = baseline
+      ? {'read-1':barrier('initial'), 'read-2':barrier('completion-load'), status:barrier('transaction-status')}
+      : {beforeTradeLock:barrier('before-trade-lock')};
     const settled = await Promise.allSettled(mode === 'duplicate' ? [call(f,1),call(f,1)] : mode === 'simultaneous' ? [call(f,0),call(f,1)] : [call(f,2,true),call(f,1)]);
     gates = {};
     const s = await state(f);
-    assert(observations.some(o=>o.mode === mode && o.gate === 'initial' && o.arrivals === 2 && !o.timeout),'both actual initial action reads must overlap');
+    assert(observations.some(o=>o.mode === mode && o.gate === (baseline ? 'initial' : 'before-trade-lock') && o.arrivals === 2 && !o.timeout),'both competing requests must reach the observed boundary together');
     let violation: string | null = null;
     try { assertOnce(f,s); } catch (error: any) { violation = error.message; }
     results.push({mode,settled:settled.map(r=>r.status === 'fulfilled' ? {status:r.status} : {status:r.status,error:String(r.reason)}),completionEvents:s.events.filter(e=>e.eventType === 'completed').length,sourceQuantities:f.items.map(i=>s.items.find(x=>x.id === i.id)?.quantity),receivedLots:s.items.filter(i=>i.sourceType === 'TRADE').length,audits:s.audits.length,violation});
@@ -167,6 +179,10 @@ try {
   assert.equal(after.audits.length,0);
   assert.equal(after.events.filter(e=>e.eventType === 'completed').length,0);
   assert.notEqual(after.trade.status,'COMPLETED');
+  if (process.env.EXPECT_TRADE_DEFECT !== '1') {
+    assert.equal(after.trade.receiverCommittedAt, before.trade.receiverCommittedAt);
+    assert.equal(after.events.length, before.events.length);
+  }
   assert.equal(receiptCreates,2,'failure injected only after one real receipt and audit');
   results.push({mode:'rollback',passed:true,receiptCreatesBeforeFailure:receiptCreates,confirmationAtomic:after.events.length === 0});
   // Destination and participant authority remain real action checks.

@@ -51,28 +51,39 @@ type ParsedImportRow = {
   collectorNumber?: string;
   locationName?: string;
   warning?: string;
+  error?: string;
 };
 
 function parsedRow(item: ReviewItem) {
   return (item.parsedRowJson ?? {}) as ParsedImportRow;
 }
 
+export function isValidImportQuantity(quantity: number) {
+  return Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 2_147_483_647;
+}
+
+export function importRowParseError(value: unknown) {
+  const row = (value ?? {}) as ParsedImportRow;
+  if (row.error) return row.error;
+  return isValidImportQuantity(Number(row.quantity))
+    ? null
+    : "Quantity must be a whole number between 1 and 2,147,483,647.";
+}
+
 export function isImportItemReadyToCommit(item: ReviewItem) {
-  const parsed = parsedRow(item);
   return Boolean(
     item.status !== "skipped" &&
     item.status !== "imported" &&
     item.cardPrintingId &&
     importableStatuses.includes(item.status) &&
-    Number.isInteger(Number(parsed.quantity)) &&
-    Number(parsed.quantity) > 0,
+    !importRowParseError(item.parsedRowJson),
   );
 }
 
 export function getImportReviewBucket(item: ReviewItem): ImportReviewFilter {
   if (item.status === "imported") return "committed";
   if (item.status === "skipped") return "skipped";
-  if (item.status === "error") return "failed";
+  if (item.status === "error" || importRowParseError(item.parsedRowJson)) return "failed";
   if (item.status === "ambiguous" || item.status === "suggested_match")
     return "needs-review";
   if (!item.cardPrintingId || item.status === "unmatched") return "unresolved";

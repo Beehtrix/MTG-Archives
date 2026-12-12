@@ -2,6 +2,7 @@
 import { bulkReservations } from "@/lib/bulk-cleanup-service";
 import { selectedDeckStock } from "@/lib/deck-committed-printings";
 
+import { captureDeckList, DeckUndoConflict, restoreDeckList } from "@/lib/deck-list-undo";
 import { addDeckPrinting } from "@/lib/deck-add-printing";
 
 import { commitInventoryToDeckRow, deckMoveAuditMetadata, rejectLeagueInventoryCommitment } from "@/lib/deck-commit-row";
@@ -24,7 +25,7 @@ import {
 import { moveInventoryQuantityWithinTransaction } from "@/lib/inventory-move";
 import { ensureDefaultLocation } from "@/lib/inventory-locations";
 import { prisma } from "@/lib/prisma";
-import { lockWritableDeck, lockDeckOwners, lockDeckRows, activeDeckTradeStatuses } from "@/lib/deck-write-fence";
+import { lockWritableDeck, lockDeckOwners } from "@/lib/deck-write-fence";
 import {
   inventoryAuditAction,
   recordInventoryAudit,
@@ -47,13 +48,14 @@ import {
   getDeckCommittedSummary,
   returnCommittedInventoryFromDeckTx,
 } from "@/lib/deck-inventory";
-import { DECK_FOLDER_ROOT_VALUE, canMoveFolder } from "@/lib/deck-folders";
+import { changeDeckFolder, restoreDeckFolder, FolderUndoError } from "@/lib/deck-folder-undo";
+import { DECK_FOLDER_ROOT_VALUE } from "@/lib/deck-folders";
 import { parseDeckTags, replaceDeckTags } from "@/lib/deck-tags";
 import {
   requireLeaguePrinting,
 } from "@/lib/commander-league-inventory";
 
-import { getDeckRowCommittedQuantity, syncCommittedDeckPrintings } from "@/lib/deck-committed-printings";
+import { getDeckRowCommittedQuantity, planCommittedDeckPrintings, readDeckPrintingState, syncCommittedDeckPrintings } from "@/lib/deck-committed-printings";
 
 export async function matchCommittedDeckPrintings(fd: FormData) {
   const deckId = formString(fd, "deckId");
@@ -149,12 +151,13 @@ async function requireManagedDeck(deckId: string) {
 
 
 async function ensureUniqueFolderName(
+  db: Pick<Prisma.TransactionClient, "deckFolder">,
   ownerUserId: string,
   parentId: string | null,
   name: string,
   exceptId?: string,
 ) {
-  const existing = await prisma.deckFolder.findFirst({
+  const existing = await db.deckFolder.findFirst({
     where: {
       ownerUserId,
       parentId,
@@ -169,9 +172,9 @@ async function ensureUniqueFolderName(
     );
 }
 
-async function validatedFolderId(ownerUserId: string, folderId: string) {
+async function validatedFolderId(ownerUserId: string, folderId: string, db: Pick<Prisma.TransactionClient, "deckFolder"> = prisma) {
   if (!folderId || folderId === DECK_FOLDER_ROOT_VALUE) return null;
-  const folder = await prisma.deckFolder.findFirst({
+  const folder = await db.deckFolder.findFirst({
     where: { id: folderId, ownerUserId },
     select: { id: true },
   });
@@ -183,10 +186,11 @@ export async function createDeckFolder(fd: FormData) {
   const user = await requireLogin();
   const name = formString(fd, "name");
   if (!name) throw new Error("Folder name is required.");
-  const parentId = await validatedFolderId(user.id, formString(fd, "parentId"));
-  await ensureUniqueFolderName(user.id, parentId, name);
-  await prisma.deckFolder.create({
-    data: { ownerUserId: user.id, parentId, name },
+  await prisma.$transaction(async tx => {
+    await lockDeckOwners(tx, [user.id]);
+    const parentId = await validatedFolderId(user.id, formString(fd, "parentId"), tx);
+    await ensureUniqueFolderName(tx, user.id, parentId, name);
+    await tx.deckFolder.create({ data: { ownerUserId: user.id, parentId, name } });
   });
   revalidatePath("/decks");
 }
@@ -196,62 +200,54 @@ export async function renameDeckFolder(fd: FormData) {
   const name = formString(fd, "name");
   if (!name) throw new Error("Folder name is required.");
   const { folder } = await requireManagedFolder(folderId);
-  await ensureUniqueFolderName(
-    folder.ownerUserId,
-    folder.parentId,
-    name,
-    folderId,
-  );
-  await prisma.deckFolder.update({ where: { id: folderId }, data: { name } });
+  await prisma.$transaction(async tx => {
+    await lockDeckOwners(tx, [folder.ownerUserId]);
+    const current = await tx.deckFolder.findFirst({ where: { id: folderId, ownerUserId: folder.ownerUserId } });
+    if (!current) throw new Error("Folder changed. Refresh and retry.");
+    await ensureUniqueFolderName(tx, current.ownerUserId, current.parentId, name, folderId);
+    await tx.deckFolder.update({ where: { id: folderId }, data: { name } });
+  });
   revalidatePath("/decks");
+}
+
+function returnToDeckLibrary(fd: FormData, outcome: string) {
+  const params = new URLSearchParams(formString(fd, "libraryQuery"));
+  params.set("folderUndo", outcome);
+  redirect(`/decks?${params}`);
 }
 
 export async function moveDeckFolder(fd: FormData) {
   const folderId = formString(fd, "folderId");
-  const { folder } = await requireManagedFolder(folderId);
-  const parentId = await validatedFolderId(
-    folder.ownerUserId,
-    formString(fd, "parentId"),
-  );
-  const folders = await prisma.deckFolder.findMany({
-    where: { ownerUserId: folder.ownerUserId },
-    select: { id: true, parentId: true },
-  });
-  if (!canMoveFolder(folderId, parentId, folders)) {
-    throw new Error(
-      "A folder cannot be moved under itself or one of its descendants.",
-    );
-  }
-  await prisma.deckFolder.update({
-    where: { id: folderId },
-    data: { parentId },
-  });
+  const { user, folder } = await requireManagedFolder(folderId);
+  const parentId = formString(fd, "parentId");
+  await prisma.$transaction(tx => changeDeckFolder(tx, user.id, folder.ownerUserId, folderId, {
+    type: "move", parentId: !parentId || parentId === DECK_FOLDER_ROOT_VALUE ? null : parentId,
+  }));
   revalidatePath("/decks");
+  if (fd.has("libraryQuery")) returnToDeckLibrary(fd, "moved");
 }
 
 export async function deleteDeckFolder(fd: FormData) {
   const folderId = formString(fd, "folderId");
-  const { folder } = await requireManagedFolder(folderId);
-  await prisma.$transaction(async (tx) => {
-    await lockDeckOwners(tx, [folder.ownerUserId]);
-    const currentFolder = await tx.deckFolder.findUnique({ where: { id: folderId } });
-    if (!currentFolder || currentFolder.ownerUserId !== folder.ownerUserId) throw new Error("Deck folder changed. Refresh and retry.");
-    const affected = await tx.deck.findMany({ where: { folderId }, select: { id: true, ownerUserId: true } });
-    if (affected.some(deck => deck.ownerUserId !== folder.ownerUserId)) throw new Error("Deck folder ownership is inconsistent.");
-    await lockDeckRows(tx, affected.map(deck => deck.id));
-    if (await tx.tradeDeckBundle.findFirst({ where: { deckId: { in: affected.map(deck => deck.id) }, trade: { status: { in: activeDeckTradeStatuses } } }, select: { id: true } }))
-      throw new Error("This folder contains a deck reserved in an active trade.");
-    await tx.deck.updateMany({
-      where: { folderId },
-      data: { folderId: currentFolder.parentId },
-    });
-    await tx.deckFolder.updateMany({
-      where: { parentId: folderId },
-      data: { parentId: currentFolder.parentId },
-    });
-    await tx.deckFolder.delete({ where: { id: folderId } });
-  });
+  const { user, folder } = await requireManagedFolder(folderId);
+  await prisma.$transaction(tx => changeDeckFolder(tx, user.id, folder.ownerUserId, folderId, { type: "delete" }));
   revalidatePath("/decks");
+  if (fd.has("libraryQuery")) returnToDeckLibrary(fd, "deleted");
+}
+
+export async function undoDeckFolderChange(fd: FormData) {
+  const user = await requireLogin();
+  const scope = await getAccessScope(user);
+  let result = "restored";
+  try {
+    await prisma.$transaction(tx => restoreDeckFolder(tx, user.id, scope?.mode === "admin", formString(fd, "token")));
+  } catch (error) {
+    if (error instanceof FolderUndoError) result = error.code;
+    else if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2003", "P2025", "P2034"].includes(error.code)) result = "changed";
+    else throw error;
+  }
+  revalidatePath("/decks");
+  returnToDeckLibrary(fd, result);
 }
 
 export async function moveDeckToFolder(fd: FormData) {
@@ -433,29 +429,29 @@ export async function deleteDeck(fd: FormData) {
   const { adminMode, user, deck } = await requireManagedDeck(deckId);
   const destinationLocationId = formString(fd, "destinationLocationId");
   const strongConfirmation = formString(fd, "strongConfirmation");
-  const ownerPlayerId = deck.ownerUser.playerId;
-  if (!ownerPlayerId)
-    throw new Error("Deck owner does not have an inventory owner profile.");
-  const committed = await getDeckCommittedSummary(prisma, {
-    deckId,
-    ownerPlayerId,
-  });
-  if (committed.committedQuantity > 0 && !destinationLocationId) {
-    throw new Error(
-      `This deck has ${committed.committedQuantity} committed physical cards. Choose a destination location before deleting it.`,
-    );
-  }
-  if (committed.committedQuantity > 0 && strongConfirmation !== "DELETE") {
-    throw new Error(
-      "Type DELETE to confirm returning committed inventory and deleting this deck.",
-    );
-  }
   if (adminMode && deck.ownerUserId !== user.id) {
     console.info("admin_delete_deck", { deckId, changedByUserId: user.id });
   }
-  await prisma.$transaction(async (tx) => {
+  const undoToken = await prisma.$transaction(async (tx) => {
     await lockWritableDeck(tx, deckId, deck.ownerUserId);
-    if (committed.committedQuantity > 0) {
+    const { playerId: ownerPlayerId } = await tx.user.findUniqueOrThrow({
+      where: { id: deck.ownerUserId }, select: { playerId: true },
+    });
+    const committedQuantity = ownerPlayerId
+      ? (await getDeckCommittedSummary(tx, { deckId, ownerPlayerId })).committedQuantity
+      : 0;
+    if (committedQuantity > 0 && !destinationLocationId) {
+      throw new Error(
+        `This deck has ${committedQuantity} committed physical cards. Choose a destination location before deleting it.`,
+      );
+    }
+    if (committedQuantity > 0 && strongConfirmation !== "DELETE") {
+      throw new Error(
+        "Type DELETE to confirm returning committed inventory and deleting this deck.",
+      );
+    }
+    const token = await captureDeckList(tx, deckId, user.id);
+    if (ownerPlayerId && committedQuantity > 0) {
       await returnCommittedInventoryFromDeckTx(tx, {
         actorUserId: user.id,
         ownerPlayerId,
@@ -467,11 +463,11 @@ export async function deleteDeck(fd: FormData) {
         reason: `Returned committed inventory before deleting deck “${deck.name}”.`,
       });
     }
-    const deckLocation = await findSystemDeckLocation(tx, {
-      deckId,
-      ownerPlayerId,
-    });
+    const deckLocation = ownerPlayerId
+      ? await findSystemDeckLocation(tx, { deckId, ownerPlayerId })
+      : await tx.inventoryLocation.findUnique({ where: { deckId }, select: { id: true } });
     if (deckLocation) {
+      await tx.$queryRaw`SELECT id FROM "InventoryLocation" WHERE id = ${deckLocation.id} FOR UPDATE`;
       const remaining = await tx.inventoryItem.count({
         where: { locationId: deckLocation.id, quantity: { gt: 0 } },
       });
@@ -483,6 +479,7 @@ export async function deleteDeck(fd: FormData) {
       await tx.inventoryLocation.delete({ where: { id: deckLocation.id } });
     }
     await tx.deck.delete({ where: { id: deckId } });
+    return token;
   });
   revalidatePath("/decks");
   const league = deck.commanderLeagueDeck?.league;
@@ -490,7 +487,26 @@ export async function deleteDeck(fd: FormData) {
     revalidatePath(`/league/${league.id}/decks`);
     redirect(`/league/${league.id}/decks`);
   }
-  redirect("/decks");
+  redirect(undoToken ? '/decks?deletedDeck=' + encodeURIComponent(undoToken) : '/decks');
+}
+
+export async function undoDeckDeletion(fd: FormData) {
+  const user = await requireLogin();
+  const scope = await getAccessScope(user);
+  let deckId: string;
+  try {
+    deckId = await prisma.$transaction(tx => restoreDeckList(tx, user.id, formString(fd, "token"), scope?.mode === "admin"));
+  } catch (error) {
+    // Missing catalog rows and reused IDs are conflicts. The transaction rolls
+    // back the entire restore, including its receipt, on either condition.
+    const constraint = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010"
+      && ["23503", "23505"].includes(String(error.meta?.code));
+    if (error instanceof DeckUndoConflict || constraint) redirect("/decks?deckUndo=unavailable");
+    throw error;
+  }
+  revalidatePath("/decks");
+  revalidatePath('/decks/' + deckId);
+  redirect('/decks/' + deckId);
 }
 
 export async function returnAllCommittedDeckInventory(fd: FormData) {
@@ -744,6 +760,13 @@ export async function updateDeckCard(fd: FormData) {
         }
       }
     }
+    if (ownerPlayerId && quantity < deckCard.quantity) {
+      const stock = await selectedDeckStock(tx, deckId, ownerPlayerId, [deckCard.id]);
+      const committed = [...stock.quantities.values()].reduce((total, copies) => total + copies, 0);
+      if (quantity < committed) {
+        throw new Error(`This row has ${committed} committed copies. Return copies to inventory before lowering the listed quantity.`);
+      }
+    }
     const duplicate = deckCard.cardId
       ? await tx.deckCard.findFirst({
           where: {
@@ -966,6 +989,7 @@ export async function bulkCommitDeckCardsToDeck(fd: FormData) {
   const moves = JSON.parse(raw || "[]") as Array<{
     deckCardId?: string;
     inventoryItemId?: string;
+    sourceRevision?: string;
     quantity?: number;
   }>;
   const validMoves = moves.filter(
@@ -978,7 +1002,6 @@ export async function bulkCommitDeckCardsToDeck(fd: FormData) {
   if (!validMoves.length) throw new Error("No available cards to commit.");
   const { user, deck } = await requireManagedDeck(deckId);
   rejectLeagueInventoryCommitment(deck);
-  rejectLeagueInventoryCommitment(deck);
   if (!deck.ownerUser.playerId) {
     throw new Error("Deck owner is not linked to an inventory owner.");
   }
@@ -990,24 +1013,35 @@ export async function bulkCommitDeckCardsToDeck(fd: FormData) {
     // Lock every source lot up front in a stable order, then commit only
     // copies that no active trade holds.
     const sourceIds = [...new Set(validMoves.map((move) => move.inventoryItemId!))].sort();
-    await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id = ANY(${sourceIds}) ORDER BY id FOR UPDATE`;
-    const reservedBySource = await bulkReservations(tx, sourceIds);
+    const locked = await tx.$queryRaw<Array<{ id: string; updatedAt: Date }>>`
+      SELECT id, "updatedAt" FROM "InventoryItem" WHERE id = ANY(${sourceIds}) ORDER BY id FOR UPDATE
+    `;
+    const revisions = new Map(locked.map(item => [item.id, item.updatedAt.toISOString()]));
+    for (const move of validMoves) {
+      if (move.sourceRevision && move.sourceRevision !== revisions.get(move.inventoryItemId!))
+        throw new Error("A selected copy or its storage section changed. Refresh the deck and review the proposed moves again.");
+    }
+    const changedRows = new Set<string>();
+    const ownerPlayerId = deck.ownerUser.playerId!;
+    const [state, sources, reservedBySource] = await Promise.all([
+      readDeckPrintingState(tx, deckId, ownerPlayerId),
+      tx.inventoryItem.findMany({
+        where: { id: { in: sourceIds }, currentOwnerId: ownerPlayerId, quantity: { gt: 0 } },
+        include: { card: true, location: true },
+      }),
+      bulkReservations(tx, sourceIds),
+    ]);
+    const rowsById = new Map(state.rows.map(row => [row.id, row]));
+    const sourcesById = new Map(sources.map(source => [source.id, source]));
+    const stockById = new Map(state.stock.map(item => [item.id, item]));
+    const committedByRow = new Map(planCommittedDeckPrintings(state.rows, state.stock).map(plan => [plan.rowId, plan.committed]));
     for (const moveInput of validMoves) {
       const quantity = Math.min(999, Number(moveInput.quantity));
-      const [deckCard, source] = await Promise.all([
-        tx.deckCard.findFirst({
-          where: { id: moveInput.deckCardId!, deckId },
-        }),
-        tx.inventoryItem.findFirst({
-          where: {
-            id: moveInput.inventoryItemId!,
-            currentOwnerId: deck.ownerUser.playerId!,
-            quantity: { gt: 0 },
-          },
-          include: { card: true, location: true },
-        }),
-      ]);
+      const deckCard = rowsById.get(moveInput.deckCardId!);
+      const source = sourcesById.get(moveInput.inventoryItemId!);
       if (!deckCard || !source) continue;
+      if (source.location && (!source.location.active || source.location.ownerPlayerId !== deck.ownerUser.playerId))
+        throw new Error("This storage location is unavailable.");
       if (source.location?.kind === InventoryLocationKind.DECK) continue;
       const matchType = matchesDeckCardPrinting(deckCard, {
         id: source.id,
@@ -1017,34 +1051,14 @@ export async function bulkCommitDeckCardsToDeck(fd: FormData) {
         location: source.location,
       });
       if (!matchType) continue;
-      const committedItems = await tx.inventoryItem.findMany({
-        where: {
-          currentOwnerId: deck.ownerUser.playerId!,
-          quantity: { gt: 0 },
-          locationId: deckLocation.id,
-        },
-        include: { card: true, location: true },
-      });
-      const committed = await getDeckRowCommittedQuantity(
-        tx, deck.id, deckCard.id, committedItems,
-      );
+      const committed = committedByRow.get(deckCard.id) ?? 0;
       const quantityToMove = Math.min(
         quantity,
         source.quantity - (reservedBySource.get(source.id) ?? 0),
         Math.max(0, deckCard.quantity - committed),
       );
       if (quantityToMove <= 0) continue;
-      if (matchType === "other") {
-        await tx.deckCard.update({
-          where: { id: deckCard.id },
-          data: {
-            cardId: source.card.id,
-            scryfallId: source.card.scryfallId,
-            oracleId: source.card.oracleId,
-            cardName: source.card.name,
-          },
-        });
-      }
+      if (matchType === "other") changedRows.add(deckCard.id);
       const move = await moveInventoryQuantityWithinTransaction(tx, {
         inventoryItemId: source.id,
         toLocationId: deckLocation.id,
@@ -1079,9 +1093,18 @@ export async function bulkCommitDeckCardsToDeck(fd: FormData) {
         ),
         reason: `Bulk committed ${quantityToMove} ${source.card.name} to ${deck.name}.`,
       });
+      committedByRow.set(deckCard.id, committed + quantityToMove);
+      source.quantity = move.sourceAfterQuantity;
+      stockById.set(move.destinationInventoryItemId, {
+        id: move.destinationInventoryItemId, cardId: source.cardId, card: source.card, quantity: move.destinationAfterQuantity,
+      });
+    }
+    if (changedRows.size) {
+      const stock = [...stockById.values()].sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+      await syncCommittedDeckPrintings(tx, deckId, ownerPlayerId, [...changedRows], { rows: state.rows, stock });
     }
     await recordInventoryAuditMany({ tx, entries: auditLogs });
-  });
+  }, { timeout: 30_000, maxWait: 10_000 });
   revalidatePath(`/decks/${deckId}`);
   revalidatePath("/inventory");
   revalidatePath("/locations");
