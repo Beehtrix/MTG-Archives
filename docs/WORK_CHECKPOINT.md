@@ -1,6 +1,6 @@
 ## Current - Login password verification, December 12, 2026
 
-Sole laptop worker on fix/1150-login-password-check from 2c596fcc for #1150. Unknown and disabled accounts run the same password comparison path as a wrong password, using a fixed hash at the ordinary account work factor. The session transaction still rechecks active status and the stored hash. Individual review and current-head CI are pending.
+Sole laptop worker on fix/1150-login-password-check from 2c596fcc for #1150. Unknown and disabled accounts run the same password comparison path as a wrong password, using a fixed hash at the ordinary account work factor. The session transaction still rechecks active status and the stored hash. On desktop and phone, missing, disabled and wrong-password attempts displayed the same failure. A valid account reached the dashboard. Nine focused tests passed. The cumulative review also verified Secure session and admin-mode cookies over local HTTPS. Current-head checks and individual review are tracked in PR #1263.
 
 ## Current - Commander League 2027, December 10, 2026
 
