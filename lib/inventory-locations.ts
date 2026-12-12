@@ -132,7 +132,9 @@ export async function getLocationsForOwner(
   return withLocationPaths(locations);
 }
 
-async function assertValidLocationParent(
+export class LocationParentValidationError extends Error {}
+
+export async function assertValidLocationParent(
   prisma: PrismaClient | Prisma.TransactionClient,
   input: {
     ownerPlayerId: string;
@@ -144,7 +146,7 @@ async function assertValidLocationParent(
   const parentLocationId = input.parentLocationId || null;
   if (!parentLocationId) return null;
   if (parentLocationId === input.locationId)
-    throw new Error("A location cannot be its own parent.");
+    throw new LocationParentValidationError("A location cannot be its own parent.");
 
   const ownerLocations = await prisma.inventoryLocation.findMany({
     where: { ownerPlayerId: input.ownerPlayerId },
@@ -161,26 +163,26 @@ async function assertValidLocationParent(
     ownerLocations.map((location) => [location.id, location]),
   );
   const parent = byId.get(parentLocationId);
-  if (!parent) throw new Error("Parent location not found for this owner.");
+  if (!parent) throw new LocationParentValidationError("Parent location not found for this owner.");
   if (
     parent.kind !== InventoryLocationKind.NORMAL ||
     parent.systemManaged ||
     parent.normalizedName === "unassigned"
   ) {
-    throw new Error("Choose an ordinary inventory location as the parent.");
+    throw new LocationParentValidationError("Choose an ordinary inventory location as the parent.");
   }
   if (!parent.active && parent.id !== input.preservedInactiveParentId)
-    throw new Error("An inactive location cannot be a parent.");
+    throw new LocationParentValidationError("An inactive location cannot be a parent.");
 
   const visited = new Set<string>();
   let current: typeof parent | undefined = parent;
   while (current) {
     if (current.id === input.locationId)
-      throw new Error(
+      throw new LocationParentValidationError(
         "A location cannot be moved beneath one of its descendants.",
       );
     if (visited.has(current.id))
-      throw new Error("The location hierarchy contains a cycle.");
+      throw new LocationParentValidationError("The location hierarchy contains a cycle.");
     visited.add(current.id);
     current = current.parentLocationId
       ? byId.get(current.parentLocationId)
@@ -238,7 +240,7 @@ export async function createLocation(
 }
 
 export async function updateLocation(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   input: {
     id: string;
     ownerPlayerId: string;

@@ -48,7 +48,9 @@ test("locations page uses shared type dropdowns and create-new type input", asyn
 
   assert.match(source, /prisma\.locationType\.findMany/);
   assert.match(source, /isReservedLocationTypeName/);
-  assert.match(source, /locationTypeNameFromForm\(prisma, fd,/);
+  const create = source.slice(source.indexOf("async function createLocationAction"), source.indexOf("async function updateLocationAction"));
+  const update = source.slice(source.indexOf("async function updateLocationAction"), source.indexOf("async function restoreParentAction"));
+  for (const action of [create, update]) assert.match(action, /locationTypeNameFromForm\(tx, fd,/);
   assert.match(source, /name="type"/);
   assert.match(source, /name="newType"/);
   assert.match(source, /Or create type/);
