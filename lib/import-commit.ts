@@ -239,7 +239,7 @@ async function commitImportChunk(
       currentItem.parsedCondition || parsedRow.condition,
     );
     const rowLocation = parsedRow.locationName ? byName.get(normalizeLocationName(parsedRow.locationName)) : null;
-    const unavailable = review.missing.get(item.id);
+    const unavailable = review.missing.get(currentItem.id);
     const locationId = rowLocation?.id ?? defaultLocation.id;
     const locationSection = normalizeLocationSection(
       parsedRow.locationSection ?? defaultLocationSection,
