@@ -135,7 +135,9 @@ export function CardHuntActionDialog({
         signal: AbortSignal.timeout(30000),
       });
       const data = await response.json();
-      const closed = response.status === 409 && data.status === "REJECTED" && verifiedHuntOutcome(data, value.input);
+      const closed = response.status === 409 && data.status === "REJECTED";
+      if (closed && !verifiedHuntOutcome(data, value.input))
+        throw Error("The returned outcome could not be verified. Check the same confirmation.");
       if (!response.ok && !closed) {
         if (data.definite && (!wasPending || data.outcomeKnown)) {
           onFreeze(null);

@@ -1,6 +1,6 @@
 ## Current - Ordinary stock in Card Hunt, Bulk Cleanup and Give, December 12, 2026
 
-Sole laptop worker on fix/1170-ordinary-stock-plans from 2c596fcc for #1170. The ordinary planners and handoff confirmations share the season-stock exclusion. A definite database integrity refusal closes its request, while ambiguous transport errors keep their existing retry behavior. Linked #1196 is separate Inventory editor work. Real database coverage includes season storage, tracked copies and replay of a rejected handoff. Local review, current-head CI and individual merge approval are pending.
+Sole laptop worker on fix/1170-ordinary-stock-plans from 2c596fcc for #1170. The ordinary planners and handoff confirmations share the season-stock exclusion. A definite database integrity refusal closes its request, while ambiguous transport errors keep their existing retry behavior. Linked #1196 is separate Inventory editor work. Real database coverage includes season storage, tracked copies and replay of a rejected handoff. Cumulative local build 9cdeeadf on port 13821 passed PostgreSQL Give and League fixtures and desktop/phone review. Four ordinary copies were available, three were still needed and no protected lots appeared. The final dialog also keeps an unmatched rejection receipt pending. Hosted checks and individual merge approval are tracked in PR #1244.
 
 ## Current - Commander League 2027, December 10, 2026
 
