@@ -1,3 +1,4 @@
+import { browserWriteError } from "@/lib/browser-request";
 import { leagueDeckOwnershipWarnings } from "@/lib/league-deck-ownership";
 import { prisma } from "@/lib/prisma";
 import { NextRequest } from "next/server";
@@ -18,6 +19,8 @@ function cleanResolutionPolicy(value: unknown): DeckImportResolutionPolicy {
 }
 
 export async function POST(request: NextRequest) {
+  const requestError = browserWriteError(request, true);
+  if (requestError) return requestError;
   const user = await requireLogin();
   const body = await request.json().catch(() => ({}));
   const deckId = typeof body.deckId === "string" ? body.deckId : "";

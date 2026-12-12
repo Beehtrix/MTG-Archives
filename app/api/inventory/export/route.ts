@@ -1,3 +1,4 @@
+import { browserWriteError } from "@/lib/browser-request";
 import { NextRequest } from "next/server";
 import path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -333,6 +334,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const requestError = browserWriteError(request);
+  if (requestError) return requestError;
   const formData = await request.formData();
   const params = new URLSearchParams(String(formData.get("filterQuery") || ""));
   params.set("scope", "selection");

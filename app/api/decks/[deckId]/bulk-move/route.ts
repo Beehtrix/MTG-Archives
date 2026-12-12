@@ -1,3 +1,4 @@
+import { browserWriteError } from "@/lib/browser-request";
 import { selectedDeckStock } from "@/lib/deck-committed-printings";
 import { lockWritableDeck, DeckTradeWriteError } from "@/lib/deck-write-fence";
 import { DeckSection } from "@prisma/client";
@@ -14,6 +15,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ deckId: string }> },
 ) {
+  const requestError = browserWriteError(request, true);
+  if (requestError) return requestError;
   const user = await requireLogin();
   const scope = await getAccessScope(user);
   const { deckId } = await params;
