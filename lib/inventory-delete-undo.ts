@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type InventoryItem, type PrismaClient } from "@prisma/client";
-import { lockAndReadInventoryCapacity } from "./inventory-capacity";
+import { readScannerCapacity } from "./scanner-capacity";
 import { activeDeckTradeStatuses, lockWritableDeck } from "./deck-write-fence";
 import { InventoryDeleteUndoError, captureInventoryLinks, restoreInventoryLinks, type DetachedLinks } from "./inventory-delete-links";
 
@@ -105,8 +105,8 @@ async function checkDestination(tx: Tx, lot: Pick<StoredLot, "locationId" | "loc
     throw new InventoryDeleteUndoError(unavailable);
   }
   if (location.kind === "NORMAL" && !location.systemManaged) {
-    const capacity = await lockAndReadInventoryCapacity(tx, { locationId: location.id, ownerPlayerId: lot.currentOwnerId, section: lot.locationSection });
-    if ((capacity.totalCapacity !== null && capacity.totalQuantity + locationQuantity > capacity.totalCapacity)
+    const capacity = await readScannerCapacity(tx, { locationId: location.id, ownerPlayerId: lot.currentOwnerId, section: lot.locationSection });
+    if ((capacity.totalCapacity !== null && capacity.totalQuantity + capacity.pendingTotal + locationQuantity > capacity.totalCapacity)
       || (capacity.remaining !== null && capacity.remaining < lot.quantity)) throw new InventoryDeleteUndoError("The original storage is full.");
   } else if (!expected.deckId) throw new InventoryDeleteUndoError(unavailable);
 }

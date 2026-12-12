@@ -76,7 +76,7 @@ export function LocationContentsDeleteForm({
     <div className="space-y-2 rounded border border-red-900/60 bg-red-950/10 p-2">
       <p className="text-xs text-red-200">
         Delete all {cardCount} cards across {entryCount} inventory entries in{" "}
-        {locationName}. This keeps the location and card metadata.
+        {locationName}. This keeps the location and card metadata. You can undo your latest deletion for five minutes.
       </p>
       <input
         value={confirmText}

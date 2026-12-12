@@ -72,6 +72,7 @@ async function run() {
   const secondLot = await db.inventoryItem.create({ data: {
     id: randomUUID(), currentOwnerId: owner, cardId, condition: "LP", locationId: loc, locationSection: "Lower", quantity: 4,
   } });
+  await db.inventoryLocation.update({ where: { id: loc }, data: { storageLayout: { capacity: 8 } } });
   const sharedTrade = await db.trade.update({ where: { id: tradeId }, data: { requestedInventoryItemId: secondLot.id } });
   for (const scope of ["selected", "matching", "location"] as const) {
     await bulkDeleteInventoryItems(db, { actorUserId: owner, allowedOwnerId: owner, scope,
@@ -86,6 +87,13 @@ async function run() {
     const detached = await db.trade.findUniqueOrThrow({ where: { id: tradeId } });
     assert.equal(detached.offeredInventoryItemId, null);
     assert.equal(detached.requestedInventoryItemId, null);
+    // Each individual lot fits in six available spaces, but the seven copies together do not.
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.acquisitionSession.create({ data: { createdByUserId: owner, ownerPlayerId: owner, locationId: loc,
+        section: "Other", scannerReserved: 2, requestKey: randomUUID(), requestPayload: "fixture", placement: {}, policy: {} } });
+      await restoreDeletedLot(tx, owner, owner, receipt.token);
+    }), /original storage is full/);
+    assert.equal(await db.inventoryItem.count({ where: { locationId: loc } }), 0);
     await undo(receipt.token);
     assert.deepEqual(await lot(), before);
     assert.deepEqual(await db.inventoryItem.findUniqueOrThrow({ where: { id: secondLot.id } }), secondLot);

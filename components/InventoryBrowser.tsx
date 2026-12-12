@@ -1889,18 +1889,18 @@ export function InventoryBrowser({
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveError, setMoveError] = useState("");
   const selectionAnchor = useRef<string | null>(null);
-  const [deleteReview, setDeleteReview] = useState<{ subject: string; typed: boolean; canUndo: boolean } | null>(null);
+  const [deleteReview, setDeleteReview] = useState<{ subject: string; typed: boolean } | null>(null);
   const [deletePhrase, setDeletePhrase] = useState("");
   const deleteDecision = useRef<((confirmed: boolean) => void) | null>(null);
   const deleteDialog = useInventoryModal(Boolean(deleteReview));
   const confirmedDeleteForm = useRef<HTMLFormElement | null>(null);
   useEffect(() => () => deleteDecision.current?.(false), []);
-  const confirmRemoval = useCallback((subject: string, typed = false, canUndo = false) => {
+  const confirmRemoval = useCallback((subject: string, typed = false) => {
     if (deleteDecision.current) return Promise.resolve(false);
     return new Promise<boolean>(resolve => {
       deleteDecision.current = resolve;
       setDeletePhrase("");
-      setDeleteReview({ subject, typed, canUndo });
+      setDeleteReview({ subject, typed });
     });
   }, []);
   function finishRemovalReview(confirmed: boolean) {
@@ -2230,8 +2230,7 @@ export function InventoryBrowser({
         : selectionMode === "all"
           ? `${entriesCount} matching inventory entries containing ${cardsCount} total cards`
           : `${entriesCount} selected inventory entries containing ${cardsCount} total cards`;
-      const singleStack = selectionMode === "selected" && itemIds.length === 1;
-      if (!(await confirmRemoval(subject, entriesCount >= 100 || selectionMode === "all", singleStack))) {
+      if (!(await confirmRemoval(subject, entriesCount >= 100 || selectionMode === "all"))) {
         setMessage("Deletion cancelled.");
         return;
       }
@@ -2264,13 +2263,7 @@ export function InventoryBrowser({
         );
         clearSelection();
         if (input?.itemIds) setSelected(null);
-        if (result.undoAvailable) {
-          const saved = new URL(window.location.href);
-          saved.searchParams.set("stockUndo", "deleted");
-          window.location.replace(saved);
-        } else {
-          router.refresh();
-        }
+        router.refresh();
       } catch {
         setMessage("Could not verify the deletion. Refresh Inventory to check the remaining cards.");
       } finally {
@@ -2734,7 +2727,7 @@ export function InventoryBrowser({
         <dialog ref={deleteDialog} aria-label="Review inventory deletion" className="action-review-dialog space-y-4"
           onCancel={event => { event.preventDefault(); finishRemovalReview(false); }}>
           <h2 className="text-xl font-semibold">Delete inventory?</h2>
-          <p>{deleteReview.canUndo ? `Remove ${deleteReview.subject}? You can undo your latest individual deletion for five minutes.` : `This permanently removes ${deleteReview.subject}.`}</p>
+          <p>Remove {deleteReview.subject}? You can undo your latest deletion for five minutes.</p>
           {deleteReview.typed && <label className="block">Type DELETE to confirm
             <input className={cn(filterInputClass, "mt-1 block w-full")} value={deletePhrase} autoComplete="off"
               onChange={event => setDeletePhrase(event.target.value)} />
@@ -4591,7 +4584,7 @@ export function InventoryBrowser({
                       // Open the review before starting the form action. Its transition
                       // cannot wait on a dialog that is itself part of that transition.
                       event.preventDefault();
-                      if (await confirmRemoval(`${editing.cardName} from inventory`, false, true) && form.isConnected) {
+                      if (await confirmRemoval(`${editing.cardName} from inventory`) && form.isConnected) {
                         confirmedDeleteForm.current = form;
                         form.requestSubmit();
                       }
