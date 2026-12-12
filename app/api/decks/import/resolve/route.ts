@@ -40,16 +40,16 @@ export async function POST(request: NextRequest) {
     );
   }
   const policy = cleanResolutionPolicy(body.policy);
+  const playerId = management?.deck ? management.deck.ownerUser.playerId : user.playerId;
   const resolution = await resolveParsedDecklist(
     body.mode === "resolve-lines" && Array.isArray(body.lines)
       ? (body.lines as DeckImportReviewLine[])
       : parsed,
-    user.playerId,
+    playerId,
     policy,
     leagueId,
   );
   const leagueDeck = management?.deck?.commanderLeagueDeck;
-  const playerId = management?.deck?.ownerUser.playerId;
   if (
     leagueDeck?.league.seasonLocationTypeId &&
     leagueDeck.league.members.length &&
