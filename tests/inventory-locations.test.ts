@@ -1658,7 +1658,7 @@ test("exact page group ordering uses exact-printing keys without reversing the s
   );
 });
 
-test("Unassigned rejects rename and deactivation and repairs a known inactive default in place", async () => {
+test("Unassigned rejects rename and deactivation and preserves a legacy inactive default until explicitly reactivated", async () => {
   const row = { id: "fallback", ownerPlayerId: "owner", parentLocationId: null, name: "Unassigned",
     active: true, normalizedName: "unassigned", kind: "NORMAL", systemManaged: false };
   let writes = 0;
@@ -1676,7 +1676,6 @@ test("Unassigned rejects rename and deactivation and repairs a known inactive de
   assert.equal(writes, 0);
   row.active = false;
   assert.equal((await ensureDefaultLocation(db as any, row.ownerPlayerId)).id, row.id);
-  assert.equal(row.active, true);
-  await ensureDefaultLocation(db as any, row.ownerPlayerId);
-  assert.equal(writes, 1);
+  assert.equal(row.active, false);
+  assert.equal(writes, 0);
 });

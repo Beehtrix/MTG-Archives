@@ -1767,11 +1767,11 @@ export default async function LocationsPage({
                               </select>
                             </label>
                             <label className="flex items-center gap-2 self-end text-sm text-zinc-300">
-                              {isDefaultLocation && <input type="hidden" name="active" value="on" />}
+                              {isDefaultLocation && location.active && <input type="hidden" name="active" value="on" />}
                               <input
                                 type="checkbox"
                                 name="active"
-                                disabled={isDefaultLocation}
+                                disabled={isDefaultLocation && location.active}
                                 defaultChecked={location.active}
                               />{" "}
                               Active

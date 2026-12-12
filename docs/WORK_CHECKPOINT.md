@@ -1,6 +1,6 @@
 ## Current - Default inventory location, December 12, 2026
 
-Sole laptop worker on fix/1131-protect-default-location from 2c596fcc for #1131. The root Unassigned location keeps its name and active state when edited. A known inactive default is reactivated in place. Other settings remain editable. Hosted checks and local desktop/phone qualification are pending.
+Sole laptop worker on fix/1131-protect-default-location from 2c596fcc for #1131. The root Unassigned location keeps its name and active state when edited. A legacy inactive default stays inactive on lookup. An owner can explicitly reactivate it in Manage. The first hosted run caught implicit reactivation during Card Hunt and handoffs. Other settings remain editable. Hosted checks and local desktop/phone qualification are pending.
 
 ## Current - Commander League 2027, December 10, 2026
 

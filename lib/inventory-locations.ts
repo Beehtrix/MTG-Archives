@@ -109,15 +109,7 @@ export async function ensureDefaultLocation(
       normalizedName: "unassigned",
     },
   });
-  if (existing) {
-    if (existing.active === false && !existing.systemManaged && existing.kind === InventoryLocationKind.NORMAL) {
-      return prisma.inventoryLocation.update({
-        where: { id: existing.id, ownerPlayerId, parentLocationId: null, normalizedName: "unassigned" },
-        data: { active: true },
-      });
-    }
-    return existing;
-  }
+  if (existing) return existing;
   return prisma.inventoryLocation.create({
     data: {
       ownerPlayerId,
