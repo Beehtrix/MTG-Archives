@@ -30,7 +30,7 @@ import {
   removeDeckCard,
   updateDeckCard,
 } from "@/app/decks/actions";
-import { deckSectionLabel } from "@/lib/decks";
+import { deckSectionLabel, deckTotalQuantity } from "@/lib/decks";
 import { deckCommitSourceLabel } from "@/lib/deck-commit-source";
 import type { DeckCardSearchResult } from "@/lib/deck-search";
 import { DeckPrintingChooser } from "@/components/DeckPrintingChooser";
@@ -459,6 +459,7 @@ export function DeckListEditor({
   actionControls,
   defaultGroupMode = "type",
   showPrivateInventory = false,
+  showOwnership = showPrivateInventory,
   returnLocations = [],
   cardSearchEndpoint = "/api/decks/card-search",
 }: {
@@ -469,6 +470,7 @@ export function DeckListEditor({
   actionControls?: ReactNode;
   defaultGroupMode?: DeckGroupMode;
   showPrivateInventory?: boolean;
+  showOwnership?: boolean;
   returnLocations?: DeckReturnLocation[];
   cardSearchEndpoint?: string;
 }) {
@@ -590,7 +592,7 @@ export function DeckListEditor({
     (total, row) => total + row.committedQuantity,
     0,
   );
-  const totalQuantity = rows.reduce((total, row) => total + row.quantity, 0);
+  const totalQuantity = deckTotalQuantity(rows);
   const exactOwnedQuantity = rows.reduce(
     (total, row) => total + Math.min(row.quantity, row.exactOwned),
     0,
@@ -1193,7 +1195,7 @@ export function DeckListEditor({
             </select>
           </label>
           <div className="pb-2 text-sm text-stone-400">
-            {rows.reduce((total, row) => total + row.quantity, 0)} cards ·{" "}
+            {totalQuantity} cards ·{" "}
             {rows.length} rows
           </div>
         </div>
@@ -1221,6 +1223,7 @@ export function DeckListEditor({
         <DeckPreviewRail
           row={previewRow}
           showLocations={showPrivateInventory}
+          showOwnership={showOwnership}
         />
         {viewMode === "compact" ? (
           <CompactDeckView
@@ -1236,6 +1239,7 @@ export function DeckListEditor({
             toggleSelected={toggleSelected}
             previewOwned={(rowId) => loadPreview("owned", [rowId])}
             previewCheapest={(rowId) => loadPreview("cheapest", [rowId])}
+            showOwnership={showOwnership}
             showPrivateInventory={showPrivateInventory}
             returnLocations={returnLocations}
           />
@@ -1253,6 +1257,7 @@ export function DeckListEditor({
             toggleSelected={toggleSelected}
             previewOwned={(rowId) => loadPreview("owned", [rowId])}
             previewCheapest={(rowId) => loadPreview("cheapest", [rowId])}
+            showOwnership={showOwnership}
             showPrivateInventory={showPrivateInventory}
             returnLocations={returnLocations}
           />
@@ -1271,6 +1276,7 @@ export function DeckListEditor({
             previewOwned={(rowId) => loadPreview("owned", [rowId])}
             previewCheapest={(rowId) => loadPreview("cheapest", [rowId])}
             mode={viewMode}
+            showOwnership={showOwnership}
             showPrivateInventory={showPrivateInventory}
             returnLocations={returnLocations}
           />
@@ -1331,14 +1337,17 @@ type DeckViewProps = {
   previewOwned: (rowId: string) => void;
   previewCheapest: (rowId: string) => void;
   showPrivateInventory: boolean;
+  showOwnership: boolean;
   returnLocations: DeckReturnLocation[];
 };
 
 function DeckPreviewRail({
   row,
   showLocations,
+  showOwnership,
 }: {
   row: DeckEditorRow | null;
+  showOwnership: boolean;
   showLocations: boolean;
 }) {
   if (!row) {
@@ -1385,16 +1394,16 @@ function DeckPreviewRail({
               value={`${row.committedToThisDeck}/${row.quantity}`}
             />
           ) : null}
-          <PreviewDetail
+          {showOwnership && <PreviewDetail
             label="Available"
             value={`${row.available} total · ${row.availableExact} exact · ${row.availableOther} other`}
-          />
+          />}
           {showLocations && row.locationSummary ? (
             <PreviewDetail label="Locations" value={row.locationSummary} />
           ) : null}
         </div>
         <div className="flex flex-wrap gap-1">
-          {listStatusBadges(row, showLocations)}
+          {showOwnership && listStatusBadges(row, showLocations)}
         </div>
         {row.notes ? (
           <p className="rounded border border-[#2a332d] bg-[#0d1210] p-2 text-xs text-stone-400">
@@ -1492,10 +1501,10 @@ function CompactDeckRow({
         {row.cardName}
       </button>
       <div className="flex items-center gap-1">
-        <span
+        {props.showOwnership && <span
           className={cn("h-2 w-2 rounded-full", ownedTone)}
           title={ownedStatus}
-        />
+        />}
         {props.showPrivateInventory && !fullyCommitted ? (
           <span
             className={cn(
@@ -1569,7 +1578,7 @@ function TextDeckView(props: DeckViewProps) {
                   <th className="px-2 py-1.5">Mana</th>
                   <th className="px-2 py-1.5">Type</th>
                   <th className="px-2 py-1.5">Section</th>
-                  <th className="px-2 py-1.5">Owned</th>
+                  {props.showOwnership && <th className="px-2 py-1.5">Owned</th>}
                   {props.showPrivateInventory ? (
                     <th className="px-2 py-1.5">Commit</th>
                   ) : null}
@@ -1646,9 +1655,9 @@ function TextDeckRow({
       <td className="whitespace-nowrap px-2 py-1.5 text-xs text-stone-300">
         {deckSectionLabel(row.section)}
       </td>
-      <td className="px-2 py-1.5">
+      {props.showOwnership && <td className="px-2 py-1.5">
         {listOwnershipBadge(row, props.showPrivateInventory)}
-      </td>
+      </td>}
       {props.showPrivateInventory ? (
         <td className="px-2 py-1.5">{listCommitmentBadge(row)}</td>
       ) : null}
@@ -1717,7 +1726,7 @@ function VisualDeckView(props: DeckViewProps & { mode: "grid" | "spoiler" }) {
                     </div>
                   </button>
                   <div className="mt-2 flex flex-wrap gap-1">
-                    {listStatusBadges(row, props.showPrivateInventory)}
+                    {props.showOwnership && listStatusBadges(row, props.showPrivateInventory)}
                   </div>
                   <div className="mt-2">
                     <CardActions
