@@ -312,6 +312,8 @@ jobs:
         run: npx tsx scripts/verify-card-name-search.ts
       - name: Scryfall refresh preserves Pricing projections in both writer orders
         run: npx tsx scripts/verify-card-price-preservation.ts
+      - name: Import review pagination, filters and batch-wide counts
+        run: npx tsx scripts/verify-import-review-pages.ts
       - name: Real database concurrency, rollback, retry, audit and undo checks
         run: npx tsx scripts/verify-import-commit.ts
       - name: Indexed inventory text, face fallbacks and ownership

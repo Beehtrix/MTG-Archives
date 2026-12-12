@@ -1300,6 +1300,7 @@ model ImportBatchItem {
 
   @@index([inventoryItemId])
   @@index([importBatchId, rowNumber, id])
+  @@index([importBatchId, status])
 }
 
 model ImportResolutionAttempt {
@@ -1318,6 +1319,8 @@ model ImportResolutionAttempt {
   matchedCardPrintingId String?
   candidatesJson        Json?
   errorJson             Json?
+
+  @@index([importBatchItemId, attemptedAt])
 }
 
 model Trade {

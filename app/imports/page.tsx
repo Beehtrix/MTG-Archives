@@ -30,15 +30,12 @@ import { ImportProgressPanel } from "@/components/ImportProgressPanel";
 import { SingleCardInventoryAdd } from "@/components/SingleCardInventoryAdd";
 import { ImportResolverDialog } from "@/components/ImportResolverDialog";
 import { InventoryExportForm } from "@/components/InventoryExportForm";
-import { calculateImportProgress } from "@/lib/import-progress";
+import { importProgressFromCounts } from "@/lib/import-progress";
 import {
-  filterImportReviewItems,
   importRowParseError,
-  getImportReviewBucket,
   getImportReviewSummary,
   importReviewFilters,
   importableStatuses,
-  isImportItemReadyToCommit,
   normalizeImportReviewFilter,
 } from "@/lib/import-review";
 import {
@@ -112,6 +109,7 @@ function buildImportReviewUrl(
   batchId: string,
   options: {
     status?: string;
+    page?: number;
     q?: string;
     resolveItemId?: string | null;
     resolverQ?: string | null;
@@ -121,6 +119,7 @@ function buildImportReviewUrl(
   if (options.status && options.status !== "all")
     query.set("status", options.status);
   if (options.q) query.set("q", options.q);
+  if (options.page && options.page > 1) query.set("page", String(options.page));
   if (options.resolveItemId) query.set("resolveItemId", options.resolveItemId);
   if (options.resolverQ) query.set("resolverQ", options.resolverQ);
   return `/imports?${query.toString()}`;
@@ -129,6 +128,7 @@ function buildImportReviewUrl(
 function getReturnReviewOptions(fd: FormData) {
   return {
     status: String(fd.get("returnStatus") || ""),
+    page: Number(fd.get("returnPage") || 1),
     q: String(fd.get("returnQ") || ""),
   };
 }
@@ -764,34 +764,30 @@ export default async function ImportsPage({
     redirect(fallbackRows ? `${url}&fallbackRows=${fallbackRows}` : url);
   }
 
-  const selectedBatch = params.batchId
-    ? await prisma.importBatch.findUnique({
-        where: { id: params.batchId },
-        include: {
-          selectedPlayer: true,
-          resolutionJobs: {
-            orderBy: { createdAt: "desc" },
-            take: 1,
-          },
-          items: {
-            include: {
-              cardPrinting: true,
-              resolutionAttempts: {
-                orderBy: { attemptedAt: "desc" },
-                take: 10,
-              },
-            },
-            orderBy: { rowNumber: "asc" },
-          },
-        },
-      })
-    : null;
-  if (
-    selectedBatch &&
-    !isAdmin &&
-    selectedBatch.selectedPlayerId !== userWithPlayer?.playerId
-  )
-    redirect("/imports");
+  const activeReviewFilter = normalizeImportReviewFilter(params.status);
+  const reviewSearch = String(params.q || "").trim();
+  const batchId = params.batchId;
+  const selection = batchId ? await prisma.$transaction(async tx => {
+    const batch = await tx.importBatch.findUnique({where: {id: batchId}, include: {
+      selectedPlayer: true, resolutionJobs: {orderBy: {createdAt: "desc"}, take: 1},
+    }});
+    if (!batch) return null;
+    if (!isAdmin && batch.selectedPlayerId !== userWithPlayer?.playerId) redirect("/imports");
+    const review = await readImportReviewPage(tx, batch.id, activeReviewFilter, reviewSearch,
+      Number(params.page || 1), params.resolveItemId);
+    return {batch, review};
+  }, {isolationLevel: "RepeatableRead", timeout: 30_000}) : null;
+  const selectedBatch = selection?.batch;
+  const review = selection?.review;
+  const workspaceView = selectedBatch
+    ? "review"
+    : params.exportTools === "1"
+      ? "export"
+      : params.singleCardAdded === "1"
+        ? "add"
+        : ["add", "export", "history"].includes(params.view ?? "")
+          ? params.view!
+          : "csv";
   const historyWhere = isAdmin
     ? {}
     : { selectedPlayerId: userWithPlayer?.playerId ?? "__none__" };
@@ -799,51 +795,46 @@ export default async function ImportsPage({
   const historySize = listPageSize(params.pageSize, user.listPageSize ?? 25);
   const historyPage = listPageInfo(viewingHistory ? await prisma.importBatch.count({ where: historyWhere }) : 0,
     listPage(params.page), historySize);
-  const history = await prisma.importBatch.findMany({
+  const showHistory = workspaceView === "csv" || workspaceView === "history";
+  const history = showHistory ? await prisma.importBatch.findMany({
     where: historyWhere,
     include: {
       selectedPlayer: true,
-      items: { select: { status: true } },
+      _count: { select: { items: { where: {status: {in: ["resolved", "manually_resolved", "changed"]}} } } },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     skip: viewingHistory ? (historyPage.page - 1) * historySize : 0,
     take: viewingHistory ? historySize : 25,
-  });
+  }) : [];
   const latestImportedBatch = isAdmin && viewingHistory ? await prisma.importBatch.findFirst({
     where: { ...historyWhere, status: { in: ["IMPORTED", "imported"] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, filename: true },
   }) : null;
 
-  const selectedItems = selectedBatch?.items ?? [];
-  const activeReviewFilter = normalizeImportReviewFilter(params.status);
-  const reviewSearch = String(params.q || "").trim();
-  const filteredItems = filterImportReviewItems(
-    selectedItems,
-    activeReviewFilter,
-    reviewSearch,
-  );
+  const filteredItems = review?.items ?? [];
+  const reviewPage = review?.pagination.page ?? 1;
   const manualDefaultLocation = userWithPlayer?.playerId
     ? await ensureDefaultLocation(prisma, userWithPlayer.playerId)
     : null;
-  const manualLocations = userWithPlayer?.playerId
-    ? (await getLocationsForOwner(prisma, userWithPlayer.playerId)).filter(
+  const manualOwnerId = workspaceView === "add" ? userWithPlayer?.playerId : null;
+  const manualLocations = manualOwnerId
+    ? (await getLocationsForOwner(prisma, manualOwnerId)).filter(
         (location) =>
           location.active &&
           location.kind === InventoryLocationKind.NORMAL &&
           !location.systemManaged,
       )
     : [];
-  const manualSectionSuggestions = userWithPlayer?.playerId
+  const manualSectionSuggestions = manualOwnerId
     ? (
-        await prisma.inventoryItem.findMany({
+        await prisma.inventoryItem.groupBy({
+          by: ["locationSection"],
           where: {
-            currentOwnerId: userWithPlayer.playerId,
+            currentOwnerId: manualOwnerId,
             locationSection: { not: null },
             quantity: { gt: 0 },
           },
-          select: { locationSection: true },
-          distinct: ["locationSection"],
           orderBy: { locationSection: "asc" },
         })
       ).flatMap((item) => (item.locationSection ? [item.locationSection] : []))
@@ -853,7 +844,7 @@ export default async function ImportsPage({
     : userWithPlayer?.playerId
       ? [userWithPlayer.playerId]
       : [];
-  const exportLocationRows = exportOwnerIds.length
+  const exportLocationRows = workspaceView === "export" && exportOwnerIds.length
     ? await prisma.inventoryLocation.findMany({
         where: {
           ownerPlayerId: { in: exportOwnerIds },
@@ -902,26 +893,26 @@ export default async function ImportsPage({
       )
     : [];
   const locationReview = reviewImportLocations(
-    selectedItems.filter(isImportItemReadyToCommit), locationsForSelectedOwner,
+    selectedBatch ? await readUnavailableImportLocations(prisma, selectedBatch.id, locationsForSelectedOwner) : [],
+    locationsForSelectedOwner,
   );
   const unavailableNames = [...new Set(locationReview.missing.values())];
   const listedNames = unavailableNames.slice(0, 5).join(", ");
   const otherNames = unavailableNames.length > 5 ? ` and ${unavailableNames.length - 5} more` : "";
   const selectedOwnerSectionSuggestions = selectedBatch
     ? (
-        await prisma.inventoryItem.findMany({
+        await prisma.inventoryItem.groupBy({
+          by: ["locationSection"],
           where: {
             currentOwnerId: selectedBatch.selectedPlayerId,
             locationSection: { not: null },
             quantity: { gt: 0 },
           },
-          select: { locationSection: true },
-          distinct: ["locationSection"],
           orderBy: { locationSection: "asc" },
         })
       ).flatMap((item) => (item.locationSection ? [item.locationSection] : []))
     : [];
-  const summary = getImportReviewSummary(selectedItems);
+  const summary = review?.summary ?? getImportReviewSummary([]);
   const importStorageLocations = await getStorageLocations(
     prisma,
     locationsForSelectedOwner,
@@ -930,26 +921,10 @@ export default async function ImportsPage({
     prisma,
     manualLocations,
   );
-  const filterCounts = {
-    all: selectedItems.length,
-    resolved: filterImportReviewItems(selectedItems, "resolved").length,
-    "needs-review": filterImportReviewItems(selectedItems, "needs-review")
-      .length,
-    unresolved: filterImportReviewItems(selectedItems, "unresolved").length,
-    failed: filterImportReviewItems(selectedItems, "failed").length,
-    skipped: filterImportReviewItems(selectedItems, "skipped").length,
-    committed: filterImportReviewItems(selectedItems, "committed").length,
-  };
-  const unresolvedCount =
-    summary.needsReview + summary.unresolved + summary.failed;
-  const firstProblemItem = selectedItems.find((item) =>
-    ["needs-review", "unresolved", "failed"].includes(
-      getImportReviewBucket(item),
-    ),
-  );
-  const resolverItem = params.resolveItemId
-    ? selectedItems.find((item) => item.id === params.resolveItemId)
-    : null;
+  const filterCounts = review?.filterCounts;
+  const unresolvedCount = summary.needsReview + summary.unresolved + summary.failed;
+  const firstProblemItem = review?.firstProblemItem;
+  const resolverItem = review?.resolverItem;
   const resolverParsed = resolverItem?.parsedRowJson as ParsedRow | undefined;
   const resolverQuery = resolverParsed
     ? buildResolverQuery(resolverParsed, params.resolverQ)
@@ -959,7 +934,7 @@ export default async function ImportsPage({
       ? await searchLocalThenScryfallCards(resolverQuery)
       : { cards: [], message: "" };
   const resolverResults = resolverSearch.cards;
-  const maintenanceSummary = isAdmin
+  const maintenanceSummary = workspaceView === "history" && isAdmin
     ? {
         previewFailed: await prisma.importBatch.count({
           where: {
@@ -985,43 +960,9 @@ export default async function ImportsPage({
         }),
       }
     : null;
-  const undoPreview = selectedBatch
-    ? {
-        totalItems: selectedItems.length,
-        legacySourceRecords: selectedItems.filter((item) =>
-          Boolean(item.pullId),
-        ).length,
-        inventoryDeletes: selectedItems.filter(
-          (item) =>
-            item.status === "imported" &&
-            item.createdNewInventoryItem &&
-            item.beforeQuantity === 0 &&
-            item.inventoryItemId,
-        ).length,
-        quantityReductions: selectedItems.filter(
-          (item) =>
-            item.status === "imported" &&
-            item.updatedExistingInventoryItem &&
-            item.inventoryItemId,
-        ).length,
-        cannotUndo: selectedItems.filter(
-          (item) =>
-            item.status === "imported" &&
-            (Boolean(item.pullId) ||
-              !item.quantityImported ||
-              item.beforeQuantity === null ||
-              item.beforeQuantity === undefined ||
-              item.afterQuantity === null ||
-              item.afterQuantity === undefined),
-        ).length,
-      }
-    : null;
-  const selectedProgress = selectedBatch
-    ? calculateImportProgress({
-        batchStatus: selectedBatch.status,
-        itemStatuses: selectedItems.map((item) => item.status),
-      })
-    : null;
+  const undoPreview = review?.undoPreview;
+  const selectedProgress = selectedBatch && review
+    ? importProgressFromCounts(selectedBatch.status, review.statusCounts) : null;
   const selectedResolutionJob = selectedBatch?.resolutionJobs?.[0] ?? null;
   const selectedResolutionJobSnapshot = serializeImportResolutionJob(
     selectedResolutionJob,
@@ -1047,15 +988,6 @@ export default async function ImportsPage({
     ? `/inventory?locationId=${defaultDestinationLocation.id}`
     : "/inventory";
 
-  const workspaceView = selectedBatch
-    ? "review"
-    : params.exportTools === "1"
-      ? "export"
-      : params.singleCardAdded === "1"
-        ? "add"
-        : ["add", "export", "history"].includes(params.view ?? "")
-          ? params.view!
-          : "csv";
   const addedItem = workspaceView === "add" && params.singleCardAdded === "1" && params.addedItem && user.playerId
     ? await prisma.inventoryItem.findFirst({
         where: { id: params.addedItem, currentOwnerId: user.playerId },
@@ -1070,12 +1002,7 @@ export default async function ImportsPage({
     if (addedItem.locationSection) addedFilter.set("locationSection", addedItem.locationSection);
     addedFilter.set("locationSectionMatch", addedItem.locationSection ? "exact" : "empty");
   }
-  const readyCopyCount = selectedItems
-    .filter(isImportItemReadyToCommit)
-    .reduce(
-      (sum, item) => sum + Number((item.parsedRowJson as ParsedRow).quantity),
-      0,
-    );
+  const readyCopyCount = review?.readyCopyCount ?? 0;
   const duplicatePolicy = selectedBatch?.importType.split(":")[1] || "add";
   const duplicateLabel =
     duplicatePolicy === "preview"
@@ -1302,11 +1229,7 @@ export default async function ImportsPage({
               </thead>
               <tbody>
                 {history.map((batch) => {
-                  const manual = batch.items.filter((i) =>
-                    ["resolved", "manually_resolved", "changed"].includes(
-                      i.status,
-                    ),
-                  ).length;
+                  const manual = batch._count.items;
                   return (
                     <tr
                       key={batch.id}
@@ -1613,6 +1536,7 @@ export default async function ImportsPage({
           <div className="flex flex-wrap gap-2 text-sm">
             <form action={startImportResolutionJob}>
               <input type="hidden" name="batchId" value={selectedBatch.id} />
+              <input type="hidden" name="returnPage" value={reviewPage} />
               <input
                 type="hidden"
                 name="returnStatus"
@@ -1638,6 +1562,7 @@ export default async function ImportsPage({
             {selectedResolutionJob &&
             isActiveImportResolutionStatus(selectedResolutionJob.status) ? (
               <form action={cancelResolutionJobAction}>
+                <input type="hidden" name="returnPage" value={reviewPage} />
                 <input
                   type="hidden"
                   name="returnStatus"
@@ -1661,7 +1586,7 @@ export default async function ImportsPage({
               <a
                 className="border px-3 py-2"
                 href={buildImportReviewUrl(selectedBatch.id, {
-                  status: activeReviewFilter,
+                  page: reviewPage, status: activeReviewFilter,
                   q: reviewSearch,
                   resolveItemId: firstProblemItem.id,
                 })}
@@ -1768,7 +1693,7 @@ export default async function ImportsPage({
               aria-label="Import row status filters"
             >
               {importReviewFilters.map((filter) => {
-                const count = filterCounts[filter.key];
+                const count = (filterCounts?.[filter.key] ?? 0);
                 const active = activeReviewFilter === filter.key;
                 return (
                   <a
@@ -1797,10 +1722,9 @@ export default async function ImportsPage({
                 Needs review / unresolved only
               </a>
             </div>
-            <p className="text-sm text-[var(--app-muted)]">
-              Showing {filteredItems.length} of {selectedItems.length} parsed
-              rows.
-            </p>
+            {review && <ServerListPagination label="Import rows" path="/imports"
+              query={{batchId: selectedBatch.id, status: activeReviewFilter === "all" ? undefined : activeReviewFilter, q: reviewSearch || undefined}}
+              page={review.pagination} />}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -1897,7 +1821,7 @@ export default async function ImportsPage({
                         <a
                           className="block underline"
                           href={buildImportReviewUrl(selectedBatch.id, {
-                            status: activeReviewFilter,
+                            page: reviewPage, status: activeReviewFilter,
                             q: reviewSearch,
                             resolveItemId: item.id,
                           })}
@@ -1911,6 +1835,7 @@ export default async function ImportsPage({
                             value={selectedBatch.id}
                           />
                           <input type="hidden" name="itemId" value={item.id} />
+                          <input type="hidden" name="returnPage" value={reviewPage} />
                           <input
                             type="hidden"
                             name="returnStatus"
@@ -1939,6 +1864,7 @@ export default async function ImportsPage({
                                 name="itemId"
                                 value={item.id}
                               />
+                              <input type="hidden" name="returnPage" value={reviewPage} />
                               <input
                                 type="hidden"
                                 name="returnStatus"
@@ -1965,6 +1891,7 @@ export default async function ImportsPage({
                                 name="itemId"
                                 value={item.id}
                               />
+                              <input type="hidden" name="returnPage" value={reviewPage} />
                               <input
                                 type="hidden"
                                 name="returnStatus"
@@ -2088,6 +2015,7 @@ export default async function ImportsPage({
                 Duplicate policy: {duplicateLabel}. {commitBlockedReason}
               </p>
               <input type="hidden" name="batchId" value={selectedBatch.id} />
+              <input type="hidden" name="returnPage" value={reviewPage} />
               <input
                 type="hidden"
                 name="returnStatus"
@@ -2136,7 +2064,7 @@ export default async function ImportsPage({
 
       {resolverItem && resolverParsed && selectedBatch ? (
         <ImportResolverDialog
-          closeHref={`${buildImportReviewUrl(selectedBatch.id, { status: activeReviewFilter, q: reviewSearch })}#import-row-${resolverItem.id}`}
+          closeHref={`${buildImportReviewUrl(selectedBatch.id, { page: reviewPage, status: activeReviewFilter, q: reviewSearch })}#import-row-${resolverItem.id}`}
         >
           <div className="flex items-start justify-between">
             <div>
@@ -2152,7 +2080,7 @@ export default async function ImportsPage({
             <a
               className="border px-2"
               href={`${buildImportReviewUrl(selectedBatch.id, {
-                status: activeReviewFilter,
+                page: reviewPage, status: activeReviewFilter,
                 q: reviewSearch,
               })}#import-row-${resolverItem.id}`}
             >
@@ -2239,6 +2167,7 @@ export default async function ImportsPage({
             className="border border-[var(--app-border)] rounded p-3 grid md:grid-cols-5 gap-2"
           >
             <input type="hidden" name="itemId" value={resolverItem.id} />
+            <input type="hidden" name="returnPage" value={reviewPage} />
             <input
               type="hidden"
               name="returnStatus"
@@ -2314,6 +2243,7 @@ export default async function ImportsPage({
           >
             <input type="hidden" name="batchId" value={selectedBatch.id} />
             <input type="hidden" name="resolveItemId" value={resolverItem.id} />
+            <input type="hidden" name="page" value={reviewPage} />
             <input type="hidden" name="status" value={activeReviewFilter} />
             <input type="hidden" name="q" value={reviewSearch} />
             <CatalogCardNameInput
@@ -2340,6 +2270,7 @@ export default async function ImportsPage({
                 className="border border-[var(--app-border)] rounded p-2 flex gap-3 items-center"
               >
                 <input type="hidden" name="itemId" value={resolverItem.id} />
+                <input type="hidden" name="returnPage" value={reviewPage} />
                 <input
                   type="hidden"
                   name="returnStatus"

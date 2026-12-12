@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ProgressBar } from "./feedback/ProgressBar";
 
@@ -37,6 +37,10 @@ type ResolutionJobSnapshot = {
   percent: number;
 };
 
+const subscribeToHydration = () => () => {};
+const browserTimeAvailable = () => true;
+const serverTimeAvailable = () => false;
+
 export function ImportProgressPanel({
   batchId,
   initialProgress,
@@ -54,6 +58,7 @@ export function ImportProgressPanel({
     initialResolutionJob ?? null,
   );
   const [failures, setFailures] = useState(0);
+  const useLocalTime = useSyncExternalStore(subscribeToHydration, browserTimeAvailable, serverTimeAvailable);
   const shouldPoll = useMemo(
     () =>
       !progress.terminal || Boolean(resolutionJob && !resolutionJob.terminal),
@@ -167,7 +172,9 @@ export function ImportProgressPanel({
               <span className="text-zinc-400">Last updated</span>
               <div className="font-semibold">
                 {resolutionJob.lastHeartbeatAt
-                  ? new Date(resolutionJob.lastHeartbeatAt).toLocaleTimeString()
+                  ? <time dateTime={resolutionJob.lastHeartbeatAt}>{useLocalTime
+                      ? new Date(resolutionJob.lastHeartbeatAt).toLocaleTimeString()
+                      : new Date(resolutionJob.lastHeartbeatAt).toISOString().slice(11, 19) + " UTC"}</time>
                   : "—"}
               </div>
             </div>
