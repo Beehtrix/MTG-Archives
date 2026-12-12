@@ -1,6 +1,6 @@
 ## Current - Reservations in placement and inventory moves, December 12, 2026
 
-Sole laptop worker on fix/1132-count-held-scanner-space from 2c596fcc for #1132 and #1149. Count other pending batches against parent and section space in acquisition preview and commit, exclude the current batch, and recheck explicit Inventory Fill operations before moving. Local checks, current-head CI and individual approval are pending.
+Sole laptop worker on fix/1132-count-held-scanner-space from 2c596fcc for #1132 and #1149. Count other pending batches against parent and section space in acquisition preview and commit, exclude the current batch, and recheck explicit Inventory Fill operations before moving. PR #1257 passed 13 focused tests. PostgreSQL rejected a stale Fill and preserved the original stock. Both 1366px and 390px showed five available spaces and moved exactly five, leaving 65 stored and 20 held out of 85. The acquisition PostgreSQL suite verified competing reservations, stale previews, own-batch exclusion and overfill confirmation. All ten hosted jobs passed at 2dfddcae after correcting a type incompatibility. The PR records current-head CI. Individual approval is pending.
 
 ## Current - Commander League 2027, December 10, 2026
 
