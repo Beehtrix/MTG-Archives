@@ -1,6 +1,6 @@
 ## Current - Admin Inventory destinations, December 12, 2026
 
-Sole laptop worker on fix/1133-admin-destination-owners from 2c596fcc for #1133. Admin pickers and filter labels distinguish destination owners. Select-all moves count other owners’ matching copies under the movement transaction and report the skipped quantity. Focused database, browser and hosted checks are pending.
+Sole laptop worker on fix/1133-admin-destination-owners from 2c596fcc for #1133. Admin pickers and filter labels distinguish destination owners. Select-all moves count other owners’ matching copies under the movement transaction and report the skipped quantity. PR #1258 passed a 1366px and 390px mixed-owner test. Both showed two Box 1 options with the respective owner names. The admin moved the three eligible copies and the receipt reported seven skipped. PostgreSQL verified all seven stayed at the other owner’s source. Filtering to that source alone reported zero moved and seven skipped on each layout. See the PR for exact-head CI and individual approval.
 
 ## Current - Commander League 2027, December 10, 2026
 
