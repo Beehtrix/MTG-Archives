@@ -24,6 +24,8 @@ normal channel before calling the installation ready for ordinary updates.
 Qualification must not silently leave release-specific digests or `sha-*` tags
 in the active normal configuration.
 
+Upgrading an installation with accounts automatically records initial administrator provisioning. A renamed administrator keeps their account, and existing installations can start with `SEED_ADMIN_PASSWORD` unset. A fresh database requires a private temporary seed password before its first startup.
+
 ## One-time repair of an older installed pin
 
 The Portal activation selected immutable images in the installation's private
