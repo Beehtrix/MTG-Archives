@@ -93,9 +93,7 @@ jobs:
       - run: npx prisma migrate deploy
       - name: Install matching PostgreSQL archive tools and isolated file roots
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          bash scripts/ci-postgres-client.sh
           sudo install -d -o "$(id -u)" -g "$(id -g)" /app /app/data /app/data/backups /input /drill
           ln -s "$PWD/node_modules" /app/node_modules
       - name: Actual capture, isolated restore, source mutation and field conservation controls
@@ -134,10 +132,7 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - name: Install matching PostgreSQL archive tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+        run: bash scripts/ci-postgres-client.sh
       - name: Create the separate empty restore target
         run: psql 'postgresql://ci:ci@127.0.0.1:5432/postgres' --set ON_ERROR_STOP=1 --command 'CREATE DATABASE acquisition_capture_restore305'
       - name: Durable upload acknowledgement across actual backup and restore
@@ -322,10 +317,7 @@ jobs:
       - name: Collector deck ownership, tokens and read-only conservation
         run: npx tsx scripts/verify-collector.ts
       - name: Install matching PostgreSQL archive tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+        run: bash scripts/ci-postgres-client.sh
       - name: Read-only pricing queries, event-loop responsiveness and time limits
         run: npx tsx scripts/verify-pricing-db-query.ts
       - name: Combined Card Hunt actions, receipts and physical stock conservation

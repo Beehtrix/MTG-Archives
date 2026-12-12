@@ -1,3 +1,7 @@
+## Current - PostgreSQL recovery CI setup, December 11, 2026
+
+Laptop branch `fix/1210-ci-postgres-client` owns #1210. Two #1208 recovery-job attempts failed before the drill on an unrelated APT index. The recovery and import jobs check all three PostgreSQL 16 client binaries before installing and use the signed Ubuntu archive when installation is necessary. The issue-linked PR records exact-head recovery runs and package setup evidence.
+
 ## Current - Route loading feedback, December 11, 2026
 
 Laptop branch `feature/1166-route-loading-feedback` owns #1166. Scope covers eight named routes and pending feedback for native GET searches, the manual Wishlist submit and Location filters. Check route rendering, browser navigation and form completion in the cumulative local review. Current-head CI, review evidence and merge approval are tracked on the issue-linked PR. Manual Wishlist additions use a same-origin POST and a 303 back to the same filtered list after a committed server action occasionally left the browser waiting after Back.
