@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useState, useSyncExternalStore } from "react";
 import { SubmitButton } from "./feedback/SubmitButton";
 import { filterButtonClass } from "./filterStyles";
 
@@ -14,18 +14,21 @@ export function showCompletedInventoryDeletion(message: string) {
   window.location.reload();
 }
 
+function subscribeToHistory(listener: () => void) {
+  window.addEventListener("popstate", listener);
+  return () => window.removeEventListener("popstate", listener);
+}
+
+function readDeletionMessage() {
+  const message = window.history.state?.inventoryDeletionMessage;
+  return typeof message === "string" ? message : "";
+}
+
 export function InventoryDeleteUndoForm({ receipt, action }: {
   receipt: Receipt | null; action: (form: FormData) => Promise<string>;
 }) {
   const params = useSearchParams();
-  const [completedMessage, setCompletedMessage] = useState("");
-  useEffect(() => {
-    if (params.get("stockUndo") !== "bulk-deleted") return;
-    const { inventoryDeletionMessage, ...state } = window.history.state ?? {};
-    if (typeof inventoryDeletionMessage !== "string") return;
-    setCompletedMessage(inventoryDeletionMessage);
-    window.history.replaceState(state, "", window.location.href);
-  }, [params]);
+  const completedMessage = useSyncExternalStore(subscribeToHistory, readDeletionMessage, () => "");
   const [message, submit] = useActionState(async (_previous: string, form: FormData) => {
     const result = new URL(window.location.href);
     const error = await action(form);
@@ -43,7 +46,7 @@ export function InventoryDeleteUndoForm({ receipt, action }: {
   return <>
     {message ? <p role="status">{message}</p> :
       params.get("stockUndo") === "restored" ? <p role="status">Inventory deletion undone.</p> :
-      params.get("stockUndo") === "bulk-deleted" && completedMessage ? <p role="status">{completedMessage}</p> :
+      params.get("stockUndo") === "bulk-deleted" && receipt && completedMessage ? <p role="status">{completedMessage}</p> :
       params.get("stockUndo") === "deleted" ? <p role="status">Inventory item deleted.</p> : null}
     {receipt && expired !== receipt.token && <form action={submit}>
       <input type="hidden" name="token" value={receipt.token} />

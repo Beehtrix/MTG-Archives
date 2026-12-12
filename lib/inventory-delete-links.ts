@@ -19,7 +19,8 @@ export type DetachedLinks = Record<string, Link[]>;
 // Identifiers come only from the static table above. Values use bound parameters.
 const identifier = (name: string) => Prisma.raw('"' + name + '"');
 
-export async function captureInventoryLinks(tx: Tx, itemIds: string[]) {
+export async function captureInventoryLinks(tx: Tx, items: string | string[]) {
+  const itemIds = typeof items === "string" ? [items] : items;
   const links: DetachedLinks = {};
   for (const { table, columns } of references) {
     const match = columns.map(name => Prisma.sql`r.${identifier(name)} = ANY(${itemIds}::text[])`);
