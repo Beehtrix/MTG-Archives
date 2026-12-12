@@ -134,10 +134,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
         _sum: { quantity: true },
       }))._sum.quantity ?? 0
     : 0;
-  if (!rows.length && skippedOwnerCopies) {
-    return { movedEntries: 0, movedCards: 0, skippedEntries: 0, skippedOwnerCopies, destinationLocationName: destination.name };
-  }
-  if (!rows.length) throw new Error("No matching inventory was found.");
+  if (!rows.length && !skippedOwnerCopies) throw new Error("No matching inventory was found.");
   if (input.selectedQuantities) {
     if (input.quantityLimit !== undefined || !ids ||
         Object.keys(input.selectedQuantities).length !== rows.length ||
