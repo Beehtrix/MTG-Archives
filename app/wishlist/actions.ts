@@ -1,6 +1,7 @@
 "use server";
 
 import { changeWishlistSelection, WishlistSelectionError } from "@/lib/wishlist-bulk";
+import { wishlistDetails } from "@/lib/wishlist-details";
 import { lockWritableDeck } from "@/lib/deck-write-fence";
 import { revalidatePath } from "next/cache";
 import { getAccessScope, requireLogin } from "@/lib/auth";
@@ -27,16 +28,12 @@ export async function addManualWishlistItem(fd: FormData) {
 export async function updateManualWishlistItem(fd: FormData) {
   const user = await requireLogin();
   const id = formString(fd, "wishlistItemId");
-  const quantity = positiveQuantity(fd.get("quantity"));
+  const quantity = fd.has("quantity") ? positiveQuantity(fd.get("quantity")) : undefined;
   await prisma.wishlistItem.updateMany({
     where: { id, ownerUserId: user.id },
     data: {
       quantity,
-      priority: formString(fd, "priority") || null,
-      notes: formString(fd, "notes") || null,
-      desiredFinish: formString(fd, "desiredFinish") || null,
-      desiredCondition: formString(fd, "desiredCondition") || null,
-      desiredLanguage: formString(fd, "desiredLanguage") || null,
+      ...wishlistDetails(fd, "edit"),
     },
   });
   console.info("wishlist_item_updated", {

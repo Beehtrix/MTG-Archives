@@ -446,6 +446,8 @@ jobs:
         run: npx tsx scripts/ci/inventory-stack-reservations.ts
         env:
           DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/inventory_delete_fixture?schema=public&connection_limit=6
+      - name: Wishlist details survive quick-add and partial edits
+        run: npx tsx scripts/ci/manual-wishlist-details.ts
       - name: Deck commits respect active trade reservations and concurrent commits
         run: npx tsx scripts/ci/deck-commit-reservations.ts
       - name: Immediate card handoff ownership, stock, replay and rollback
