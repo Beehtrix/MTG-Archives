@@ -8,8 +8,8 @@ import {
   PrismaClient,
 } from "@prisma/client";
 import {
-  getImportReviewSummary,
-  isImportItemReadyToCommit,
+  importableStatuses,
+  importRowParseError,
 } from "./import-review";
 import {
   ensureDefaultLocation,
@@ -17,6 +17,7 @@ import {
   normalizeLocationSection,
 } from "./inventory-locations";
 import { normalizeInventoryCondition } from "./inventory-condition";
+import { readImportReviewStats, readUnavailableImportLocations } from "./import-review-page";
 import { inventoryAuditAction } from "./inventory-audit";
 import { writeInventoryReceipt } from "./inventory-receipt";
 
@@ -37,6 +38,7 @@ export type CommitImportInput = {
   destinationLocationId?: string;
   destinationLocationSection?: string;
   fallbackConfirmation?: string;
+  reviewedCommittedRows?: number;
 };
 
 export class ImportLocationReviewRequired extends Error {}
@@ -97,217 +99,250 @@ export async function importTransaction<T>(
   }
 }
 
-/** Commit all currently ready rows atomically; review/unresolved rows remain untouched. */
-export async function commitImportBatch(
-  db: PrismaClient,
-  input: CommitImportInput,
-) {
-  return importTransaction(db, async (tx) => {
-    const batch = await tx.importBatch.findUnique({
-      where: { id: input.batchId },
-      include: { items: { orderBy: { rowNumber: "asc" } } },
+// Keep each receipt, audit entry and row status in the same transaction.
+const rowsPerTransaction = 100;
+
+export class ImportCommitInterrupted extends Error {}
+
+async function readCommitBatch(tx: Prisma.TransactionClient, input: CommitImportInput) {
+  const batch = await tx.importBatch.findUnique({where: {id: input.batchId}});
+  if (!batch) throw new Error("Import batch not found.");
+  if (!input.isAdmin && batch.selectedPlayerId !== input.playerId)
+    throw new Error("Not authorized for this import batch.");
+  if (batch.importType.split(":")[1] === "preview")
+    throw new Error("This batch was created as preview only. Upload again with an import duplicate behavior to commit it.");
+  return batch;
+}
+
+export async function commitImportBatch(db: PrismaClient, input: CommitImportInput) {
+  // Freeze the original selection. Newly resolved rows need another confirmation.
+  const plan = await importTransaction(db, async tx => {
+    const batch = await readCommitBatch(tx, input);
+    const where = {importBatchId: batch.id, status: {in: importableStatuses}, cardPrintingId: {not: null}};
+    const rows = await tx.importBatchItem.findMany({where, select: {id: true}, orderBy: [{rowNumber: "asc"}, {id: "asc"}]});
+    const committed = await tx.importBatchItem.count({where: {importBatchId: batch.id, status: "imported"}});
+    if (!rows.length && !committed) throw new Error("No resolved cards are ready to commit.");
+    if (input.reviewedCommittedRows !== undefined && input.reviewedCommittedRows !== committed)
+      throw new ImportCommitInterrupted("The batch changed after this review.");
+    const locations = await tx.inventoryLocation.findMany({
+      where: {ownerPlayerId: batch.selectedPlayerId, active: true, kind: InventoryLocationKind.NORMAL, systemManaged: false},
+      select: {normalizedName: true},
     });
-    if (!batch) throw new Error("Import batch not found.");
-    if (!input.isAdmin && batch.selectedPlayerId !== input.playerId)
-      throw new Error("Not authorized for this import batch.");
-    const duplicateBehavior = batch.importType.split(":")[1] || "add";
-    if (duplicateBehavior === "preview")
-      throw new Error(
-        "This batch was created as preview only. Upload again with an import duplicate behavior to commit it.",
-      );
-    const readyItems = batch.items.filter(isImportItemReadyToCommit);
-    if (!readyItems.length) {
-      if (batch.items.some((item) => item.status === "imported"))
-        return { committedRows: 0, fallbackRows: 0 };
-      throw new Error("No resolved cards are ready to commit.");
-    }
-
-    const defaultLocationIdRaw = input.destinationLocationId || "";
-    const defaultLocationSection = normalizeLocationSection(
-      input.destinationLocationSection,
-    );
-    const defaultLocation = defaultLocationIdRaw
-      ? await tx.inventoryLocation.findFirst({
-          where: {
-            id: defaultLocationIdRaw,
-            ownerPlayerId: batch.selectedPlayerId,
-            active: true,
-            kind: InventoryLocationKind.NORMAL,
-            systemManaged: false,
-          },
-        })
-      : await ensureDefaultLocation(tx, batch.selectedPlayerId);
-    if (
-      !defaultLocation ||
-      !defaultLocation.active ||
-      defaultLocation.kind !== InventoryLocationKind.NORMAL ||
-      defaultLocation.systemManaged
-    )
-      throw new Error("Choose a destination location before committing.");
-
-    const requestedNames = new Set<string>();
-    for (const item of readyItems) {
-      const name = (item.parsedRowJson as ParsedRow).locationName;
-      if (name?.trim()) requestedNames.add(normalizeLocationName(name));
-    }
-    const namedLocations = requestedNames.size ? await tx.inventoryLocation.findMany({
-      where: {
-        ownerPlayerId: batch.selectedPlayerId,
-        normalizedName: { in: [...requestedNames] },
-        active: true, kind: InventoryLocationKind.NORMAL, systemManaged: false,
-      },
-      select: { id: true, normalizedName: true },
-    }) : [];
-    const review = reviewImportLocations(readyItems, namedLocations);
-    if (review.confirmation && review.confirmation !== input.fallbackConfirmation)
+    const missing = await readUnavailableImportLocations(tx, batch.id, locations);
+    const consent = reviewImportLocations(missing, []);
+    if (consent.confirmation && consent.confirmation !== input.fallbackConfirmation)
       throw new ImportLocationReviewRequired("Review the unavailable CSV locations before committing.");
-    const byName = new Map(namedLocations.map(location => [location.normalizedName, location]));
-    let committedRows = 0;
-    let fallbackRows = 0;
-    for (const item of readyItems) {
-      const currentItem = await tx.importBatchItem.findUnique({
-        where: { id: item.id },
-      });
-      if (!currentItem || !isImportItemReadyToCommit(currentItem)) continue;
-      const card = await tx.card.findUnique({
-        where: { id: currentItem.cardPrintingId! },
-      });
-      if (!card) {
-        await tx.importBatchItem.update({
-          where: { id: currentItem.id },
-          data: {
-            status: "error",
-            message: "Selected card printing no longer exists.",
-          },
-        });
-        continue;
-      }
-      const parsedRow = currentItem.parsedRowJson as ParsedRow;
-      const quantity = Number(parsedRow.quantity);
-      if (!Number.isInteger(quantity) || quantity <= 0) {
-        await tx.importBatchItem.update({
-          where: { id: currentItem.id },
-          data: {
-            status: "error",
-            message: "Quantity must be a positive integer.",
-          },
-        });
-        continue;
-      }
-      const foilStatus = (currentItem.parsedFoilStatus ||
-        parsedRow.foilStatus ||
-        "NONFOIL") as FoilStatus;
-      const condition = normalizeInventoryCondition(
-        currentItem.parsedCondition || parsedRow.condition,
+    return {rows, committed, approved: new Map(missing.map(row => [row.id, row.parsedRowJson]))};
+  });
+
+  let committedRows = 0;
+  let fallbackRows = 0;
+  for (let start = 0; start < plan.rows.length; start += rowsPerTransaction) {
+    const ids = plan.rows.slice(start, start + rowsPerTransaction).map(row => row.id);
+    try {
+      const result = await importTransaction(db, tx =>
+        commitImportChunk(tx, input, ids, plan.committed + committedRows, plan.approved),
       );
-      const rowLocation = parsedRow.locationName ? byName.get(normalizeLocationName(parsedRow.locationName)) : null;
-      const unavailable = review.missing.get(item.id);
-      const locationId = rowLocation?.id ?? defaultLocation.id;
-      const locationSection = normalizeLocationSection(
-        parsedRow.locationSection ?? defaultLocationSection,
-      );
-      const language = normalizeInventoryLanguage(parsedRow.language || "EN");
-      const matchingWhere = {
-        currentOwnerId: batch.selectedPlayerId,
-        originalOpenerId: batch.selectedOriginalOpenerId,
-        cardId: currentItem.cardPrintingId!,
-        foil: foilStatus !== FoilStatus.NONFOIL,
-        foilStatus,
-        condition,
-        language,
-        locationId,
-        locationSection,
-        quantity: { gt: 0 },
-      };
-      const createData = {
-        currentOwnerId: batch.selectedPlayerId,
-        originalOpenerId: batch.selectedOriginalOpenerId,
-        cardId: currentItem.cardPrintingId!,
-        quantity,
-        foil: foilStatus !== FoilStatus.NONFOIL,
-        foilStatus,
-        condition,
-        acquiredFromPullId: null,
-        roundId: null,
-        notes: parsedRow.notes || null,
-        sourceType: InventorySourceType.CSV_PULL_IMPORT,
-        language,
-        locationId,
-        locationSection,
-      };
-      const receipt = await writeInventoryReceipt(tx, {
-        lot: createData,
-        merge:
-          duplicateBehavior === "separate"
-            ? null
-            : {
-                where: matchingWhere,
-                update: {
-                  notes: parsedRow.notes || undefined,
-                  sourceType: InventorySourceType.CSV_PULL_IMPORT,
-                },
-              },
-        audit: {
-          action: inventoryAuditAction.importCommitted,
-          actingUserId: input.actingUserId,
-          metadata: {
-            importBatchId: batch.id,
-            importBatchItemId: currentItem.id,
-            quantityImported: quantity,
-            duplicateBehavior,
-          },
-          reason: `CSV import ${batch.filename}, row ${currentItem.rowNumber}`,
+      if (!result) break;
+      committedRows += result.committedRows;
+      fallbackRows += result.fallbackRows;
+    } catch (error) {
+      if (!committedRows || error instanceof ImportLocationReviewRequired) throw error;
+      throw new ImportCommitInterrupted("Import stopped after saving part of the batch.", {cause: error});
+    }
+  }
+  return {committedRows, fallbackRows};
+}
+
+async function commitImportChunk(
+  tx: Prisma.TransactionClient,
+  input: CommitImportInput,
+  ids: string[],
+  expectedCommitted: number,
+  approvedLocations: Map<string, {locationName: string; quantity: number}>,
+) {
+  const batch = await readCommitBatch(tx, input);
+  const committed = await tx.importBatchItem.count({where: {importBatchId: batch.id, status: "imported"}});
+  if (batch.status.endsWith("UNDONE") || committed !== expectedCommitted)
+    return null;
+  const duplicateBehavior = batch.importType.split(":")[1] || "add";
+  const readyItems = await tx.importBatchItem.findMany({
+    where: {importBatchId: batch.id, id: {in: ids}, status: {in: importableStatuses}, cardPrintingId: {not: null}},
+    orderBy: [{rowNumber: "asc"}, {id: "asc"}],
+  });
+  const defaultLocationIdRaw = input.destinationLocationId || "";
+  const defaultLocationSection = normalizeLocationSection(
+    input.destinationLocationSection,
+  );
+  const defaultLocation = defaultLocationIdRaw
+    ? await tx.inventoryLocation.findFirst({
+        where: {
+          id: defaultLocationIdRaw,
+          ownerPlayerId: batch.selectedPlayerId,
+          active: true,
+          kind: InventoryLocationKind.NORMAL,
+          systemManaged: false,
         },
-      });
-      const {
-        inventory,
-        previous: existingInventory,
-        beforeQuantity,
-      } = receipt;
+      })
+    : await ensureDefaultLocation(tx, batch.selectedPlayerId);
+  if (
+    !defaultLocation ||
+    !defaultLocation.active ||
+    defaultLocation.kind !== InventoryLocationKind.NORMAL ||
+    defaultLocation.systemManaged
+  )
+    throw new Error("Choose a destination location before committing.");
+
+  const requestedNames = new Set<string>();
+  for (const item of readyItems) {
+    const name = (item.parsedRowJson as ParsedRow).locationName;
+    if (name?.trim()) requestedNames.add(normalizeLocationName(name));
+  }
+  const namedLocations = requestedNames.size ? await tx.inventoryLocation.findMany({
+    where: {
+      ownerPlayerId: batch.selectedPlayerId,
+      normalizedName: { in: [...requestedNames] },
+      active: true, kind: InventoryLocationKind.NORMAL, systemManaged: false,
+    },
+    select: { id: true, normalizedName: true },
+  }) : [];
+  const review = reviewImportLocations(readyItems, namedLocations);
+  for (const item of readyItems) {
+    const name = review.missing.get(item.id);
+    const parsed = item.parsedRowJson as ParsedRow;
+    if (!name || importRowParseError(parsed)) continue;
+    const approved = approvedLocations.get(item.id);
+    if (!approved || normalizeLocationName(approved.locationName) !== normalizeLocationName(name) ||
+      Number(approved.quantity) !== Number(parsed.quantity))
+      throw new ImportLocationReviewRequired("A CSV destination changed. Review the remaining rows.");
+  }
+  const byName = new Map(namedLocations.map(location => [location.normalizedName, location]));
+  let committedRows = 0;
+  let fallbackRows = 0;
+  for (const currentItem of readyItems) {
+    const parsedRow = currentItem.parsedRowJson as ParsedRow;
+    const quantity = Number(parsedRow.quantity);
+    const error = importRowParseError(parsedRow);
+    if (error) {
       await tx.importBatchItem.update({
         where: { id: currentItem.id },
         data: {
-          status: "imported",
-          inventoryItemId: inventory.id,
-          pullId: null,
-          quantityImported: quantity,
-          duplicateBehaviorUsed: duplicateBehavior,
-          createdNewInventoryItem: !existingInventory,
-          updatedExistingInventoryItem: Boolean(existingInventory),
-          beforeQuantity,
-          afterQuantity: inventory.quantity,
-          message: unavailable
-            ? `Committed ${quantity} to ${defaultLocation.name}. CSV location "${unavailable}" was unavailable. Used the confirmed fallback.`
-            : `Committed ${quantity} card${quantity === 1 ? "" : "s"} to inventory.`,
+          status: "error",
+          message: error,
         },
       });
-      committedRows++;
-      if (unavailable) fallbackRows++;
+      continue;
     }
-    const remainingItems = await tx.importBatchItem.findMany({
-      where: { importBatchId: batch.id },
-    });
-    const remainingSummary = getImportReviewSummary(remainingItems);
-    await tx.importBatch.update({
-      where: { id: batch.id },
-      data: {
-        status:
-          remainingSummary.failed > 0
-            ? "IMPORTED_WITH_ERRORS"
-            : remainingSummary.readyToCommit > 0
-              ? "PARTIALLY_IMPORTED"
-              : remainingSummary.needsReview + remainingSummary.unresolved > 0
-                ? "IMPORTED_WITH_REVIEW"
-                : "IMPORTED",
-        skippedRows: remainingSummary.skipped,
-        matchedRows: remainingSummary.committed,
-        warningRows: remainingSummary.warnings,
-        errorRows:
-          remainingSummary.failed +
-          remainingSummary.needsReview +
-          remainingSummary.unresolved,
+    const foilStatus = (currentItem.parsedFoilStatus ||
+      parsedRow.foilStatus ||
+      "NONFOIL") as FoilStatus;
+    const condition = normalizeInventoryCondition(
+      currentItem.parsedCondition || parsedRow.condition,
+    );
+    const rowLocation = parsedRow.locationName ? byName.get(normalizeLocationName(parsedRow.locationName)) : null;
+    const unavailable = review.missing.get(currentItem.id);
+    const locationId = rowLocation?.id ?? defaultLocation.id;
+    const locationSection = normalizeLocationSection(
+      parsedRow.locationSection ?? defaultLocationSection,
+    );
+    const language = normalizeInventoryLanguage(parsedRow.language || "EN");
+    const matchingWhere = {
+      currentOwnerId: batch.selectedPlayerId,
+      originalOpenerId: batch.selectedOriginalOpenerId,
+      cardId: currentItem.cardPrintingId!,
+      foil: foilStatus !== FoilStatus.NONFOIL,
+      foilStatus,
+      condition,
+      language,
+      locationId,
+      locationSection,
+      quantity: { gt: 0 },
+    };
+    const createData = {
+      currentOwnerId: batch.selectedPlayerId,
+      originalOpenerId: batch.selectedOriginalOpenerId,
+      cardId: currentItem.cardPrintingId!,
+      quantity,
+      foil: foilStatus !== FoilStatus.NONFOIL,
+      foilStatus,
+      condition,
+      acquiredFromPullId: null,
+      roundId: null,
+      notes: parsedRow.notes || null,
+      sourceType: InventorySourceType.CSV_PULL_IMPORT,
+      language,
+      locationId,
+      locationSection,
+    };
+    const receipt = await writeInventoryReceipt(tx, {
+      lot: createData,
+      merge:
+        duplicateBehavior === "separate"
+          ? null
+          : {
+              where: matchingWhere,
+              update: {
+                notes: parsedRow.notes || undefined,
+                sourceType: InventorySourceType.CSV_PULL_IMPORT,
+              },
+            },
+      audit: {
+        action: inventoryAuditAction.importCommitted,
+        actingUserId: input.actingUserId,
+        metadata: {
+          importBatchId: batch.id,
+          importBatchItemId: currentItem.id,
+          quantityImported: quantity,
+          duplicateBehavior,
+        },
+        reason: `CSV import ${batch.filename}, row ${currentItem.rowNumber}`,
       },
     });
-    return { committedRows, fallbackRows };
+    const {
+      inventory,
+      previous: existingInventory,
+      beforeQuantity,
+    } = receipt;
+    await tx.importBatchItem.update({
+      where: { id: currentItem.id },
+      data: {
+        status: "imported",
+        inventoryItemId: inventory.id,
+        pullId: null,
+        quantityImported: quantity,
+        duplicateBehaviorUsed: duplicateBehavior,
+        createdNewInventoryItem: !existingInventory,
+        updatedExistingInventoryItem: Boolean(existingInventory),
+        beforeQuantity,
+        afterQuantity: inventory.quantity,
+        message: unavailable
+          ? `Committed ${quantity} to ${defaultLocation.name}. CSV location "${unavailable}" was unavailable. Used the confirmed fallback.`
+          : `Committed ${quantity} card${quantity === 1 ? "" : "s"} to inventory.`,
+      },
+    });
+    committedRows++;
+    if (unavailable) fallbackRows++;
+  }
+  const {summary: remainingSummary} = await readImportReviewStats(tx, batch.id);
+  await tx.importBatch.update({
+    where: { id: batch.id },
+    data: {
+      status:
+        remainingSummary.readyToCommit > 0
+          ? "PARTIALLY_IMPORTED"
+          : remainingSummary.failed > 0
+            ? "IMPORTED_WITH_ERRORS"
+            : remainingSummary.needsReview + remainingSummary.unresolved > 0
+              ? "IMPORTED_WITH_REVIEW"
+              : "IMPORTED",
+      skippedRows: remainingSummary.skipped,
+      matchedRows: remainingSummary.committed,
+      warningRows: remainingSummary.warnings,
+      errorRows:
+        remainingSummary.failed +
+        remainingSummary.needsReview +
+        remainingSummary.unresolved,
+    },
   });
+  return { committedRows, fallbackRows };
 }

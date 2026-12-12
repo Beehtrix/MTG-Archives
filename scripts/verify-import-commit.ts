@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { createOrReuseImportResolutionJob, processImportResolutionJob } from "../lib/import-resolution-job";
-import { commitImportBatch, ImportLocationReviewRequired, reviewImportLocations } from "../lib/import-commit";
+import { commitImportBatch, ImportCommitInterrupted, ImportLocationReviewRequired, reviewImportLocations } from "../lib/import-commit";
 import { undoInventoryImport } from "../lib/import-undo";
 import { verifyInventoryReceipts } from "./verify-inventory-receipts";
 import { verifyInventoryCapacity } from "./verify-inventory-capacity";
@@ -513,6 +513,36 @@ async function run() {
     await db.inventoryLocation.delete({ where: { id: otherShelf.id } });
   }
   console.log("PASS: unavailable CSV destinations need current confirmation, respect ownership and leave durable row receipts");
+
+  const multi = await batch("separate", Array.from({length: 205}, (_, i) => ({
+    quantity: i === 204 ? 2_147_483_648 : 1,
+  })));
+  const chunkInput = {...input, batchId: multi.id, reviewedCommittedRows: 0};
+  const before = await total();
+  const beforeAudits = await audits();
+  let receiptNumber = 0;
+  const interrupted = db.$extends({ query: { importBatchItem: {
+    async update({args, query}) {
+      if (args.data.status === "imported" && ++receiptNumber === 102) throw new Error("Interrupted during chunk two");
+      return query(args);
+    },
+  } } }) as unknown as PrismaClient;
+  await assert.rejects(commitImportBatch(interrupted, chunkInput), ImportCommitInterrupted);
+  assert.equal(await total(), before + 100);
+  assert.equal(await audits(), beforeAudits + 100);
+  assert.equal((await db.importBatch.findUniqueOrThrow({where: {id: multi.id}})).status, "PARTIALLY_IMPORTED");
+  await assert.rejects(commitImportBatch(db, chunkInput), ImportCommitInterrupted);
+  const resumeInput = {...chunkInput, reviewedCommittedRows: 100};
+  // After interruption an operator may intentionally select a new destination for remaining rows.
+  assert.equal((await commitImportBatch(db, resumeInput)).committedRows, 104);
+  assert.equal(await total(), before + 204);
+  assert.equal(await audits(), beforeAudits + 204);
+  const receiptRows = await rows(multi.id);
+  assert.equal(receiptRows.filter(row => row.status === "imported").length, 204);
+  assert.equal(receiptRows[204].status, "error");
+  assert.equal((await db.importBatch.findUniqueOrThrow({where: {id: multi.id}})).status, "IMPORTED_WITH_ERRORS");
+  console.log("PASS: a second-chunk failure rolls back that chunk, stale confirmations stop, and retry preserves every receipt once");
+
 }
 
 run()
