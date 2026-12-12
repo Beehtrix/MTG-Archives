@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
+  copyBackupAppdata,
   getApplicationBackupDir,
   getBackupDir,
   applyRetention,
@@ -498,4 +499,47 @@ test("backup deletion uses the shared filename guard", async () => {
   assert.match(source, /Refusing to delete a backup outside BACKUP_DIR/);
   assert.match(page, /deleteBackupAction/);
   assert.match(page, /deleteBackupByFilename/);
+});
+
+test("a scan photo can expire after enumeration without losing the other backup entries", async t => {
+  const root = await mkdtemp(join(tmpdir(), "mtg-live-scan-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const source = join(root, "appdata"), uploads = join(source, "uploads");
+  const photos = join(uploads, "acquisition-v1"), dest = join(root, "staged");
+  await mkdir(photos, { recursive: true });
+  const expired = join(photos, "expired.original");
+  await Promise.all([
+    writeFile(expired, "old scan"), writeFile(join(photos, "live.preview.jpg"), "complete photo"),
+    writeFile(join(photos, "writing.part"), "partial"), writeFile(join(uploads, "notes.part"), "ordinary user data"),
+  ]);
+  let expiredDuringCopy = false;
+  await copyBackupAppdata(source, dest, uploads, path => {
+    if (path === expired) {
+      unlinkSync(path);
+      expiredDuringCopy = true;
+    }
+    return true;
+  });
+  assert.equal(expiredDuringCopy, true);
+  const stagedPhotos = join(dest, "uploads", "acquisition-v1");
+  assert.deepEqual(await readdir(stagedPhotos), ["live.preview.jpg"]);
+  assert.equal(await readFile(join(stagedPhotos, "live.preview.jpg"), "utf8"), "complete photo");
+  assert.equal(await readFile(join(dest, "uploads", "notes.part"), "utf8"), "ordinary user data");
+});
+
+test("a backup still fails on destination errors or missing files outside live scan storage", async t => {
+  const root = await mkdtemp(join(tmpdir(), "mtg-live-scan-errors-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const uploads = join(root, "uploads"), photos = join(uploads, "acquisition-v1"), dest = join(root, "staged");
+  await mkdir(photos, { recursive: true });
+  await writeFile(join(photos, "scan.original"), "preserve");
+  await mkdir(join(dest, "acquisition-v1", "scan.original"), { recursive: true });
+  await assert.rejects(copyBackupAppdata(uploads, dest, uploads, () => true));
+  assert.equal(await readFile(join(photos, "scan.original"), "utf8"), "preserve");
+  const durable = join(uploads, "ledger.csv");
+  await writeFile(durable, "durable");
+  await assert.rejects(copyBackupAppdata(uploads, join(root, "retry"), uploads, path => {
+    if (path === durable) unlinkSync(path);
+    return true;
+  }), { code: "ENOENT" });
 });
