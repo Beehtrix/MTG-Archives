@@ -3,7 +3,7 @@
 import { lockWritableDeck } from "@/lib/deck-write-fence";
 import { revalidatePath } from "next/cache";
 import { getAccessScope, requireLogin } from "@/lib/auth";
-import { findOrImportCard } from "@/lib/card-import";
+import { addManualWish, positiveQuantity } from "@/lib/manual-wishlist";
 import { canManageDeck } from "@/lib/decks";
 import { compareCheapestPlayableCards } from "@/lib/deck-search";
 import {
@@ -16,62 +16,10 @@ function formString(fd: FormData, name: string) {
   return String(fd.get(name) || "").trim();
 }
 
-function positiveQuantity(value: FormDataEntryValue | null) {
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, 999) : 1;
-}
-
 export async function addManualWishlistItem(fd: FormData) {
   const user = await requireLogin();
-  const cardId = formString(fd, "cardId");
-  const scryfallId = formString(fd, "scryfallId");
-  const cardName = formString(fd, "cardName");
-  let card = cardId
-    ? await prisma.card.findUnique({ where: { id: cardId } })
-    : null;
-  if (!card && scryfallId) {
-    const match = await findOrImportCard({
-      scryfallId,
-      name: cardName || scryfallId,
-    });
-    card = match.card;
-  }
-  if (!card)
-    throw new Error(
-      "Select a specific card printing before adding it to your wishlist.",
-    );
-  const quantity = positiveQuantity(fd.get("quantity"));
-  const priority = formString(fd, "priority") || null;
-  const notes = formString(fd, "notes") || null;
-  const desiredFinish = formString(fd, "desiredFinish") || null;
-  const desiredCondition = formString(fd, "desiredCondition") || null;
-  const desiredLanguage = formString(fd, "desiredLanguage") || null;
-  await prisma.wishlistItem.upsert({
-    where: { ownerUserId_cardId: { ownerUserId: user.id, cardId: card.id } },
-    create: {
-      ownerUserId: user.id,
-      cardId: card.id,
-      quantity,
-      priority,
-      notes,
-      desiredFinish,
-      desiredCondition,
-      desiredLanguage,
-    },
-    update: {
-      quantity: { increment: quantity },
-      priority,
-      notes,
-      desiredFinish,
-      desiredCondition,
-      desiredLanguage,
-    },
-  });
-  console.info("wishlist_item_added", {
-    ownerUserId: user.id,
-    cardId: card.id,
-    quantity,
-  });
+  if (!await addManualWish(user.id, fd))
+    throw new Error("Select a specific card printing before adding it to your wishlist.");
   revalidatePath("/wishlist");
 }
 

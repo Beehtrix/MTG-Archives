@@ -1,3 +1,4 @@
+import { BrowseSubmitButton } from "@/components/feedback/BrowseSubmitButton";
 import { listPageSize } from "@/lib/list-browse";
 export const dynamic = "force-dynamic";
 
@@ -250,7 +251,7 @@ export default async function WishlistPage({
           </label>
           <input type="hidden" name="pageSize" value={pageSize} />
           <input type="hidden" name="page" value="1" />
-          <button className={filterPrimaryButtonClass}>Apply</button>
+          <BrowseSubmitButton className={filterPrimaryButtonClass} pendingLabel="Applying filters...">Apply</BrowseSubmitButton>
           <a href={selectedReason.href} className={filterButtonClass}>
             Clear Filters
           </a>

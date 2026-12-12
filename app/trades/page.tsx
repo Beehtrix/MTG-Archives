@@ -1,3 +1,4 @@
+import { BrowseSubmitButton } from "@/components/feedback/BrowseSubmitButton";
 import { TradeViewTabs } from "@/components/TradeViewTabs";
 import { toTradeBuilderItem } from "@/lib/trade-builder-item";
 import { ordinaryTradeStock } from "@/lib/trade-inventory";
@@ -1106,7 +1107,7 @@ export default async function TradesPage({
                     ))}
                 </select>
               </label>
-              <button className={filterButtonClass}>Open draft</button>
+              <BrowseSubmitButton className={filterButtonClass} pendingLabel="Opening draft...">Open draft</BrowseSubmitButton>
             </form>
           </div>
 
@@ -1196,7 +1197,7 @@ export default async function TradesPage({
               </select>
             </label>
             <input type="hidden" name="pageSize" value={historyFilters.pageSize} />
-            <button className={filterButtonClass}>Filter history</button>
+            <BrowseSubmitButton className={filterButtonClass} pendingLabel="Filtering history...">Filter history</BrowseSubmitButton>
             <Link href="/trades?view=history" className={filterButtonClass}>Clear filters</Link>
           </form>
           <ServerListPagination rememberSize label="Trade history" page={historyPage} query={{view:"history", historyQ:historyFilters.query, historyStatus:historyFilters.status, pageSize:String(historyPage.pageSize)}} path="/trades" />

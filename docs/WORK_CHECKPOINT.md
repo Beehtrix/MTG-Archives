@@ -1,3 +1,7 @@
+## Current - Route loading feedback, December 11, 2026
+
+Laptop branch `feature/1166-route-loading-feedback` owns #1166. Scope covers eight named routes and pending feedback for native GET searches, the manual Wishlist submit and Location filters. Check route rendering, browser navigation and form completion in the cumulative local review. Current-head CI, review evidence and merge approval are tracked on the issue-linked PR. Manual Wishlist additions use a same-origin POST and a 303 back to the same filtered list after a committed server action occasionally left the browser waiting after Back.
+
 ## Current - Account view preferences, December 11, 2026
 
 Laptop branch `feature/1165-account-view-preferences` owns #1165. Scope includes collection columns and sizes, Hunt layout and the deck view override and account default. The migration adds an optional JSON column on User. Browser import is explicit because historical settings have no recorded account identity. Verify two separate browser sessions, two accounts, persisted choices and ordinary migration on the cumulative review installation. See the issue-linked PR for current CI and runtime evidence.

@@ -22,7 +22,7 @@ public wishlist, deck editor, Card Hunt, Pull, Collector and Trades.
 | Price formatting | `money()` in `lib/pricing-analytics.ts` | Everywhere a price shows | Local copies in Wishlist; about 19 inline `toFixed(2)` |
 | Confirm before destructive actions | `SubmitButton` `confirmMessage` | Every delete or irreversible action | `window.confirm` in `DeckWorkspace`, `PlaytestSandbox`, `StorageLayoutFields`; Wishlist remove has no confirm |
 | Undo after a change | in-place undo in `AcquisitionCapture` | Moves and deletes in Inventory, decks, Wishlist, Locations | Only scanning has undo |
-| Loading state | `feedback/BrowseLoading` + route `loading.tsx` | Every page that queries data | Missing on Wishlist, Trades, Locations, Imports, Card Hunt, Collector, public wishlist, Notifications |
+| Loading states | `feedback/BrowseLoading`, `SubmitButton` and `BrowseSubmitButton` | Long-running pages, lookups and actions | Wishlist, public Wishlist, Trades, Locations, Imports, Card Hunt, Collector and Notifications share route loading feedback. Native GET searches and server actions use their corresponding submit controls. |
 | CSV export | `InventoryExportForm`, `/api/inventory/export` | Inventory, Wishlist, trade history, Locations | Only Inventory and decks |
 | Phone layout | `InventoryWorkspace` + phone column defaults | Every key workflow | Wishlist, deck editor, Trades and Locations rely on breakpoints only; not checked on a phone |
 

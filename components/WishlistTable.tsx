@@ -32,7 +32,6 @@ import {
 import { SubmitButton } from "./feedback/SubmitButton";
 import { commitDeckCardToDeck } from "@/app/decks/actions";
 import {
-  addManualWishlistItem,
   changeManualWishlistPrinting,
   changeWishlistDeckCardPrinting,
   removeManualWishlistItem,
@@ -130,13 +129,13 @@ function RowActionMenu({
         >
           View details
         </button>
-        <form action={addManualWishlistItem}>
+        <ManualWishlistForm>
           <input type="hidden" name="cardId" value={row.card.id} />
           <input type="hidden" name="quantity" value="1" />
-          <button className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-zinc-800">
+          <BrowseSubmitButton pendingLabel="Adding..." className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-zinc-800">
             Quick add manual quantity
-          </button>
-        </form>
+          </BrowseSubmitButton>
+        </ManualWishlistForm>
         {firstManual ? (
           <form action={removeManualWishlistItem}>
             <input type="hidden" name="wishlistItemId" value={firstManual.id} />
@@ -393,8 +392,7 @@ function WishlistDetailDrawer({
               </form>
             ))
           ) : (
-            <form
-              action={addManualWishlistItem}
+            <ManualWishlistForm
               className="grid gap-2 rounded border border-zinc-800 p-3 md:grid-cols-[90px_130px_1fr_auto]"
             >
               <input type="hidden" name="cardId" value={row.card.id} />
@@ -424,7 +422,7 @@ function WishlistDetailDrawer({
                   className={cn(filterInputClass, "mt-1 w-full")}
                 />
               </label>
-              <SubmitButton
+              <BrowseSubmitButton
                 pendingLabel="Adding…"
                 className={cn(
                   filterPrimaryButtonClass,
@@ -432,8 +430,8 @@ function WishlistDetailDrawer({
                 )}
               >
                 Add manual quantity
-              </SubmitButton>
-            </form>
+              </BrowseSubmitButton>
+            </ManualWishlistForm>
           )}
         </section>
 
