@@ -107,3 +107,17 @@ test("150000 copies, hundreds of boxes, uneven holdings conserve all demand and 
     assert.ok(used <= item.quantity - item.reserved);
   }
 });
+
+test("printing choices count owned and pullable quantities separately within the hunt scope", () => {
+  const source = [
+    stock("loose", "Sol Ring", "A", { quantity: 3, reserved: 1 }),
+    stock("reserved", "Sol Ring", "A", { quantity: 4, reserved: 4 }),
+    stock("foreign", "Sol Ring", "A", { quantity: 10, ownerId: "other" }),
+    stock("foil", "Sol Ring", "A", { quantity: 2, finish: "FOIL" }),
+  ];
+  const plan = planCardHunt({ ownerId: "owner", requests: [{ id: "r", name: "Sol Ring", quantity: 1 }],
+    stock: source, mode: "boxes", finish: "ANY", printingRequestId: "r" });
+  const counts = plan.lines[0].printingOptions?.map(({ finish, owned, available }) =>
+    [finish, owned, available]).sort();
+  assert.deepEqual(counts, [["FOIL", 2, 2], ["NONFOIL", 7, 2]]);
+});

@@ -1,3 +1,7 @@
+## Current - Shared printing picker, December 11, 2026
+
+The laptop owns #1164 on `feature/1164-shared-printing-picker` ([PR #1205](https://github.com/sefaction/MTG-Archives/pull/1205)). Product commit `cc26b0af` passed 35 focused tests and all ten CI checks. Cumulative local build `0f308f35` on port 13821 passed keyboard and scoped-stock checks for Decks, Hunt, League season and scan correction at 1366 and 390 pixels. Selecting a scan printing kept the saved review and revision intact. The synthetic photo and catalog exercise software only. #1206 tracks the owner Wishlist follow-up. Current-head CI, local review and merge approval are tracked on the PR.
+
 ## Current - Shared pagination, December 11, 2026
 
 The laptop owns #1163 on feature/1163-shared-pagination from 2c596fcc. Scope covers Locations, owner Wishlist, trade history, Imports and Notifications, with an account default for page size. The normal upgrade adds a nullable User column. Forty-eight focused tests passed. See the issue-linked PR for current-head CI and local review. Docker is currently qualifying the search and reversible-printing changes. Merge requires individual approval.

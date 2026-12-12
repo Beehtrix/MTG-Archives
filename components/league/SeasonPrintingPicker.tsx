@@ -1,4 +1,5 @@
 "use client";
+import { PrintingPicker } from "../PrintingPicker";
 
 import { CardNameSearch, cardSearchUrl, useCardSearch } from "../CardNameSearch";
 import { useState } from "react";
@@ -9,6 +10,7 @@ type Printing = {
   setCode: string;
   collectorNumber: string;
   lang: string | null;
+  imageUri?: string | null;
 };
 export const printingLabel = (card: Printing) =>
   `${card.name} · ${card.setCode.toUpperCase()} #${card.collectorNumber} · ${card.lang ?? "EN"}`;

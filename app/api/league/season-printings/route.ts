@@ -32,6 +32,7 @@ export async function GET(request: NextRequest) {
       setCode: true,
       collectorNumber: true,
       lang: true,
+      imageUri: true,
       finishes: true,
     },
     orderBy: [
