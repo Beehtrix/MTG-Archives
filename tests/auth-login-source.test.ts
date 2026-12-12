@@ -23,7 +23,7 @@ test("login checks one password for unknown, disabled and active accounts", asyn
           },
         },
       },
-    });
+    }) as unknown as Pick<typeof import("../lib/auth"), "login">;
     assert.deepEqual(await login("identifier", "submitted password"), failures);
   }
   assert.equal(hashes.length, 3);
