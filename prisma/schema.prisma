@@ -1209,6 +1209,7 @@ model ImportBatchItem {
   resolutionAttempts           ImportResolutionAttempt[]
 
   @@index([inventoryItemId])
+  @@index([importBatchId, rowNumber, id])
 }
 
 model ImportResolutionAttempt {
@@ -1227,6 +1228,8 @@ model ImportResolutionAttempt {
   matchedCardPrintingId String?
   candidatesJson        Json?
   errorJson             Json?
+
+  @@index([importBatchItemId, attemptedAt])
 }
 
 model Trade {
