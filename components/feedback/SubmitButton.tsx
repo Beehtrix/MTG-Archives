@@ -1,8 +1,11 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import { useFormStatus } from "react-dom";
 import { confirmAction } from "./confirmAction";
 import { LoadingSpinner } from "./LoadingSpinner";
+
+export const ManagedFormPending = createContext(false);
 
 type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   pendingLabel: string;
@@ -23,7 +26,9 @@ export function SubmitButton({
   onClick,
   ...props
 }: Props) {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const managedPending = useContext(ManagedFormPending);
+  const pending = status.pending || managedPending;
   return (
     <button
       {...props}

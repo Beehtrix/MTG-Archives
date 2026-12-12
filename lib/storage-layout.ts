@@ -1,3 +1,4 @@
+import { LocationValidationError } from "./location-validation";
 export type StorageLayout = {
   capacity: number | null;
   sections: { name: string; capacity: number | null }[];
@@ -31,7 +32,7 @@ export function validateStorageLayout(value: unknown): StorageLayout {
 
 function parseStorageLayout(value: unknown, mergeLegacySections: boolean): StorageLayout {
   if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("Choose a storage layout.");
+    throw new LocationValidationError("Choose a storage layout.");
   const input = value as Record<string, unknown>;
   function capacity(value: unknown) {
     if (value === null) return null;
@@ -41,7 +42,7 @@ function parseStorageLayout(value: unknown, mergeLegacySections: boolean): Stora
       value < 1 ||
       value > 2147483647
     )
-      throw new Error(
+      throw new LocationValidationError(
         "Capacity must be a whole number from 1 to 2,147,483,647, or left unset.",
       );
     return value;
@@ -50,10 +51,10 @@ function parseStorageLayout(value: unknown, mergeLegacySections: boolean): Stora
     !Array.isArray(input.sections) ||
     input.sections.length > MAX_STORAGE_SECTIONS
   )
-    throw new Error(`Use at most ${MAX_STORAGE_SECTIONS} default sections.`);
+    throw new LocationValidationError(`Use at most ${MAX_STORAGE_SECTIONS} default sections.`);
   const sections = new Map<string, StorageLayout["sections"][number]>();
   for (const row of input.sections) {
-    if (!row || typeof row !== "object") throw new Error("Invalid section.");
+    if (!row || typeof row !== "object") throw new LocationValidationError("Invalid section.");
     const section = row as Record<string, unknown>;
     const name = typeof section.name === "string" ? storageSectionName(section.name) : "";
     if (!name || name.length > 100)
@@ -84,20 +85,20 @@ export function storageLayoutFromForm(fd: FormData): StorageLayout | undefined {
   const raw = fd.get("storageLayout");
   if (raw === null) return undefined;
   if (typeof raw !== "string" || raw.length > 25000)
-    throw new Error("Invalid storage layout.");
+    throw new LocationValidationError("Invalid storage layout.");
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
-    throw new Error("Invalid storage layout.");
+    throw new LocationValidationError("Invalid storage layout.");
   }
   const layout = validateStorageLayout(value);
   if (fd.get("storageMode") === "sections" && !layout.sections.length)
-    throw new Error(
+    throw new LocationValidationError(
       "Generate at least one section, or choose no capacity tracking.",
     );
   if (fd.get("storageMode") === "single" && layout.capacity === null)
-    throw new Error(
+    throw new LocationValidationError(
       "Enter a location capacity, or choose no capacity tracking.",
     );
   return layout;

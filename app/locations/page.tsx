@@ -499,14 +499,40 @@ export default async function LocationsPage({
     const ctx = await getActionContext();
     const sourceLocationId = String(fd.get("sourceLocationId") || "");
     const destinationLocationId = String(fd.get("destinationLocationId") || "");
-    if (fd.get("confirmMove") !== "on") {
-      throw new Error("Confirm the full-location move before applying it.");
-    }
-    if (!sourceLocationId || !destinationLocationId) {
-      throw new Error("Choose both source and destination locations.");
-    }
-    if (sourceLocationId === destinationLocationId) {
-      throw new Error("Source and destination locations must be different.");
+    try {
+      if (fd.get("confirmMove") !== "on") {
+        throw new LocationValidationError("Confirm the full-location move before applying it.");
+      }
+      if (!sourceLocationId || !destinationLocationId) {
+        throw new LocationValidationError("Choose both source and destination locations.");
+      }
+      if (sourceLocationId === destinationLocationId) {
+        throw new LocationValidationError("Source and destination locations must be different.");
+      }
+      const source = await prisma.inventoryLocation.findUnique({
+        where: { id: sourceLocationId },
+      });
+      const destination = await prisma.inventoryLocation.findUnique({
+        where: { id: destinationLocationId },
+      });
+      if (
+        !source ||
+        !destination ||
+        source.ownerPlayerId !== destination.ownerPlayerId
+      )
+        throw new LocationValidationError("Source and destination must belong to the same owner.");
+      if (source.kind !== "NORMAL" || source.systemManaged)
+        throw new LocationValidationError("Use the deck return workflow for committed inventory.");
+      await moveInventoryStorageBatch(prisma, {
+        actorUserId: ctx.user.id,
+        destinationLocationId,
+        sourceLocationId,
+        where: { locationId: sourceLocationId },
+        allowedOwnerId: ctx.admin ? undefined : ctx.playerId || undefined,
+        reason: "Move all inventory from one location to another.",
+      });
+    } catch (error) {
+      return locationFormError(error, "Could not move these cards. Refresh the locations and try again.");
     }
     const source = await prisma.inventoryLocation.findUnique({
       where: { id: sourceLocationId },

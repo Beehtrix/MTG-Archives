@@ -1,3 +1,4 @@
+import { LocationValidationError } from "./location-validation";
 import { storageSectionKey } from "./storage-layout";
 import { Prisma, PrismaClient, TradeStatus } from "@prisma/client";
 import { rememberStorageMove } from "./storage-move-undo";
@@ -24,12 +25,12 @@ export function planStorageMove<T extends ExpectedStorageStack>(
   selectedQuantities?: Record<string, number>,
 ) {
   if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))
-    throw new Error("Maximum copies must be a positive whole number.");
+    throw new LocationValidationError("Maximum copies must be a positive whole number.");
   let remaining = limit ?? Infinity;
   return rows.flatMap((row) => {
     const requested = selectedQuantities ? selectedQuantities[row.id] : row.quantity;
     if (!Number.isSafeInteger(requested) || requested < 0 || requested > row.quantity)
-      throw new Error("Selected copy amounts changed or are invalid. Refresh and select again.");
+      throw new LocationValidationError("Selected copy amounts changed or are invalid. Refresh and select again.");
     if (
       row.locationId === destinationId &&
       storageSectionKey(row.locationSection) === storageSectionKey(section)
@@ -78,7 +79,7 @@ export async function moveInventoryStorageBatch(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2034"
     )
-      throw new Error(
+      throw new LocationValidationError(
         "Inventory changed during this move. Nothing was moved; refresh and try again.",
       );
     throw error;
@@ -87,20 +88,20 @@ export async function moveInventoryStorageBatch(
 
 export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionClient, input: StorageMoveInput) {
   if (!input.itemIds?.length && !input.where)
-    throw new Error("Select inventory to move first.");
+    throw new LocationValidationError("Select inventory to move first.");
   const section = normalizeLocationSection(input.destinationLocationSection);
   const destination = await tx.inventoryLocation.findUnique({
     where: { id: input.destinationLocationId },
   });
   if (!destination || !destination.active)
-    throw new Error("Destination location is missing or inactive.");
+    throw new LocationValidationError("Destination location is missing or inactive.");
   if (destination.kind !== "NORMAL" || destination.systemManaged)
-    throw new Error("Use the deck workflow for committed inventory.");
+    throw new LocationValidationError("Use the deck workflow for committed inventory.");
   if (
     input.allowedOwnerId &&
     destination.ownerPlayerId !== input.allowedOwnerId
   )
-    throw new Error("Destination does not belong to your inventory.");
+    throw new LocationValidationError("Destination does not belong to your inventory.");
   const ids = input.itemIds?.length
     ? [...new Set(input.itemIds)]
     : undefined;
@@ -123,24 +124,24 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   if (ids && rows.length !== ids.length)
-    throw new Error(
+    throw new LocationValidationError(
       "Some selected inventory is no longer available or is not authorized. Refresh and select again.",
     );
-  if (!rows.length) throw new Error("No matching inventory was found.");
+  if (!rows.length) throw new LocationValidationError("No matching inventory was found.");
   if (input.selectedQuantities) {
     if (input.quantityLimit !== undefined || !ids ||
         Object.keys(input.selectedQuantities).length !== rows.length ||
         rows.some((row) => !Object.hasOwn(input.selectedQuantities!, row.id)))
-      throw new Error("Selected copy amounts do not match the selected inventory.");
+      throw new LocationValidationError("Selected copy amounts do not match the selected inventory.");
   }
   if (input.selectedGroups && (input.selectedQuantities || input.quantityLimit !== undefined || !ids))
-    throw new Error("Selected copy amounts do not match the selected inventory.");
+    throw new LocationValidationError("Selected copy amounts do not match the selected inventory.");
   const expected = new Map(
     (input.expectedStacks ?? []).map((row) => [row.id, row]),
   );
   for (const row of rows) {
     if (row.location?.kind === "DECK" || row.location?.systemManaged)
-      throw new Error(
+      throw new LocationValidationError(
         "Use the deck return workflow for committed inventory.",
       );
     const before = expected.get(row.id);
@@ -152,7 +153,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
         normalizeLocationSection(before.locationSection) !==
           normalizeLocationSection(row.locationSection))
     ) {
-      throw new Error(
+      throw new LocationValidationError(
         "Selected inventory changed since it was loaded. Refresh and select again.",
       );
     }
@@ -165,16 +166,16 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
     for (const group of input.selectedGroups) {
       if (!Array.isArray(group.itemIds) || !group.itemIds.length ||
           !Number.isSafeInteger(group.quantity) || group.quantity < 1)
-        throw new Error("Selected copy amounts are invalid. Refresh and select again.");
+        throw new LocationValidationError("Selected copy amounts are invalid. Refresh and select again.");
       const groupIds = new Set(group.itemIds);
       if (groupIds.size !== group.itemIds.length ||
           group.itemIds.some((id) => !rowsById.has(id) || assigned.has(id)))
-        throw new Error("Selected copy amounts do not match the selected inventory.");
+        throw new LocationValidationError("Selected copy amounts do not match the selected inventory.");
       group.itemIds.forEach((id) => assigned.add(id));
       const groupRows = rows.filter((row) => groupIds.has(row.id));
       const groupTotal = groupRows.reduce((sum, row) => sum + row.quantity, 0);
       if (group.quantity > groupTotal)
-        throw new Error("Selected copy amount exceeds the available stack.");
+        throw new LocationValidationError("Selected copy amount exceeds the available stack.");
       let remaining = group.quantity;
       for (const row of groupRows) {
         const atDestination = row.locationId === destination.id &&
@@ -185,7 +186,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
       }
     }
     if (assigned.size !== rows.length)
-      throw new Error("Selected copy amounts do not match the selected inventory.");
+      throw new LocationValidationError("Selected copy amounts do not match the selected inventory.");
   }
   const plan = planStorageMove(
     rows,
@@ -224,7 +225,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
     for (const partial of partials) {
       const reserved = reservedById.get(partial.row.id) ?? 0;
       if (partial.row.quantity - partial.quantity < reserved)
-        throw new Error(
+        throw new LocationValidationError(
           "This partial move would split reserved trade copies. Move the whole stack or choose fewer copies.",
         );
     }
