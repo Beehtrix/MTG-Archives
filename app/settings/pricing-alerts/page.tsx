@@ -156,7 +156,7 @@ export default async function PricingAlertsPage({
       <section className="space-y-2 rounded border border-zinc-800 bg-zinc-950/60 p-4">
         <h1 className="collection-heading">Price alerts</h1>
         <p className="text-sm text-zinc-400">
-          Get one in-app digest per UTC day when a printing you own crosses your price threshold.
+          The daily digest checks owned copies in one finish. Choose non-foil, foil or etched to get alerts when those copies cross your price threshold.
         </p>
         {saved === "1" ? (
           <p role="status" className="text-emerald-200">
@@ -204,14 +204,16 @@ export default async function PricingAlertsPage({
           </select>
         </label>
         <label className="text-sm">
-          Finish
+          Finish to monitor
           <select
             name="finish"
             defaultValue={preference?.finish ?? "normal"}
             className="mt-1 block w-full rounded border border-zinc-700 bg-zinc-950 p-2"
           >
             {finishes.map((finish) => (
-              <option key={finish}>{finish}</option>
+              <option key={finish} value={finish}>
+                {{ normal: "Non-foil", foil: "Foil", etched: "Etched" }[finish]}
+              </option>
             ))}
           </select>
         </label>
