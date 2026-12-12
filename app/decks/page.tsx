@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 
 import { DeckFormat, DeckSection, Visibility } from "@prisma/client";
+import { DeckFolderUndoButton } from "@/components/DeckFolderUndoButton";
+import { lastDeckFolderChange } from "@/lib/deck-folder-undo";
 import { Nav } from "@/components/Nav";
 import {
   DeckWorkspace,
@@ -19,12 +21,14 @@ import { bracketSelectOptions } from "@/lib/deck-brackets";
 import { buildDeckFolderOptions } from "@/lib/deck-folders";
 import { visibilityLabel } from "@/lib/visibility";
 
-export default async function DecksPage() {
+export default async function DecksPage({ searchParams }: { searchParams: Promise<{ folderUndo?: string }> }) {
+  const { folderUndo } = await searchParams;
   const user = await requireLogin();
   const scope = await getAccessScope(user);
   const adminModeActive = scope?.mode === "admin";
 
-  const [folders, tags, decks] = await Promise.all([
+  const [receipt, folders, tags, decks] = await Promise.all([
+    lastDeckFolderChange(prisma, user.id, adminModeActive),
     prisma.deckFolder.findMany({
       where: adminModeActive ? {} : { ownerUserId: user.id },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -159,6 +163,12 @@ export default async function DecksPage() {
           Admin mode is active. This workspace includes decks across users.
         </p>
       ) : null}
+      {folderUndo === "moved" && <p role="status">Folder move saved.</p>}
+      {folderUndo === "deleted" && <p role="status">Folder deleted.</p>}
+      {folderUndo === "restored" && <p role="status">Folder change undone.</p>}
+      {folderUndo === "changed" && <p role="alert">This folder change could not be undone. Check the current folder, deck memberships and reservations.</p>}
+      {folderUndo === "unavailable" && <p role="alert">This folder undo is no longer available.</p>}
+      {receipt && <DeckFolderUndoButton key={receipt.token} receipt={receipt} />}
       <DeckWorkspace
         decks={workspaceDecks}
         folders={folderOptions}

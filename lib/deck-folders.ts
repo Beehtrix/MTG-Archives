@@ -98,8 +98,10 @@ export function canMoveFolder(
   if (folderId === newParentId) return false;
   let cursor: string | null | undefined = newParentId;
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const visited = new Set<string>();
   while (cursor) {
-    if (cursor === folderId) return false;
+    if (cursor === folderId || visited.has(cursor)) return false;
+    visited.add(cursor);
     cursor = byId.get(cursor)?.parentId;
   }
   return true;
