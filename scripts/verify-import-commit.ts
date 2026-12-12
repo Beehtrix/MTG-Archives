@@ -521,6 +521,7 @@ run()
     process.exitCode = 1;
   })
   .finally(async () => {
+    await db.trade.deleteMany({where:{proposerPlayerId:{in:[ownerId,openerId]},receiverPlayerId:{in:[ownerId,openerId]}}});
     await db.importBatchItem.deleteMany({
       where: { importBatch: { selectedPlayerId: ownerId } },
     });
