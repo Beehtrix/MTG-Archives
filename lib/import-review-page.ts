@@ -3,7 +3,7 @@ import { getImportReviewSummary, importableStatuses, type ImportReviewFilter } f
 
 import { normalizeLocationName } from "./inventory-locations";
 
-const pageSize = 100;
+export const importReviewPageSize = 25;
 const bucket = Prisma.sql`CASE
   WHEN i.status = 'imported' THEN 'committed'
   WHEN i.status = 'skipped' THEN 'skipped'
@@ -82,10 +82,10 @@ export async function readImportReviewPage(db: Prisma.TransactionClient, batchId
   const from = Prisma.sql`FROM "ImportBatchItem" i ${cardJoin} WHERE i."importBatchId" = ${batchId}
     ${filter === "all" ? Prisma.empty : Prisma.sql`AND ${bucket} = ${filter}`} ${searchClause}`;
   const total = search ? (await db.$queryRaw<{n:number}[]>`SELECT count(*)::int AS n ${from}`)[0].n : filterCounts[filter];
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const totalPages = Math.max(1, Math.ceil(total / importReviewPageSize));
   const page = Number.isSafeInteger(requestedPage) ? Math.max(1, Math.min(totalPages, requestedPage)) : 1;
-  const skip = (page - 1) * pageSize;
-  const ids = await db.$queryRaw<{id:string}[]>`SELECT i.id ${from} ORDER BY i."rowNumber", i.id LIMIT ${pageSize} OFFSET ${skip}`;
+  const skip = (page - 1) * importReviewPageSize;
+  const ids = await db.$queryRaw<{id:string}[]>`SELECT i.id ${from} ORDER BY i."rowNumber", i.id LIMIT ${importReviewPageSize} OFFSET ${skip}`;
   const items = ids.length ? await db.importBatchItem.findMany({where: {importBatchId: batchId, id: {in: ids.map(row => row.id)}},
     select: reviewRow, orderBy: [{rowNumber:"asc"}, {id:"asc"}]}) : [];
   const firstProblemItem = summary.unresolved + summary.needsReview + summary.failed > 0

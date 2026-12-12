@@ -27,11 +27,11 @@ async function main() {
       const foreign = await tx.importBatchItem.create({data:{...rows[0],id:randomUUID(),importBatchId:other.id}});
       const page = await readImportReviewPage(tx,batch.id,"all","",2,foreign.id);
       assert.equal(page.resolverItem,null);
-      assert.equal(page.items.length,100);
-      assert.equal(page.items[0].rowNumber,101);
+      assert.equal(page.items.length,25);
+      assert.equal(page.items[0].rowNumber,26);
       assert.deepEqual(page.summary,getImportReviewSummary(rows));
       const last = await readImportReviewPage(tx,batch.id,"all","",1000,rows[0].id);
-      assert.equal(last.pagination.page,3);
+      assert.equal(last.pagination.page,9);
       assert.equal(last.items.length,5);
       assert.equal(last.resolverItem?.rowNumber,1);
       const searched = await readImportReviewPage(tx,batch.id,"all",'"Note":"Rare: value, here"',1);
