@@ -438,6 +438,10 @@ jobs:
         run: npx tsx scripts/ci/unused-location-undo.ts
       - name: Deck list deletion and exact restore
         run: npx tsx scripts/ci/deck-list-undo.ts
+      - name: Inventory stack edit and split reservations and concurrency
+        run: npx tsx scripts/ci/inventory-stack-reservations.ts
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/inventory_delete_fixture?schema=public&connection_limit=6
       - name: Deck commits respect active trade reservations and concurrent commits
         run: npx tsx scripts/ci/deck-commit-reservations.ts
       - name: Immediate card handoff ownership, stock, replay and rollback

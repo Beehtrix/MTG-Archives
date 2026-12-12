@@ -505,6 +505,7 @@ function makeBulkPrisma(itemsInput: any[], locationsInput: any[]) {
     transactionOptions: null as any,
   };
   const matchesWhere = (item: any, where: any) => {
+    if (typeof where.id === "string" && item.id !== where.id) return false;
     if (where.id?.in && !where.id.in.includes(item.id)) return false;
     if (where.id?.not && item.id === where.id.not) return false;
     if (where.locationId && item.locationId !== where.locationId) return false;
@@ -550,7 +551,7 @@ function makeBulkPrisma(itemsInput: any[], locationsInput: any[]) {
   };
   const delegate = {
     $executeRaw: async () => 0,
-    $queryRaw: async () => [],
+    $queryRaw: async (_query: TemplateStringsArray, id?: string) => items.filter(item => item.id === id).map(item => ({ id: item.id })),
     inventoryLocation: {
       findUnique: async ({ where }: any) =>
         locations.find((location) => location.id === where.id) ?? null,
@@ -665,6 +666,7 @@ function makeBulkPrisma(itemsInput: any[], locationsInput: any[]) {
         return { count: data.length };
       },
     },
+    tradeLine: { findMany: async () => [] },
     trade: {
       findFirst: async () => null,
       findMany: async () => [],
@@ -1480,6 +1482,8 @@ test("stack edit merges condition aliases despite different notes and provenance
   );
 
   const result = await updateInventoryStack(prisma as any, {
+    expectedQuantity: 2,
+    expectedUpdatedAt: new Date(0),
     actorUserId: "user-1",
     inventoryItemId: "source",
     allowedOwnerId: "owner-1",
@@ -1564,6 +1568,8 @@ test("stack split can merge the split quantity into an existing matching stack",
   );
 
   const result = await splitInventoryStack(prisma as any, {
+    expectedQuantity: 4,
+    expectedUpdatedAt: new Date(0),
     actorUserId: "user-1",
     inventoryItemId: "source",
     allowedOwnerId: "owner-1",

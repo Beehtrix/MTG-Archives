@@ -51,6 +51,7 @@ import {
   withLocationPaths,
   orderInventoryItemsByPageGroups,
   bulkDeleteInventoryItems,
+  InventoryStackConflict,
   splitInventoryStack,
   updateInventoryStack,
 } from "@/lib/inventory-locations";
@@ -386,31 +387,38 @@ export default async function InventoryPage({
       );
     }
 
-    await updateInventoryStack(prisma, {
-      inventoryItemId,
-      actorUserId: actionUser.id,
-      allowedOwnerId: actionIsAdmin
-        ? ownerParam || before.currentOwnerId
-        : actionUser.playerId || undefined,
-      target: {
-        cardId,
-        quantity,
-        foilStatus,
-        condition: String(fd.get("condition") || before.condition),
-        language: String(fd.get("language") || before.language || "EN"),
-        locationId: targetLocationId,
-        locationSection: String(fd.get("locationSection") || ""),
-        notes: String(fd.get("notes") || "") || null,
-        sourceType: actionIsAdmin
-          ? (String(
-              fd.get("sourceType") || "CORRECTION",
-            ) as InventorySourceType)
-          : before.sourceType,
-      },
-      reason:
-        String(fd.get("reason") || "") ||
-        (newScryfallId ? "Printing correction." : "Inventory stack edit."),
-    });
+    try {
+      await updateInventoryStack(prisma, {
+        inventoryItemId,
+        expectedQuantity: fd.has("expectedQuantity") ? Number(fd.get("expectedQuantity")) : before.quantity,
+        expectedUpdatedAt: fd.get("expectedUpdatedAt") ? new Date(String(fd.get("expectedUpdatedAt"))) : before.updatedAt,
+        actorUserId: actionUser.id,
+        allowedOwnerId: actionIsAdmin
+          ? ownerParam || before.currentOwnerId
+          : actionUser.playerId || undefined,
+        target: {
+          cardId,
+          quantity,
+          foilStatus,
+          condition: String(fd.get("condition") || before.condition),
+          language: String(fd.get("language") || before.language || "EN"),
+          locationId: targetLocationId,
+          locationSection: String(fd.get("locationSection") || ""),
+          notes: String(fd.get("notes") || "") || null,
+          sourceType: actionIsAdmin
+            ? (String(
+                fd.get("sourceType") || "CORRECTION",
+              ) as InventorySourceType)
+            : before.sourceType,
+        },
+        reason:
+          String(fd.get("reason") || "") ||
+          (newScryfallId ? "Printing correction." : "Inventory stack edit."),
+      });
+    } catch (error) {
+      if (error instanceof InventoryStackConflict) return { error: error.message };
+      throw error;
+    }
 
     revalidatePath("/inventory");
   }
@@ -467,33 +475,40 @@ export default async function InventoryPage({
       before.currentOwnerId,
     );
     const targetLocationId = locationIdRaw || defaultLocation.id;
-    await splitInventoryStack(prisma, {
-      inventoryItemId,
-      actorUserId: actionUser.id,
-      allowedOwnerId: actionIsAdmin
-        ? ownerParam || before.currentOwnerId
-        : actionUser.playerId || undefined,
-      target: {
-        cardId,
-        quantity,
-        foilStatus,
-        condition: String(fd.get("condition") || before.condition),
-        language: String(fd.get("language") || before.language || "EN"),
-        locationId: targetLocationId,
-        locationSection: String(fd.get("locationSection") || ""),
-        notes: String(fd.get("notes") || "") || null,
-        sourceType: actionIsAdmin
-          ? (String(
-              fd.get("sourceType") || before.sourceType,
-            ) as InventorySourceType)
-          : before.sourceType,
-      },
-      reason:
-        String(fd.get("reason") || "") ||
-        (newScryfallId
-          ? "Split stack with printing correction."
-          : "Inventory stack split."),
-    });
+    try {
+      await splitInventoryStack(prisma, {
+        inventoryItemId,
+        expectedQuantity: fd.has("expectedQuantity") ? Number(fd.get("expectedQuantity")) : before.quantity,
+        expectedUpdatedAt: fd.get("expectedUpdatedAt") ? new Date(String(fd.get("expectedUpdatedAt"))) : before.updatedAt,
+        actorUserId: actionUser.id,
+        allowedOwnerId: actionIsAdmin
+          ? ownerParam || before.currentOwnerId
+          : actionUser.playerId || undefined,
+        target: {
+          cardId,
+          quantity,
+          foilStatus,
+          condition: String(fd.get("condition") || before.condition),
+          language: String(fd.get("language") || before.language || "EN"),
+          locationId: targetLocationId,
+          locationSection: String(fd.get("locationSection") || ""),
+          notes: String(fd.get("notes") || "") || null,
+          sourceType: actionIsAdmin
+            ? (String(
+                fd.get("sourceType") || before.sourceType,
+              ) as InventorySourceType)
+            : before.sourceType,
+        },
+        reason:
+          String(fd.get("reason") || "") ||
+          (newScryfallId
+            ? "Split stack with printing correction."
+            : "Inventory stack split."),
+      });
+    } catch (error) {
+      if (error instanceof InventoryStackConflict) return { error: error.message };
+      throw error;
+    }
     revalidatePath("/inventory");
     revalidatePath("/locations");
   }
@@ -930,6 +945,7 @@ export default async function InventoryPage({
         locationBreakdown: i.locationBreakdown ?? [
           {
             inventoryItemId: i.id,
+            updatedAt: i.updatedAt ? new Date(i.updatedAt).toISOString() : undefined,
             locationId: i.locationId ?? null,
             name: i.location?.name ?? "Unassigned",
             section: i.locationSection ?? null,

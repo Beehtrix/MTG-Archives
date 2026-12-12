@@ -77,6 +77,7 @@ function rowsFromDisplayItems({
         locationBreakdown: i.locationBreakdown ?? [
           {
             inventoryItemId: i.id,
+            updatedAt: i.updatedAt ? new Date(i.updatedAt).toISOString() : undefined,
             locationId: i.locationId ?? null,
             name: i.location?.name ?? "Unassigned",
             section: i.locationSection ?? null,

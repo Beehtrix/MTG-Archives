@@ -119,6 +119,7 @@ function useInventoryModal(open: boolean, fallbackCardName?: string) {
 }
 
 type InventoryLocationStack = {
+  updatedAt?: string;
   inventoryItemId?: string;
   locationId: string | null;
   name: string;
@@ -1786,8 +1787,8 @@ export function InventoryBrowser({
       }
     | { success: false; message: string }
   >;
-  onSplitInventoryStack?: (formData: FormData) => Promise<void>;
-  onSaveEdit?: (formData: FormData) => Promise<void>;
+  onSplitInventoryStack?: (formData: FormData) => Promise<void | { error: string }>;
+  onSaveEdit?: (formData: FormData) => Promise<void | { error: string }>;
   onSearchPrintings?: (formData: FormData) => Promise<ScryfallResult[]>;
   onDeleteInventoryItem?: (formData: FormData) => Promise<void>;
   onAddTradeWishlist?: (formData: FormData) => Promise<void>;
@@ -3868,6 +3869,7 @@ export function InventoryBrowser({
                   : [
                       {
                         inventoryItemId: editing.id,
+                        updatedAt: undefined,
                         locationId: editing.locationId || null,
                         name: editing.locationName || "Unassigned",
                         section: editing.locationSection || null,
@@ -3912,6 +3914,8 @@ export function InventoryBrowser({
                         name="inventoryItemId"
                         value={stackId}
                       />
+                      <input type="hidden" name="expectedQuantity" value={stack.quantity} />
+                      <input type="hidden" name="expectedUpdatedAt" value={stack.updatedAt ?? ""} />
                       <input
                         type="hidden"
                         name="existingCardId"
@@ -3989,7 +3993,13 @@ export function InventoryBrowser({
                                   "Editing is unavailable in read-only mode.",
                                 );
                               }
-                              await onSaveEdit(fd);
+                              const result = await onSaveEdit(fd);
+                              if (result?.error) {
+                                setMessage(result.error);
+                                setEditing(null);
+                                router.refresh();
+                                return;
+                              }
                               setMessage("Inventory stack updated.");
                               setEditing(null);
                               setEditingStackId("");
@@ -4135,7 +4145,13 @@ export function InventoryBrowser({
                                   "Splitting is unavailable in read-only mode.",
                                 );
                               }
-                              await onSplitInventoryStack(fd);
+                              const result = await onSplitInventoryStack(fd);
+                              if (result?.error) {
+                                setMessage(result.error);
+                                setEditing(null);
+                                router.refresh();
+                                return;
+                              }
                               setMessage("Inventory stack split.");
                               setEditing(null);
                               setSplittingStackId("");

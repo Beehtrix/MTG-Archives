@@ -12,6 +12,7 @@ import {
   equivalentInventoryConditions,
   normalizeInventoryCondition,
 } from "./inventory-condition";
+import { bulkReservations } from "./inventory-reservations";
 import { mergeInventoryFacts, inventoryFactLabels, type InventorySortFacts } from "./inventory-row-facts";
 import { validateStorageLayout, type StorageLayout } from "./storage-layout";
 
@@ -367,6 +368,7 @@ type InventoryWithCardLocation = InventoryItem & {
 };
 
 export type InventoryLocationBreakdownEntry = {
+  updatedAt?: string;
   inventoryItemId?: string;
   locationId: string | null;
   name: string;
@@ -502,6 +504,7 @@ export function getInventoryExactPrintings<T extends InventoryWithCardLocation>(
       item.language,
     ].join("|");
     const loc = {
+      updatedAt: item.updatedAt ? new Date(item.updatedAt).toISOString() : undefined,
       inventoryItemId: item.id,
       locationId: item.locationId ?? null,
       name: item.location?.name ?? "Unassigned",
@@ -832,6 +835,33 @@ function stackMergeWhere(
   };
 }
 
+export class InventoryStackConflict extends Error {}
+
+type StackObservation = { expectedQuantity: number; expectedUpdatedAt: Date };
+
+async function lockStackForChange(tx: Prisma.TransactionClient, id: string, observation: StackObservation) {
+  await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id=${id} FOR UPDATE`;
+  const source = await tx.inventoryItem.findUnique({
+    where: { id },
+    include: { location: { select: { id: true, name: true, ownerPlayerId: true, active: true, kind: true, systemManaged: true } } },
+  });
+  if (!source || source.quantity !== observation.expectedQuantity ||
+      source.updatedAt.getTime() !== observation.expectedUpdatedAt.getTime()) {
+    throw new InventoryStackConflict("This stack changed. Refresh Inventory and reopen the stack before saving.");
+  }
+  return source;
+}
+
+async function lockMatchingStack(tx: Prisma.TransactionClient, source: InventoryItem, target: InventoryStackMutationTarget) {
+  const where = stackMergeWhere(source, target, source.id);
+  const candidate = await tx.inventoryItem.findFirst({ where, select: { id: true }, orderBy: { id: "asc" } });
+  if (!candidate) return null;
+  // A reciprocal edit may already own this row. Avoid waiting on its source lock.
+  const acquired = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "InventoryItem" WHERE id=${candidate.id} FOR UPDATE SKIP LOCKED`;
+  if (!acquired.length) throw new InventoryStackConflict("The matching stack is changing. Refresh Inventory and try again.");
+  return tx.inventoryItem.findFirst({ where: { ...where, id: candidate.id } });
+}
+
 async function validateStackMutationTarget(
   tx: Prisma.TransactionClient,
   source: InventoryItem & {
@@ -900,7 +930,7 @@ async function validateStackMutationTarget(
 
 export async function updateInventoryStack(
   prisma: PrismaClient,
-  input: {
+  input: StackObservation & {
     inventoryItemId: string;
     actorUserId: string;
     allowedOwnerId?: string;
@@ -910,22 +940,7 @@ export async function updateInventoryStack(
 ) {
   if (!input.inventoryItemId) throw new Error("Inventory item not found.");
   return prisma.$transaction(async (tx) => {
-    const source = await tx.inventoryItem.findUnique({
-      where: { id: input.inventoryItemId },
-      include: {
-        location: {
-          select: {
-            id: true,
-            name: true,
-            ownerPlayerId: true,
-            active: true,
-            kind: true,
-            systemManaged: true,
-          },
-        },
-      },
-    });
-    if (!source) throw new Error("Inventory item not found.");
+    const source = await lockStackForChange(tx, input.inventoryItemId, input);
     await validateStackMutationTarget(tx, source, {
       allowedOwnerId: input.allowedOwnerId,
       targetOwnerId: source.currentOwnerId,
@@ -933,9 +948,15 @@ export async function updateInventoryStack(
       quantity: input.target.quantity,
     });
 
-    const matching = await tx.inventoryItem.findFirst({
-      where: stackMergeWhere(source, input.target, source.id),
-    });
+    const reserved = (await bulkReservations(tx, [source.id])).get(source.id) ?? 0;
+    if (reserved && (input.target.quantity < reserved || input.target.cardId !== source.cardId ||
+        input.target.foilStatus !== source.foilStatus || input.target.language !== source.language ||
+        normalizeInventoryCondition(input.target.condition) !== normalizeInventoryCondition(source.condition) ||
+        input.target.locationId !== source.locationId ||
+        normalizeLocationSection(input.target.locationSection) !== normalizeLocationSection(source.locationSection))) {
+      throw new InventoryStackConflict("This stack has copies reserved in an active trade. Keep their printing, finish, condition, language, location and quantity available.");
+    }
+    const matching = reserved ? null : await lockMatchingStack(tx, source, input.target);
     const normalizedCondition = normalizeInventoryCondition(
       input.target.condition,
     );
@@ -1001,7 +1022,7 @@ export async function updateInventoryStack(
 
 export async function splitInventoryStack(
   prisma: PrismaClient,
-  input: {
+  input: StackObservation & {
     inventoryItemId: string;
     actorUserId: string;
     allowedOwnerId?: string;
@@ -1011,22 +1032,7 @@ export async function splitInventoryStack(
 ) {
   if (!input.inventoryItemId) throw new Error("Inventory item not found.");
   return prisma.$transaction(async (tx) => {
-    const source = await tx.inventoryItem.findUnique({
-      where: { id: input.inventoryItemId },
-      include: {
-        location: {
-          select: {
-            id: true,
-            name: true,
-            ownerPlayerId: true,
-            active: true,
-            kind: true,
-            systemManaged: true,
-          },
-        },
-      },
-    });
-    if (!source) throw new Error("Inventory item not found.");
+    const source = await lockStackForChange(tx, input.inventoryItemId, input);
     await validateStackMutationTarget(tx, source, {
       allowedOwnerId: input.allowedOwnerId,
       targetOwnerId: source.currentOwnerId,
@@ -1037,9 +1043,11 @@ export async function splitInventoryStack(
       throw new Error("Split quantity must be less than the source stack.");
     }
 
-    const matching = await tx.inventoryItem.findFirst({
-      where: stackMergeWhere(source, input.target, source.id),
-    });
+    const reserved = (await bulkReservations(tx, [source.id])).get(source.id) ?? 0;
+    if (source.quantity - input.target.quantity < reserved) {
+      throw new InventoryStackConflict("The split would use copies reserved in an active trade. Choose a smaller quantity.");
+    }
+    const matching = await lockMatchingStack(tx, source, input.target);
     const normalizedCondition = normalizeInventoryCondition(
       input.target.condition,
     );
