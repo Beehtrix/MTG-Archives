@@ -50,6 +50,7 @@ type StorageMoveInput = {
     where?: Prisma.InventoryItemWhereInput;
     allowedOwnerId?: string;
     sourceLocationId?: string;
+    countOtherOwners?: boolean;
     quantityLimit?: number;
     selectedQuantities?: Record<string, number>;
     selectedGroups?: Array<{ itemIds: string[]; quantity: number }>;
@@ -121,8 +122,21 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
   });
   if (ids && rows.length !== ids.length)
     throw new Error(
-      "Some selected inventory is no longer available or is not authorized. Refresh and select again.",
+      "Some selected inventory is unavailable or belongs to another owner. Refresh and select copies belonging to the destination owner.",
     );
+  const skippedOwnerCopies = input.countOtherOwners && !ids && input.where
+    ? (await tx.inventoryItem.aggregate({
+        where: { AND: [
+          input.where,
+          { quantity: { gt: 0 }, currentOwnerId: { not: destination.ownerPlayerId } },
+          ...(input.sourceLocationId ? [{ locationId: input.sourceLocationId }] : []),
+        ] },
+        _sum: { quantity: true },
+      }))._sum.quantity ?? 0
+    : 0;
+  if (!rows.length && skippedOwnerCopies) {
+    return { movedEntries: 0, movedCards: 0, skippedEntries: 0, skippedOwnerCopies, destinationLocationName: destination.name };
+  }
   if (!rows.length) throw new Error("No matching inventory was found.");
   if (input.selectedQuantities) {
     if (input.quantityLimit !== undefined || !ids ||
@@ -285,6 +299,7 @@ export async function moveInventoryStorageInTransaction(tx: Prisma.TransactionCl
       data: audits.slice(offset, offset + 500),
     });
   return {
+    ...(input.countOtherOwners ? { skippedOwnerCopies } : {}),
     movedEntries: plan.length,
     movedCards: plan.reduce((sum, entry) => sum + entry.quantity, 0),
     skippedEntries: rows.length - plan.length,

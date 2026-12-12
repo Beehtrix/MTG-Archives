@@ -286,12 +286,18 @@ export default async function InventoryPage({
           })
         : [];
   const locations = withLocationPaths(locationRows);
+  const locationOwners = new Map(visiblePlayers.map(player => [player.id, player.displayName]));
   const normalDestinationLocations = locations.filter(
     (location) =>
       location.active &&
       location.kind === InventoryLocationKind.NORMAL &&
       !location.systemManaged,
-  );
+  ).map(location => ({
+    ...location,
+    path: adminModeActive
+      ? `${location.path} · ${locationOwners.get(location.ownerPlayerId) ?? location.ownerPlayerId}`
+      : location.path,
+  }));
   const locationTypes = await getActiveLocationTypes(prisma);
   const storageLocations = await scannerCapacityDestinations(prisma, await getStorageLocations(prisma, normalDestinationLocations));
   const setOptions: Array<{ setCode: string; setName: string | null }> = [];
@@ -591,7 +597,8 @@ export default async function InventoryPage({
         selectionMode === "all" ? { ...where } : { id: { in: itemIds } };
       previewWhere.quantity = { gt: 0 };
       if (sourceLocationIdRaw) previewWhere.locationId = sourceLocationIdRaw;
-      if (allowedOwnerId) previewWhere.currentOwnerId = allowedOwnerId;
+      const countOtherOwners = actionIsAdmin && selectionMode === "all";
+      if (allowedOwnerId && !countOtherOwners) previewWhere.currentOwnerId = allowedOwnerId;
       const matchingWhere =
         selectionMode === "all"
           ? await constrainInventoryWhereToPostFilters(
@@ -629,6 +636,7 @@ export default async function InventoryPage({
         expectedStacks: JSON.parse(String(fd.get("expectedStacks") || "[]")),
         itemIds: selectionMode === "all" ? undefined : itemIds,
         where: selectionMode === "all" ? matchingWhere : undefined,
+        countOtherOwners,
         allowedOwnerId,
         sourceLocationId: sourceLocationIdRaw || undefined,
         reason,

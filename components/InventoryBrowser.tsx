@@ -1780,6 +1780,7 @@ export function InventoryBrowser({
         movedEntries: number;
         movedCards: number;
         skippedEntries: number;
+        skippedOwnerCopies?: number;
         destinationLocationName: string;
         sourceLocationName?: string;
         refreshedLocations?: StorageLocation[];
@@ -3101,7 +3102,7 @@ export function InventoryBrowser({
                       return;
                     }
                     setMessage(
-                      `Moved ${result.movedCards} ${movedCardLabel(result.movedCards)} across ${result.movedEntries} ${selectionEntryLabel(result.movedEntries)} to ${result.destinationLocationName}${bulkSection ? ` / ${bulkSection}` : " (no section)"}.`,
+                      `Moved ${result.movedCards} ${movedCardLabel(result.movedCards)} across ${result.movedEntries} ${selectionEntryLabel(result.movedEntries)} to ${result.destinationLocationName}${bulkSection ? ` / ${bulkSection}` : " (no section)"}.${result.skippedOwnerCopies ? ` Skipped ${result.skippedOwnerCopies} ${movedCardLabel(result.skippedOwnerCopies)} belonging to other owners.` : ""}`,
                     );
                     if (result.refreshedLocations?.length) {
                       setLiveStorageLocations((current) => {
