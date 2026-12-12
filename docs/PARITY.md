@@ -13,6 +13,7 @@ public wishlist, deck editor, Card Hunt, Pull, Collector and Trades.
 | Filter panel synced to the URL | `InventoryAdvancedSearch` + `InventoryWorkspace`, `updateBrowseQuery` | Card lists, deck library, Locations | Three URL-sync implementations (`updateBrowseQuery`, `useBrowseQuery`, `LocationBrowseFilters`); owner Wishlist and Trades use plain forms |
 | Server-side sort | `inventorySortNavigation` | Card lists, deck library, Trades | Wishlist header sort only reorders one page; deck library sorts on the client; Trades has no sort |
 | Card-name search with keyboard list | `InventoryQuickCardNameSearch` | Every card-name input | Wishlist add and single-card add search only on submit; deck, trade and league pickers use separate debounced boxes and endpoints |
+| Pasted card and face names | `lib/card-face-name.ts` | Deck import and Card Hunt list planning and confirmation | Both recognize the full card name or a complete face name |
 | Card detail drawer | `components/CardDetailDrawer.tsx` | Card lists | Only Wishlist and Trades; Inventory uses its own dialogs; deck editor, Card Hunt, Pull, Collector have none |
 | Printing / edition picker | none shared yet | Deck rows, Card Hunt, league, scan review, Wishlist | Four separate pickers |
 | Pagination and page size | `ServerListPagination`, `ListPagination` | Every long list | Five implementations; page size only adjustable in Inventory; three inline copies in `app/locations/page.tsx` |

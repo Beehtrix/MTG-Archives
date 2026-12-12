@@ -1,3 +1,4 @@
+import { cardOrFaceNameWhere } from "./card-face-name";
 import { Prisma, TradeStatus, type PrismaClient } from "@prisma/client";
 import { applyHuntReplacements } from "./hunt-replacements";
 import { z } from "zod";
@@ -409,9 +410,7 @@ export async function buildCardHunt(
     OR: [
       { cardId: { in: cardIds } },
       { card: { oracleId: { in: oracleIds } } },
-      ...names.map((name) => ({
-        card: { name: { equals: name, mode: Prisma.QueryMode.insensitive } },
-      })),
+      ...names.map((name) => ({ card: cardOrFaceNameWhere(name) })),
     ],
   };
   if (card && input.card) {
