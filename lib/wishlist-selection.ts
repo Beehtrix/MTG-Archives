@@ -1,0 +1,25 @@
+import type { WishlistGroup } from "./wishlist";
+
+export function wishlistSelectionRow(group: WishlistGroup) {
+  return {
+    key: group.key,
+    name: group.card.name,
+    set: group.card.setCode,
+    collector: group.card.collectorNumber,
+    manual: group.manualQuantity,
+    decks: group.deckQuantity,
+    ready: group.readyQuantity,
+    missing: group.getQuantity,
+    wishes: group.sources.manual.map((item) => ({
+      id: item.id,
+      revision: item.updatedAt?.toISOString(),
+    })),
+  };
+}
+
+export type WishlistSelectionRow = ReturnType<typeof wishlistSelectionRow>;
+export type WishlistTarget = WishlistSelectionRow["wishes"][number];
+export type WishlistChange =
+  | { action: "priority"; priority: string }
+  | { action: "quantity"; quantity: number }
+  | { action: "remove" };

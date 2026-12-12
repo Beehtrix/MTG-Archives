@@ -183,6 +183,7 @@ model User {
   deckFolders                  DeckFolder[]
   deckTags                     DeckTag[]
   wishlistItems                WishlistItem[]
+  wishlistRemoval              WishlistRemoval?
   collectorWishlistItems       CollectorWishlistItem[]
   tradeWishlistItems           TradeWishlistItem[]
   notifications                Notification[]                      @relation("NotificationRecipient")
@@ -913,6 +914,13 @@ model WishlistItem {
   @@unique([ownerUserId, cardId])
   @@index([ownerUserId, updatedAt])
   @@index([cardId])
+}
+
+model WishlistRemoval {
+  ownerUserId String @id
+  ownerUser   User   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  token       String
+  items       Json
 }
 
 model CollectorWishlistItem {

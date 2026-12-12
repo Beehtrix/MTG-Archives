@@ -1,3 +1,9 @@
+## Current - Wishlist bulk actions, December 11, 2026
+
+The laptop queue worker holds [#1160](https://github.com/sefaction/MTG-Archives/issues/1160#issuecomment-7635933835) on `feature/1160-wishlist-bulk` from `2c596fcc`. Scope covers filtered selection across pages, manual priority and quantity, confirmed removal with undo, and CSV export. Deck-derived needs retain their decklist source. The latest removal is recoverable across reloads through an owner-scoped receipt. The 12 focused Wishlist checks pass. PostgreSQL, desktop and phone review, and exact-head CI are next.
+
+The preceding [urgent backup PR #1185](https://github.com/sefaction/MTG-Archives/pull/1185) is ready at `e10de6f6`. Its ten CI checks, real constrained backup, desktop and phone failure messages, and phone recovery passed. Its isolated review is at http://127.0.0.1:13819/admin/backups. Individual merge approval is pending.
+
 ## Current - Backup creation on the backup share, December 11, 2026
 
 The laptop queue worker owns [urgent issue #1099](https://github.com/sefaction/MTG-Archives/issues/1099#issuecomment-7632278412) on `fix/1099-backup-staging`. Implementation `3d1e7ef8` stages creation under the configured backup share and reports creation errors in Admin Backups. All 40 focused tests passed. The local read-only container created a real PostgreSQL backup with 1 MiB of temp space and a 6 MiB random upload. The extracted upload matched byte for byte, the dump contained the fixture table, and the archive excluded nested backups and temporary correction files. The fixture containers and network were retired and the runtime lock released. CI and desktop/phone admin review are next. The production incident cause and deployment remain unverified.

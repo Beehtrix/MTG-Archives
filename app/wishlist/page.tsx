@@ -9,6 +9,7 @@ import { WishlistTable } from "@/components/WishlistTable";
 import { normalizeCollectionCardSize } from "@/components/cardGrid";
 import { requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { filterWishlistGroups } from "@/lib/wishlist-filter";
 import { getWishlistView, type WishlistGroup } from "@/lib/wishlist";
 import {
   cn,
@@ -28,17 +29,6 @@ function asNumber(value: string | undefined, fallback: number) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function textIncludes(value: unknown, query: string) {
-  return String(value || "")
-    .toLowerCase()
-    .includes(query);
-}
-
-function colorIdentityLabel(value: unknown) {
-  if (Array.isArray(value)) return value.join("").toLowerCase();
-  return String(value || "").toLowerCase();
-}
-
 const wishlistReasons = [
   { value: "combined", label: "Combined", href: "/wishlist" },
   { value: "decks", label: "Deck needs", href: "/wishlist?reason=decks" },
@@ -46,30 +36,6 @@ const wishlistReasons = [
   { value: "sets", label: "Set Completion", href: "/wishlist?reason=sets" },
   { value: "manual", label: "Manual wishes", href: "/wishlist?reason=manual" },
 ] as const;
-
-function sourceMatches(group: WishlistGroup, source: string) {
-  if (!source) return true;
-  return group.sourceLabel.toLowerCase() === source.toLowerCase();
-}
-
-function priorityMatches(group: WishlistGroup, priority: string) {
-  if (!priority) return true;
-  return group.sources.manual.some((item) =>
-    textIncludes(item.priority, priority.toLowerCase()),
-  );
-}
-
-function rangeMatches(
-  value: number | null | undefined,
-  min: string,
-  max: string,
-) {
-  const numeric = value ?? null;
-  if (numeric === null) return !min && !max;
-  if (min && numeric < Number(min)) return false;
-  if (max && numeric > Number(max)) return false;
-  return true;
-}
 
 function sortGroups(groups: WishlistGroup[], sort: string) {
   return [...groups].sort((a, b) => {
@@ -167,72 +133,20 @@ export default async function WishlistPage({
       </main>
     );
   }
-  const q = (params.q || "").trim().toLowerCase();
   const source = params.source || "";
-  const deck = (params.deck || "").trim().toLowerCase();
-  const priority = (params.priority || "").trim().toLowerCase();
-  const set = (params.set || "").trim().toLowerCase();
-  const rarity = (params.rarity || "").trim().toLowerCase();
-  const color = (params.color || "").trim().toLowerCase();
-  const type = (params.type || "").trim().toLowerCase();
-  const finish = (params.finish || "").trim().toLowerCase();
   const sort = params.sort || "need";
   const viewMode = params.viewMode;
   const cardSize = normalizeCollectionCardSize(params.cardSize);
   const pageSize = Math.min(100, asNumber(params.pageSize, 25));
   const page = Math.max(1, asNumber(params.page, 1));
-  const view = await getWishlistView(prisma, user.id, user.playerId, reason);
+  const [view, removal] = await Promise.all([
+    getWishlistView(prisma, user.id, user.playerId, reason),
+    prisma.$queryRaw<{ token: string; count: number }[]>`
+      SELECT token, jsonb_array_length(items) AS count FROM "WishlistRemoval"
+      WHERE "ownerUserId" = ${user.id}`,
+  ]);
 
-  let groups = view.groups.filter(
-    (group) =>
-      (availability !== "available" || group.readyQuantity > 0) &&
-      (availability !== "missing" || group.getQuantity > 0),
-  );
-  if (q) {
-    groups = groups.filter(
-      (group) =>
-        textIncludes(group.card.name, q) ||
-        textIncludes(group.card.typeLine, q) ||
-        textIncludes(group.card.oracleText, q) ||
-        textIncludes(group.card.setCode, q) ||
-        textIncludes(group.card.setName, q) ||
-        group.sources.decks.some((need) => textIncludes(need.deckName, q)) ||
-        group.sources.manual.some((item) => textIncludes(item.notes, q)),
-    );
-  }
-  groups = groups.filter(
-    (group) =>
-      sourceMatches(group, source) &&
-      (!deck ||
-        group.sources.decks.some((need) =>
-          textIncludes(need.deckName, deck),
-        )) &&
-      (!params.missingOnly || group.getQuantity > 0) &&
-      (!params.availableToCommit || group.readyQuantity > 0) &&
-      priorityMatches(group, priority) &&
-      (!set ||
-        textIncludes(group.card.setCode, set) ||
-        textIncludes(group.card.setName, set)) &&
-      (!rarity || textIncludes(group.card.rarity, rarity)) &&
-      (!color ||
-        colorIdentityLabel(group.card.colorIdentity).includes(color)) &&
-      (!type || textIncludes(group.card.typeLine, type)) &&
-      (!finish ||
-        group.sources.manual.some((item) =>
-          textIncludes(item.desiredFinish, finish),
-        )) &&
-      rangeMatches(
-        group.card.manaValue ?? null,
-        params.manaMin || "",
-        params.manaMax || "",
-      ) &&
-      rangeMatches(
-        group.estimatedPrice,
-        params.priceMin || "",
-        params.priceMax || "",
-      ),
-  );
-  groups = sortGroups(groups, sort);
+  const groups = sortGroups(filterWishlistGroups(view.groups, params), sort);
   const totalRows = groups.length;
   const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -487,6 +401,9 @@ export default async function WishlistPage({
 
       <WishlistTable
         groups={pageGroups}
+        key={JSON.stringify([user.id, reason, availability, Object.entries(params).filter(([name]) =>
+          !["page", "pageSize", "sort", "cardSize", "viewMode", "reason", "tab"].includes(name)).sort()])}
+        lastRemoval={removal[0]}
         totalRows={totalRows}
         page={safePage}
         pageSize={pageSize}

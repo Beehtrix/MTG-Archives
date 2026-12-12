@@ -29,6 +29,7 @@ export type WishlistCardSummary = Pick<
 
 export type WishlistManualSource = {
   id: string;
+  updatedAt?: Date;
   cardId: string;
   quantity: number;
   priority: string | null;
@@ -300,6 +301,7 @@ export function buildWishlistView(input: BuildInput): WishlistView {
     group.manualQuantity += item.quantity;
     group.sources.manual.push({
       id: item.id,
+      updatedAt: item.updatedAt,
       cardId: item.cardId,
       quantity: item.quantity,
       priority: item.priority,

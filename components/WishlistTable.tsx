@@ -3,6 +3,8 @@
 import { CardViewSwitch, useCardView } from "./WorkflowDefaults";
 
 import { CardDetailDrawer } from "./CardDetailDrawer";
+import { WishlistBulkActions } from "./WishlistBulkActions";
+import { wishlistSelectionRow, type WishlistSelectionRow } from "@/lib/wishlist-selection";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import {
@@ -709,6 +711,7 @@ function Metric({ label, value }: { label: string; value: string | number }) {
 }
 
 export function WishlistTable({
+  lastRemoval,
   groups,
   totalRows,
   page,
@@ -716,6 +719,7 @@ export function WishlistTable({
   cardSize: initialCardSize,
   query,
 }: {
+  lastRemoval?: { token: string; count: number };
   groups: WishlistGroup[];
   totalRows: number;
   page: number;
@@ -741,7 +745,7 @@ export function WishlistTable({
       );
     },
   );
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [selection, setSelection] = useState(new Map<string, WishlistSelectionRow>());
   const [detailRow, setDetailRow] = useState<WishlistTableRow | null>(null);
 
   const data = useMemo<WishlistTableRow[]>(
@@ -773,7 +777,16 @@ export function WishlistTable({
     [groups],
   );
 
-  const selectedCount = selectedKeys.size;
+  function selectRows(rows: WishlistGroup[], checked: boolean) {
+    setSelection(current => {
+      const next = new Map(current);
+      for (const row of rows) {
+        if (checked) next.set(row.key, wishlistSelectionRow(row));
+        else next.delete(row.key);
+      }
+      return next;
+    });
+  }
 
   const columns = useMemo<ColumnDef<WishlistTableRow>[]>(
     () => [
@@ -782,30 +795,17 @@ export function WishlistTable({
         header: () => (
           <input
             type="checkbox"
-            aria-label="Select all wishlist rows"
-            checked={data.length > 0 && selectedKeys.size === data.length}
-            onChange={(event) =>
-              setSelectedKeys(
-                event.target.checked
-                  ? new Set(data.map((row) => row.key))
-                  : new Set(),
-              )
-            }
+            aria-label="Select this page of wishlist rows"
+            checked={data.length > 0 && data.every(row => selection.has(row.key))}
+            onChange={event => selectRows(data, event.target.checked)}
           />
         ),
         cell: ({ row }) => (
           <input
             type="checkbox"
             aria-label={`Select ${row.original.card.name}`}
-            checked={selectedKeys.has(row.original.key)}
-            onChange={(event) =>
-              setSelectedKeys((current) => {
-                const next = new Set(current);
-                if (event.target.checked) next.add(row.original.key);
-                else next.delete(row.original.key);
-                return next;
-              })
-            }
+            checked={selection.has(row.original.key)}
+            onChange={event => selectRows([row.original], event.target.checked)}
           />
         ),
         enableSorting: false,
@@ -907,7 +907,7 @@ export function WishlistTable({
         enableSorting: false,
       },
     ],
-    [data, selectedKeys],
+    [data, selection],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table manages its own stable table instance API.
@@ -973,12 +973,8 @@ export function WishlistTable({
           {(page - 1) * pageSize + data.length} of {totalRows}
         </p>
       </div>
-      {selectedCount > 0 ? (
-        <div className="rounded border border-sky-800 bg-sky-950/30 p-3 text-sm text-sky-100">
-          {selectedCount} selected · bulk actions are available when selected.
-          Use row menus for commit or printing actions.
-        </div>
-      ) : null}
+      <WishlistBulkActions selection={selection} setSelection={setSelection} totalRows={totalRows}
+        query={query} lastRemoval={lastRemoval} />
       {activeViewMode !== "binder" ? (
         <>
           <details>
@@ -1053,6 +1049,10 @@ export function WishlistTable({
               key={getRowId(row)}
               className="relative rounded border border-zinc-800 bg-zinc-950 p-3 hover:bg-zinc-900/70"
             >
+              <label className="inline-flex items-center gap-2 pb-2 text-sm">
+                <input type="checkbox" aria-label={`Select ${row.card.name}`} checked={selection.has(row.key)}
+                  onChange={event => selectRows([row], event.target.checked)} /> Select
+              </label>
               <div className="absolute right-2 top-2">
                 <RowActionMenu row={row} onDetails={() => setDetailRow(row)} />
               </div>
@@ -1105,18 +1105,18 @@ export function WishlistTable({
           Page {page} of {totalPages}
         </span>
         <div className="flex gap-2">
-          <a
+          <Link
             href={hrefFor({ page: Math.max(1, page - 1) })}
             className={`rounded border px-3 py-1 ${page <= 1 ? "pointer-events-none opacity-50" : ""}`}
           >
             Previous
-          </a>
-          <a
+          </Link>
+          <Link
             href={hrefFor({ page: Math.min(totalPages, page + 1) })}
             className={`rounded border px-3 py-1 ${page >= totalPages ? "pointer-events-none opacity-50" : ""}`}
           >
             Next
-          </a>
+          </Link>
         </div>
       </div>
       <div className="rounded border border-dashed border-zinc-800 p-3 text-sm text-zinc-500">

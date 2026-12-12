@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { getWishlistView } from "../lib/wishlist";
+import { changeWishlistSelection, undoWishlistRemoval } from "../lib/wishlist-bulk";
+import { wishlistSelectionRow } from "../lib/wishlist-selection";
+import { filterWishlistGroups } from "../lib/wishlist-filter";
 import { loadServerActions } from "../tests/helpers/server-actions";
 
 // This fixture is intentionally disposable and must never target a snapshot or
@@ -157,6 +160,38 @@ async function main() {
     { ownerUserId: uid, cardId: "league-only", targetOwnerPlayerId: "trade-member", status: "CANCELLED" },
     { ownerUserId: "other-user", cardId: "manual", targetOwnerPlayerId: "private-member", quantity: 7 },
   ] });
+  const other = "other-user";
+  await db.wishlistItem.createMany({ data: ["shared", "shared-alt", "manual"].map(cardId => ({
+    ownerUserId: other, cardId, quantity: 2, notes: "retain", desiredFinish: "FOIL",
+  })) });
+  const selected = async () => filterWishlistGroups((await getWishlistView(db, other, null)).groups,
+    { q: "Shared Wishlist" }).map(wishlistSelectionRow).flatMap(row => row.wishes);
+  const first = await selected();
+  same(first.length, 2);
+  await assert.rejects(changeWishlistSelection(db, uid, first, { action: "remove" }), /selection changed/i);
+  await changeWishlistSelection(db, other, first, { action: "quantity", quantity: 6 });
+  await assert.rejects(changeWishlistSelection(db, other, first, { action: "remove" }), /selection changed/i);
+  await changeWishlistSelection(db, other, await selected(), { action: "priority", priority: "High" });
+  const readWishes = () => db.wishlistItem.findMany({ where: { ownerUserId: other }, orderBy: { cardId: "asc" } });
+  const beforeRemoval = await readWishes();
+  same(beforeRemoval.map(row => [row.cardId, row.quantity, row.priority, row.notes, row.desiredFinish]),
+    [["manual", 2, null, "retain", "FOIL"], ["shared", 6, "High", "retain", "FOIL"], ["shared-alt", 6, "High", "retain", "FOIL"]]);
+  const removalTargets = await selected();
+  await changeWishlistSelection(db, other, removalTargets, { action: "remove" });
+  same((await readWishes()).map(row => row.cardId), ["manual"]);
+  const receipt = await db.wishlistRemoval.findUniqueOrThrow({ where: { ownerUserId: other } });
+  await assert.rejects(undoWishlistRemoval(db, uid, receipt.token), /no longer available/);
+  const replacement = await db.wishlistItem.create({ data: { ownerUserId: other, cardId: "shared", quantity: 9 } });
+  await assert.rejects(undoWishlistRemoval(db, other, receipt.token), /added again/);
+  same((await readWishes()).map(row => row.quantity), [2, 9]);
+  await db.wishlistItem.delete({ where: { id: replacement.id } });
+  await undoWishlistRemoval(db, other, receipt.token);
+  const withoutRevision = ({ updatedAt, ...row }: typeof beforeRemoval[number]) => row;
+  same((await readWishes()).map(withoutRevision), beforeRemoval.map(withoutRevision));
+  await assert.rejects(changeWishlistSelection(db, other, removalTargets, { action: "remove" }), /selection changed/i);
+  await assert.rejects(undoWishlistRemoval(db, other, receipt.token), /no longer available/);
+  await db.wishlistItem.deleteMany({ where: { ownerUserId: other } });
+  same(await preserved(), after);
   console.log(`PASS ${checks} isolated PostgreSQL query/action/conservation checks; populated fixture retained for browser tests.`);
 }
 main().finally(() => db.$disconnect());
