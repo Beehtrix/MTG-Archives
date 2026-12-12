@@ -425,6 +425,10 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npx prisma migrate deploy
+      - name: Verify quantity guard, legacy upgrade and rollback
+        env:
+          PGPASSWORD: ci
+        run: psql -X -h 127.0.0.1 -U ci -d inventory_delete_fixture -f scripts/ci/nonnegative-inventory.sql
       - run: npx tsx scripts/ci/inventory-delete-reservations.ts
       - name: Storage moves restore the original lots and respect reservations
         run: npx tsx scripts/ci/storage-move-undo.ts
