@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { normalizeInventoryLanguage } from "./inventory-language";
 import {
   FoilStatus,
@@ -35,7 +36,32 @@ export type CommitImportInput = {
   isAdmin: boolean;
   destinationLocationId?: string;
   destinationLocationSection?: string;
+  fallbackConfirmation?: string;
 };
+
+export class ImportLocationReviewRequired extends Error {}
+
+export function reviewImportLocations(
+  items: { id: string; parsedRowJson: unknown }[],
+  locations: { normalizedName: string }[],
+) {
+  const available = new Set(locations.map(location => location.normalizedName));
+  const missing = new Map<string, string>();
+  const signatureRows: [string, string, number][] = [];
+  for (const item of items) {
+    const parsed = item.parsedRowJson as ParsedRow;
+    const name = parsed.locationName?.trim();
+    if (name && !available.has(normalizeLocationName(name))) {
+      missing.set(item.id, name);
+      signatureRows.push([item.id, normalizeLocationName(name), parsed.quantity]);
+    }
+  }
+  signatureRows.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+  const confirmation = signatureRows.length
+    ? createHash("sha256").update(JSON.stringify(signatureRows)).digest("hex")
+    : null;
+  return { missing, confirmation };
+}
 
 // A serialization conflict rolls back every effect. Re-read eligibility on retry,
 // so a competing confirmation can commit each row only once.
@@ -91,7 +117,7 @@ export async function commitImportBatch(
     const readyItems = batch.items.filter(isImportItemReadyToCommit);
     if (!readyItems.length) {
       if (batch.items.some((item) => item.status === "imported"))
-        return { committedRows: 0 };
+        return { committedRows: 0, fallbackRows: 0 };
       throw new Error("No resolved cards are ready to commit.");
     }
 
@@ -118,7 +144,25 @@ export async function commitImportBatch(
     )
       throw new Error("Choose a destination location before committing.");
 
+    const requestedNames = new Set<string>();
+    for (const item of readyItems) {
+      const name = (item.parsedRowJson as ParsedRow).locationName;
+      if (name?.trim()) requestedNames.add(normalizeLocationName(name));
+    }
+    const namedLocations = requestedNames.size ? await tx.inventoryLocation.findMany({
+      where: {
+        ownerPlayerId: batch.selectedPlayerId,
+        normalizedName: { in: [...requestedNames] },
+        active: true, kind: InventoryLocationKind.NORMAL, systemManaged: false,
+      },
+      select: { id: true, normalizedName: true },
+    }) : [];
+    const review = reviewImportLocations(readyItems, namedLocations);
+    if (review.confirmation && review.confirmation !== input.fallbackConfirmation)
+      throw new ImportLocationReviewRequired("Review the unavailable CSV locations before committing.");
+    const byName = new Map(namedLocations.map(location => [location.normalizedName, location]));
     let committedRows = 0;
+    let fallbackRows = 0;
     for (const item of readyItems) {
       const currentItem = await tx.importBatchItem.findUnique({
         where: { id: item.id },
@@ -155,17 +199,8 @@ export async function commitImportBatch(
       const condition = normalizeInventoryCondition(
         currentItem.parsedCondition || parsedRow.condition,
       );
-      const rowLocation = parsedRow.locationName
-        ? await tx.inventoryLocation.findFirst({
-            where: {
-              ownerPlayerId: batch.selectedPlayerId,
-              normalizedName: normalizeLocationName(parsedRow.locationName),
-              active: true,
-              kind: InventoryLocationKind.NORMAL,
-              systemManaged: false,
-            },
-          })
-        : null;
+      const rowLocation = parsedRow.locationName ? byName.get(normalizeLocationName(parsedRow.locationName)) : null;
+      const unavailable = review.missing.get(item.id);
       const locationId = rowLocation?.id ?? defaultLocation.id;
       const locationSection = normalizeLocationSection(
         parsedRow.locationSection ?? defaultLocationSection,
@@ -240,10 +275,13 @@ export async function commitImportBatch(
           updatedExistingInventoryItem: Boolean(existingInventory),
           beforeQuantity,
           afterQuantity: inventory.quantity,
-          message: `Committed ${quantity} card${quantity === 1 ? "" : "s"} to inventory.`,
+          message: unavailable
+            ? `Committed ${quantity} to ${defaultLocation.name}. CSV location "${unavailable}" was unavailable. Used the confirmed fallback.`
+            : `Committed ${quantity} card${quantity === 1 ? "" : "s"} to inventory.`,
         },
       });
       committedRows++;
+      if (unavailable) fallbackRows++;
     }
     const remainingItems = await tx.importBatchItem.findMany({
       where: { importBatchId: batch.id },
@@ -269,6 +307,6 @@ export async function commitImportBatch(
           remainingSummary.unresolved,
       },
     });
-    return { committedRows };
+    return { committedRows, fallbackRows };
   });
 }
