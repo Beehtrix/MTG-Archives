@@ -1,6 +1,6 @@
 ## Current - Default inventory location, December 12, 2026
 
-Sole laptop worker on fix/1131-protect-default-location from 2c596fcc for #1131. The root Unassigned location keeps its name and active state when edited. A legacy inactive default stays inactive on lookup. An owner can explicitly reactivate it in Manage. The first hosted run caught implicit reactivation during Card Hunt and handoffs. Other settings remain editable. Hosted checks and local desktop/phone qualification are pending.
+Sole laptop worker on fix/1131-protect-default-location from 2c596fcc for #1131. The root Unassigned location keeps its name and active state when edited. A legacy inactive default stays inactive on lookup. An owner can explicitly reactivate it in Manage. The first hosted run caught implicit reactivation during Card Hunt and handoffs. Other settings remain editable. PR #1256 passed all 32 focused tests and the corrected product head passed all ten hosted jobs, including both original failures. Local PostgreSQL rejected forged renames and deactivation. At 1366px and 390px the owner saved another setting, with seven copies retaining their original stack and location. A phone user explicitly reactivated the legacy inactive default. The PR tracks current-head CI and individual approval.
 
 ## Current - Commander League 2027, December 10, 2026
 
