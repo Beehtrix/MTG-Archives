@@ -22,7 +22,10 @@ async function exercise(faults = new Map()) {
     assertMatchingDumpClient: async () => step('client'),
     resolve: x => x, getApplicationBackupDir: () => '/owned-backups',
     mkdir: async () => {}, timestampForFilename: () => 'fixed',
-    mkdtemp: async () => '/owned-workspace', tmpdir: () => '/tmp', join: path.posix.join,
+    mkdtemp: async prefix => {
+      assert.equal(prefix, '/owned-backups/.creating-');
+      return '/owned-workspace';
+    }, join: path.posix.join,
     beginCorrectionBackup: async () => { step('guard'); return { release: async () => step('release') }; },
     runCommand: async name => step(name),
     prepareAppdataArchive: async () => { step('appdata'); return []; },

@@ -1,4 +1,5 @@
 import { AdminNav } from "@/components/admin/AdminNav";
+import { CreateBackupForm } from "./CreateBackupForm";
 export const dynamic = "force-dynamic";
 
 import { revalidatePath } from "next/cache";
@@ -18,8 +19,13 @@ import {
 async function createBackupAction() {
   "use server";
   await requireAdminMode();
-  await createBackup();
+  try {
+    await createBackup();
+  } catch (error) {
+    return error instanceof Error ? error.message : "Backup creation failed.";
+  }
   revalidatePath("/admin/backups");
+  return null;
 }
 
 async function restoreBackupAction(formData: FormData) {
@@ -88,14 +94,7 @@ export default async function AdminBackupsPage({
             instance.
           </p>
         </div>
-        <form action={createBackupAction}>
-          <SubmitButton
-            pendingLabel="Creating backup..."
-            className="border px-3 py-2"
-          >
-            Create Backup
-          </SubmitButton>
-        </form>
+        <CreateBackupForm action={createBackupAction} />
       </section>
 
       {params.uploaded ? (
@@ -313,6 +312,10 @@ export default async function AdminBackupsPage({
             </dd>
           </div>
         </dl>
+        <p className="text-sm text-zinc-500">
+          Backup creation uses this directory for temporary files. Allow room for
+          the database dump, a copy of the included files and their compressed archive.
+        </p>
         <p className="text-sm text-zinc-500">
           Restore replaces the configured database schema and included appdata.
           Prefer maintenance mode or a quiet local instance before restoring.

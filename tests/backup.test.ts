@@ -385,7 +385,10 @@ test("admin backup page is admin-mode protected and exposes create UI", async ()
   const page = await readFile("app/admin/backups/page.tsx", "utf8");
 
   assert.match(page, /requireAdminMode/);
-  assert.match(page, /Create Backup/);
+  const form = await readFile("app/admin/backups/CreateBackupForm.tsx", "utf8");
+  assert.match(page, /<CreateBackupForm action=\{createBackupAction\}/);
+  assert.match(form, /Create Backup/);
+  assert.match(form, /role="alert"/);
   assert.match(page, /Upload Backup/);
   assert.match(page, /Restore Backup/);
   assert.match(page, /Delete Backup/);

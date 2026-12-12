@@ -215,7 +215,7 @@ export async function createBackup() {
   await mkdir(backupDir, { recursive: true });
 
   const timestamp = timestampForFilename();
-  const workspace = await mkdtemp(join(tmpdir(), "mtg-archives-backup-"));
+  const workspace = await mkdtemp(join(backupDir, ".creating-"));
   let protection: Awaited<ReturnType<typeof beginCorrectionBackup>> | undefined;
   const failures: unknown[] = [];
   let result!: { path: string; sizeBytes: number; manifest: BackupManifest };
@@ -720,21 +720,17 @@ async function buildManifest(
 
 async function prepareAppdataArchive(bundleRoot: string) {
   const configured = getDefaultAppdataPaths();
+  const backupRoot = resolve(getBackupDir());
   const existing: BackupManifest["appdata"] = [];
   const stagingRoot = join(bundleRoot, "appdata");
   for (const entry of configured) {
     const sourcePath = resolve(entry.sourcePath);
     const info = await stat(sourcePath).catch(() => null);
-    if (!info?.isDirectory()) continue;
+    if (!info?.isDirectory() || isInsidePath(sourcePath, backupRoot)) continue;
     await mkdir(dirname(join(bundleRoot, entry.archivePath)), {
       recursive: true,
     });
-    await cp(sourcePath, join(bundleRoot, entry.archivePath), {
-      recursive: true,
-      dereference: false,
-      filter: (source) => !isInsidePath(source, resolve(getBackupDir())) &&
-        !(process.env.UPLOADS_DATA_PATH && isInsidePath(source, resolve(process.env.UPLOADS_DATA_PATH, "correction-library-v1")) && basename(source) === "temporary"),
-    });
+    await copyBackupDirectory(sourcePath, join(bundleRoot, entry.archivePath), backupRoot);
     existing.push({ ...entry, sourcePath });
   }
   if (existing.length === 0) return [];
@@ -747,6 +743,28 @@ async function prepareAppdataArchive(bundleRoot: string) {
   ]);
   await rm(stagingRoot, { recursive: true, force: true });
   return existing;
+}
+
+// A custom appdata root can contain the backup share. Walk just the ancestors
+// of that share so fs.cp never receives a destination inside its source.
+async function copyBackupDirectory(source: string, destination: string, backupRoot: string) {
+  const include = (path: string) => !(process.env.UPLOADS_DATA_PATH &&
+    isInsidePath(path, resolve(process.env.UPLOADS_DATA_PATH, "correction-library-v1")) &&
+    basename(path) === "temporary");
+  if (!include(source)) return;
+  if (isInsidePath(backupRoot, source)) {
+    await mkdir(destination, { recursive: true });
+    for (const child of await readdir(source)) {
+      const path = join(source, child);
+      if (path !== backupRoot) await copyBackupDirectory(path, join(destination, child), backupRoot);
+    }
+    return;
+  }
+  await cp(source, destination, {
+    recursive: true,
+    dereference: false,
+    filter: include,
+  });
 }
 
 type RestoreAppdataEntry = { sourcePath: string; targetPath: string };
