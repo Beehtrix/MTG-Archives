@@ -1849,7 +1849,8 @@ export function InventoryBrowser({
   const [viewMode, setViewMode] = useCardView(wishEditor ? "wishlistViewMode" : "inventoryViewMode");
   const { moveOnlyWithSpace } = useWorkflowDefaults();
   const [savedSize, saveCardSize] = useViewPreference(sizeStorageKey);
-  const sizeParam = useSearchParams().get("cardSize");
+  const searchParams = useSearchParams();
+  const sizeParam = searchParams.get("cardSize");
   const explicitSize = wishEditor && sizeParam;
   function setCardSize(value: CollectionCardSize) {
     saveCardSize(value);
@@ -1994,17 +1995,11 @@ export function InventoryBrowser({
     );
   }
 
-  const pageHref = useCallback(
-    (page: number) => {
-      const params = new URLSearchParams(
-        pageHrefBase ||
-          (typeof window !== "undefined" ? window.location.search : ""),
-      );
-      params.set("page", String(Math.max(1, page)));
-      return `${typeof window !== "undefined" ? window.location.pathname : ""}?${params.toString()}`;
-    },
-    [pageHrefBase],
-  );
+  function pageHref(page: number) {
+    const params = new URLSearchParams(pageHrefBase ?? searchParams.toString());
+    params.set("page", String(Math.max(1, page)));
+    return `?${params.toString()}`;
+  }
 
   const selectionAvailable =
     displayMode === "exact" && capabilities.canBulkSelect;
@@ -2306,6 +2301,10 @@ export function InventoryBrowser({
     if (next.displayMode) params.set("displayMode", next.displayMode);
     params.delete("page");
     rememberScrollPosition();
+    if (next.pageSize) {
+      window.location.replace(`?${params.toString()}`);
+      return;
+    }
     router.replace(`${window.location.pathname}?${params.toString()}`, {
       scroll: false,
     });
@@ -3625,7 +3624,7 @@ export function InventoryBrowser({
           summary={`${totalMatchingCount} matching ${wishlistMode ? (totalMatchingCount === 1 ? "wish" : "wishes") : (totalMatchingCount === 1 ? "card" : "cards")} · Page ${currentPage} of ${totalPages || 1}`}
           previousLabel="Previous page"
           nextLabel="Next page"
-          onPage={page => router.push(pageHref(page))}
+          links={{ previous: pageHref(currentPage - 1), next: pageHref(currentPage + 1) }}
         />
       ) : (
         <div

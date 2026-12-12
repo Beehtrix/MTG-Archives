@@ -83,7 +83,7 @@ test("global public inventory query is bounded by real server page size", () => 
 
 test("inventory browser exposes real server pagination and infinite-scroll counts", () => {
   assert.match(inventoryBrowser, /<ListPagination[\s\S]*?Page \$\{currentPage\} of \$\{totalPages \|\| 1\}/);
-  assert.match(inventoryBrowser, /onPage=\{page => router\.push\(pageHref\(page\)\)\}/);
+  assert.match(inventoryBrowser, /links=\{\{ previous: pageHref\(currentPage - 1\), next: pageHref\(currentPage \+ 1\)/);
   assert.match(
     inventoryBrowser,
     /Loaded \$\{loadedRows\.length\} of \$\{totalMatchingCount\}/,
