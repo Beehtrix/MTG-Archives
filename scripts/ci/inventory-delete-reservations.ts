@@ -195,9 +195,9 @@ async function main() {
   form.set("reason", reason);
   await assert.rejects(context.run({ ...scale.users[1], failCleanupBatch: 2, writtenBatches: 0 },
     () => actions.cleanupZeroQuantityInventory(form)), /fixture interruption after batch writes/);
-  const committed = await db.inventoryAuditLog.count({ where: { reason } });
-  assert.ok(committed > 0 && committed <= 250);
-  assert.equal(await db.inventoryItem.count({ where: { cardId: scale.cards[0], quantity: 0 } }), 5000 - committed);
+  const committedAudits = await db.inventoryAuditLog.count({ where: { reason } });
+  assert.ok(committedAudits > 0 && committedAudits <= 250);
+  assert.equal(await db.inventoryItem.count({ where: { cardId: scale.cards[0], quantity: 0 } }), 5000 - committedAudits);
   await context.run(scale.users[1], () => actions.cleanupZeroQuantityInventory(form));
   assert.equal(await db.inventoryItem.count({ where: { cardId: scale.cards[0] } }), 3);
   const audits = await db.inventoryAuditLog.findMany({
