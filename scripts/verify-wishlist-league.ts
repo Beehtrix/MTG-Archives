@@ -91,6 +91,21 @@ async function main() {
     same(shared.sources.decks[0].committedToOtherDecks, 7);
   }
   await db.commanderLeague.update({ where: { id: "league-root" }, data: { status: "ACTIVE" } });
+  // Legacy deck names match across whitespace and case while genuine lots keep
+  // their identities for the commit picker. Fully covered deck rows disappear.
+  await db.deckCard.update({ where: { id: "normal-shared" }, data: { oracleId: null, cardName: "  SHARED\u00a0  Wishlist Card  " } });
+  await db.inventoryItem.create({ data: { id: "alt-lot", currentOwnerId: pid, cardId: "shared-alt", quantity: 4, condition: "NM" } });
+  const legacyView = await getWishlistView(db, uid, pid);
+  const legacyNeed = legacyView.groups.find(group => group.card.id === "shared")!.sources.decks[0];
+  same(legacyNeed.availableExact, 2);
+  same(legacyNeed.availableOther, 4);
+  same(legacyNeed.commitOptions.map(lot => lot.inventoryItemId).sort(), ["alt-lot", "stock"]);
+  await db.inventoryLocation.create({ data: { id: "normal-stock-location", ownerPlayerId: pid, name: "Normal stock", normalizedName: "normal stock", kind: "DECK", deckId: "normal" } });
+  await db.inventoryItem.update({ where: { id: "alt-lot" }, data: { locationId: "normal-stock-location" } });
+  same((await getWishlistView(db, uid, pid, "decks")).groups.length, 0);
+  await db.inventoryItem.delete({ where: { id: "alt-lot" } });
+  await db.inventoryLocation.delete({ where: { id: "normal-stock-location" } });
+  await db.deckCard.update({ where: { id: "normal-shared" }, data: { oracleId: "oracle-shared", cardName: "Shared Wishlist Card" } });
   const noPlayer = await getWishlistView(db, uid, null);
   same(noPlayer.summary.needQuantity, 6);
   same(noPlayer.summary.readyQuantity, 0);
