@@ -1025,10 +1025,20 @@ export default async function ImportsPage({
   }, {isolationLevel: "RepeatableRead", timeout: 30_000}) : null;
   const selectedBatch = selection?.batch;
   const review = selection?.review;
+  const workspaceView = selectedBatch
+    ? "review"
+    : params.exportTools === "1"
+      ? "export"
+      : params.singleCardAdded === "1"
+        ? "add"
+        : ["add", "export", "history"].includes(params.view ?? "")
+          ? params.view!
+          : "csv";
   const historyWhere = isAdmin
     ? {}
     : { selectedPlayerId: userWithPlayer?.playerId ?? "__none__" };
-  const history = await prisma.importBatch.findMany({
+  const showHistory = workspaceView === "csv" || workspaceView === "history";
+  const history = showHistory ? await prisma.importBatch.findMany({
     where: historyWhere,
     include: {
       selectedPlayer: true,
@@ -1036,7 +1046,7 @@ export default async function ImportsPage({
     },
     orderBy: { createdAt: "desc" },
     take: 25,
-  });
+  }) : [];
   const latestImportedBatch = history.find((batch) =>
     ["IMPORTED", "imported"].includes(batch.status),
   );
@@ -1046,24 +1056,24 @@ export default async function ImportsPage({
   const manualDefaultLocation = userWithPlayer?.playerId
     ? await ensureDefaultLocation(prisma, userWithPlayer.playerId)
     : null;
-  const manualLocations = userWithPlayer?.playerId
-    ? (await getLocationsForOwner(prisma, userWithPlayer.playerId)).filter(
+  const manualOwnerId = workspaceView === "add" ? userWithPlayer?.playerId : null;
+  const manualLocations = manualOwnerId
+    ? (await getLocationsForOwner(prisma, manualOwnerId)).filter(
         (location) =>
           location.active &&
           location.kind === InventoryLocationKind.NORMAL &&
           !location.systemManaged,
       )
     : [];
-  const manualSectionSuggestions = userWithPlayer?.playerId
+  const manualSectionSuggestions = manualOwnerId
     ? (
-        await prisma.inventoryItem.findMany({
+        await prisma.inventoryItem.groupBy({
+          by: ["locationSection"],
           where: {
-            currentOwnerId: userWithPlayer.playerId,
+            currentOwnerId: manualOwnerId,
             locationSection: { not: null },
             quantity: { gt: 0 },
           },
-          select: { locationSection: true },
-          distinct: ["locationSection"],
           orderBy: { locationSection: "asc" },
         })
       ).flatMap((item) => (item.locationSection ? [item.locationSection] : []))
@@ -1073,7 +1083,7 @@ export default async function ImportsPage({
     : userWithPlayer?.playerId
       ? [userWithPlayer.playerId]
       : [];
-  const exportLocationRows = exportOwnerIds.length
+  const exportLocationRows = workspaceView === "export" && exportOwnerIds.length
     ? await prisma.inventoryLocation.findMany({
         where: {
           ownerPlayerId: { in: exportOwnerIds },
@@ -1130,14 +1140,13 @@ export default async function ImportsPage({
   const otherNames = unavailableNames.length > 5 ? ` and ${unavailableNames.length - 5} more` : "";
   const selectedOwnerSectionSuggestions = selectedBatch
     ? (
-        await prisma.inventoryItem.findMany({
+        await prisma.inventoryItem.groupBy({
+          by: ["locationSection"],
           where: {
             currentOwnerId: selectedBatch.selectedPlayerId,
             locationSection: { not: null },
             quantity: { gt: 0 },
           },
-          select: { locationSection: true },
-          distinct: ["locationSection"],
           orderBy: { locationSection: "asc" },
         })
       ).flatMap((item) => (item.locationSection ? [item.locationSection] : []))
@@ -1164,7 +1173,7 @@ export default async function ImportsPage({
       ? await searchLocalThenScryfallCards(resolverQuery)
       : { cards: [], message: "" };
   const resolverResults = resolverSearch.cards;
-  const maintenanceSummary = isAdmin
+  const maintenanceSummary = workspaceView === "history" && isAdmin
     ? {
         previewFailed: await prisma.importBatch.count({
           where: {
@@ -1218,15 +1227,6 @@ export default async function ImportsPage({
     ? `/inventory?locationId=${defaultDestinationLocation.id}`
     : "/inventory";
 
-  const workspaceView = selectedBatch
-    ? "review"
-    : params.exportTools === "1"
-      ? "export"
-      : params.singleCardAdded === "1"
-        ? "add"
-        : ["add", "export", "history"].includes(params.view ?? "")
-          ? params.view!
-          : "csv";
   const addedItem = workspaceView === "add" && params.singleCardAdded === "1" && params.addedItem && user.playerId
     ? await prisma.inventoryItem.findFirst({
         where: { id: params.addedItem, currentOwnerId: user.playerId },
