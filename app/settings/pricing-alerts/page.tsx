@@ -127,7 +127,8 @@ export default async function PricingAlertsPage({
       },
     }),
   ]);
-  let sourceStatus: React.ReactNode = null;
+  let sourceStatus: string | null = null;
+  let sourceUpdatedAt: Date | null = null;
   if (preference?.enabled) {
     try {
       const [source] = await queryPricingJson<{ latestEpoch: number | null; ageSeconds: number | null }>(
@@ -143,8 +144,10 @@ export default async function PricingAlertsPage({
       if (source?.latestEpoch == null) {
         sourceStatus = "No prices have arrived for the selected source and currency.";
       } else {
-        const latest = new Date(source.latestEpoch * 1000);
-        sourceStatus = <>{(source.ageSeconds ?? 0) >= 72 * 60 * 60 ? "Selected price source is stale. Last update" : "Selected price source last updated"} <ViewerTime value={latest} />. A source outage does not create a movement alert.</>;
+        sourceUpdatedAt = new Date(source.latestEpoch * 1000);
+        sourceStatus = (source.ageSeconds ?? 0) >= 72 * 60 * 60
+          ? "Selected price source is stale. Last update"
+          : "Selected price source last updated";
       }
     } catch {
       sourceStatus = "Selected price source status is unavailable. Check Pricing data status.";
@@ -176,7 +179,7 @@ export default async function PricingAlertsPage({
           </p>
         ) : null}
         {sourceStatus ? (
-          <p className="text-sm text-amber-200" role="status">{sourceStatus}</p>
+          <p className="text-sm text-amber-200" role="status">{sourceStatus}{sourceUpdatedAt && <> <ViewerTime value={sourceUpdatedAt} />. A source outage does not create a movement alert.</>}</p>
         ) : null}
       </section>
       <form
