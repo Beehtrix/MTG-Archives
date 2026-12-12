@@ -1,3 +1,7 @@
+## Current - Web startup after a failed migration, December 12, 2026
+
+Sole laptop worker on fix/1114-hold-failed-web-migrations from 2c596fcc for #1114. A recorded unfinished migration holds startup before seed or web and names the migration and documented recovery. Normal startup and the previous three targeted recovery cases remain available. Product 3facad68 passed all ten hosted checks. An isolated PostgreSQL fixture in cumulative image e6e098ae verified healthy and rolled-back records, identification of an unfinished migration and exit on SIGTERM. Healthy startup served the login page on local review port 13821. Automatic approval review rejected both versions of the local end-to-end failure, repair and restart drill with no further reason. The PR remains draft for that verification and individual approval.
+
 ## Current - Reversible card identity, December 12, 2026
 
 PR #1188 is refreshed against main d1594bad. The merge retains the current recovery CI client installation and runs the reversible-printing backfill and replay. Six focused tests passed, including the Collector row with both catalog printings. The PR records the earlier PostgreSQL, desktop and phone evidence. Current-head CI is required for review.

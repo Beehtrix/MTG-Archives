@@ -99,3 +99,13 @@ ALTER TABLE "InventoryItem" VALIDATE CONSTRAINT "InventoryItem_quantity_nonnegat
 ## Pricing imports during an update
 
 The pricing worker adds its run-ownership columns on startup. Each new claim holds a PostgreSQL session lock until its worker finishes or disconnects. On restart, abandoned attempts keep their counts and become failed. If the daily schedule is enabled, it can issue a replacement for the same date. Manual requests keep their failed attempt for inspection. Jobs already running when upgrading from a worker without ownership records keep their existing status because their owner cannot be verified. See [the interrupted pricing refresh](https://github.com/sefaction/MTG-Archives/issues/1103).
+
+## Recover a failed database migration
+
+If a migration fails and PostgreSQL records it as unfinished, web startup pauses before seeding or serving requests. The container stays available for inspection and reports each failed migration by name in its log. Health checks remain unsuccessful until recovery. Ordinary stop, pull and start still applies to a healthy installation.
+
+1. Read the database error immediately above the pause message. Confirm the affected installation, database and migration name. Preserve a database backup and the migration log before making a repair.
+2. Compare the migration SQL with the actual schema and any affected data. PostgreSQL may have applied part of a migration. For a retry, first return the affected objects and data to a state where every step can be replayed safely. Then use `npx prisma migrate resolve --rolled-back <migration-name>` inside the web container. If you have manually completed and verified every step, use `npx prisma migrate resolve --applied <migration-name>` instead.
+3. Restart web through the usual Compose workflow. Verify that migration deployment finished, web became healthy and the expected revision is running. If the schema or data cannot be reconciled from the evidence, recover from a verified backup before retrying.
+
+The old `AUTO_RESOLVE_FAILED_MIGRATION` example setting had no effect. Existing private environments can leave it in place. Installations retain their existing targeted retry handling for the three historical migrations named in the entrypoint.
