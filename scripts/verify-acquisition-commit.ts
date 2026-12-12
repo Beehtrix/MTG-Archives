@@ -666,7 +666,16 @@ export async function verifyAcquisitionCommit(
     const heldImportDb = new Proxy(db, { get(target, property) {
       if (property === "$transaction") return (work: (tx: Prisma.TransactionClient) => Promise<unknown>, options: unknown) =>
         Reflect.apply(target.$transaction, target, [async (tx: Prisma.TransactionClient) => {
-          const result = await work(tx); writerHeld(); await release; return result;
+          const result = await work(tx);
+          const receipt = await tx.importBatchItem.findFirst({
+            where: { importBatchId: csvBatch.id, status: "imported", inventoryItemId: { not: null } },
+            select: { id: true },
+          });
+          if (receipt) {
+            writerHeld();
+            await release;
+          }
+          return result;
         }, options]);
       const value = Reflect.get(target, property); return typeof value === "function" ? value.bind(target) : value;
     } });
