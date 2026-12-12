@@ -1,6 +1,6 @@
 ## Current - Import undo and trade reservations, December 12, 2026
 
-Sole laptop worker on fix/1107-protect-reserved-import-undo from 2c596fcc for #1107. Undo locks the batch, imported receipts and affected lots, then reads active reservations before reversing rows. Local PostgreSQL, cumulative workflow review, hosted CI and individual merge approval are pending.
+Sole laptop worker on fix/1107-protect-reserved-import-undo from 2c596fcc for #1107. Undo locks the batch, imported receipts and affected lots, then reads active reservations before reversing rows. Product revision 944795dc passed all ten hosted checks. On cumulative revision b45c98d6, PostgreSQL observed a proposal that committed during undo. Modern and legacy holds retained their copies, exact coverage permitted reversal, and repeating undo wrote no extra audit. At 1366px and 390px an administrator used Batch maintenance to reverse two free copies and retained both held copies with a row explanation. The separate capacity benchmark runs on its named CI database. Individual merge approval is pending. [PR #1250](https://github.com/sefaction/MTG-Archives/pull/1250).
 
 ## Current - Commander League 2027, December 10, 2026
 
