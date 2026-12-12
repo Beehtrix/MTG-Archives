@@ -81,6 +81,5 @@ export async function cleanupZeroQuantityInventory(fd?: FormData) {
     }, { timeout: 30_000 });
     cursor = ids[ids.length - 1];
   }
-  revalidatePath("/inventory");
   return removed;
 }
