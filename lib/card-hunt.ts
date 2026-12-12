@@ -1,3 +1,4 @@
+import { matchesCardOrFaceName } from "./card-face-name";
 import type { HuntAdjustments } from "./pull-scope";
 import { pullExcluded } from "./pull-scope";
 export type HuntFinish = "ANY" | "NONFOIL" | "FOIL" | "ETCHED";
@@ -136,14 +137,12 @@ export type HuntPlan = {
   shortage: number;
 };
 
-const nameKey = (name: string) =>
-  name.trim().replace(/\s+/g, " ").toLowerCase();
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function huntMatches(request: HuntRequest, stock: HuntStock) {
   if (request.cardId === stock.cardId) return true;
   if (request.oracleId) return request.oracleId === stock.oracleId;
-  return nameKey(request.name) === nameKey(stock.name);
+  return matchesCardOrFaceName(stock.name, request.name);
 }
 
 export function huntPrintingMatches(request: HuntRequest, stock: HuntStock) {

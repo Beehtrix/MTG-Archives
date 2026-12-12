@@ -1,4 +1,5 @@
 import type {PrismaClient} from "@prisma/client";
+import { cardOrFaceNameWhere, matchesCardOrFaceName, normalizeCardName } from "./card-face-name";
 import crypto from "node:crypto";
 
 import { prisma } from "./prisma";
