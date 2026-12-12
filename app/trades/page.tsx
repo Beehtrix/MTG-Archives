@@ -209,8 +209,9 @@ function tradeSideLabel(cards: TradeCardSummary[], deckCount = 0) {
 function ParticipantTradeForm({ deckTrade, intent, children, className }: {
   deckTrade: boolean; intent: "accept" | "confirm"; children: ReactNode; className?: string;
 }) {
-  if (deckTrade) return <TradeActionForm action={intent === "accept" ? acceptTradeWithFeedback : confirmPhysicalTradeWithFeedback} className={className}>{children}</TradeActionForm>;
-  return <form action={intent === "accept" ? actOnTrade : confirmPhysicalTrade} className={className}>{children}</form>;
+  if (intent === "confirm") return <TradeActionForm action={confirmPhysicalTradeWithFeedback} className={className}>{children}</TradeActionForm>;
+  if (deckTrade) return <TradeActionForm action={acceptTradeWithFeedback} className={className}>{children}</TradeActionForm>;
+  return <form action={actOnTrade} className={className}>{children}</form>;
 }
 
 function CompactSection({
@@ -1234,11 +1235,10 @@ export default async function TradesPage({
                 physicalStatuses.includes(trade.status) &&
                 ((userIsProposer && trade.proposerCommittedAt) ||
                   (userIsReceiver && trade.receiverCommittedAt));
-              const waitingPlayer = physicalStatuses.includes(trade.status)
-                ? trade.proposerCommittedAt
-                  ? trade.receiverPlayer.displayName
-                  : trade.proposerPlayer.displayName
-                : "";
+              const bothConfirmed = Boolean(trade.proposerCommittedAt && trade.receiverCommittedAt);
+              const waitingPlayer = !trade.proposerCommittedAt && !trade.receiverCommittedAt
+                ? "both participants"
+                : !trade.proposerCommittedAt ? trade.proposerPlayer.displayName : !trade.receiverCommittedAt ? trade.receiverPlayer.displayName : "";
               const offeredLines = trade.lines.filter(
                 (line) => line.side === TradeLineSide.PROPOSER && !line.deckBundleId,
               );
@@ -1558,6 +1558,7 @@ export default async function TradesPage({
                           deckTrade={trade.deckBundles.length > 0} intent="confirm"
                           className="flex min-w-0 w-full flex-wrap items-end gap-2 rounded border border-zinc-800 bg-zinc-950/50 p-3"
                         >
+                          {!trade.deckBundles.length ? <p className="w-full text-xs text-zinc-400">If your receiving location becomes unavailable, incoming cards go to your Unassigned location.</p> : null}
                           <input
                             type="hidden"
                             name="tradeId"
@@ -1576,7 +1577,15 @@ export default async function TradesPage({
                           </SubmitButton>
                         </ParticipantTradeForm>
                       ) : null}
-                      {userConfirmedPhysical ? (
+                      {userConfirmedPhysical && bothConfirmed && !trade.deckBundles.length ? (
+                        <TradeActionForm action={confirmPhysicalTradeWithFeedback}>
+                          <input type="hidden" name="tradeId" value={trade.id} />
+                          <input type="hidden" name="finishConfirmed" value="1" />
+                          <p>Both participants have confirmed the physical exchange.</p>
+                          <SubmitButton pendingLabel="Finishing...">Finish exchange</SubmitButton>
+                        </TradeActionForm>
+                      ) : null}
+                      {userConfirmedPhysical && !bothConfirmed ? (
                         <span className="rounded border border-emerald-800 px-3 py-2 text-sm text-emerald-200">
                           You have confirmed physical exchange.
                         </span>
