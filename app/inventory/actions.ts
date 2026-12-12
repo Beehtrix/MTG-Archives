@@ -24,7 +24,7 @@ export async function deleteInventoryItem(fd: FormData) {
   if (!inventoryItemId) throw new Error("Missing inventory item id.");
   if (!reason) throw new Error("A delete reason is required.");
   await prisma.$transaction(async (tx) => {
-    await deleteInventoryStack(tx, actionUser, actionIsAdmin, inventoryItemId, reason);
+    await deleteInventoryStack(tx, actionUser, actionIsAdmin, inventoryItemId, reason, { offerUndo: true });
   });
   revalidatePath("/inventory");
 }

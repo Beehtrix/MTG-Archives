@@ -95,7 +95,7 @@ export async function verifyAcquisitionTradeCompositions(db: PrismaClient) {
     type Outcome = { ok: true; value: unknown } | { ok: false; error: unknown };
     const active: Promise<Outcome>[] = [];
     const observe = async (promise: Promise<unknown>): Promise<Outcome> => { try { return { ok: true, value: await promise }; } catch (error) { return { ok: false, error }; } };
-    let sessionId: string | undefined, confirmationLedger: unknown, heldLedger: unknown, completedBodies = 0, faultReached = false;
+    let sessionId: string | undefined, heldLedger: unknown, completedBodies = 0, faultReached = false;
     async function ledger(p: Tx = db, tradeOnly = false) {
       const notifications = await p.notification.findMany({ where: { recipientUserId: { in: users } }, orderBy: { id: "asc" } });
       const trade = await p.trade.findUniqueOrThrow({ where: { id: tradeId }, include: { lines: { orderBy: { id: "asc" } } } });
@@ -163,11 +163,12 @@ export async function verifyAcquisitionTradeCompositions(db: PrismaClient) {
       assert.equal(preview.destination.remaining, 1);
       const request = { ...selection, requestKey: randomUUID(), previewToken: preview.token, overfillReason: null as string | null };
       const initial = await ledger();
+      const beforeConfirmation = await ledger(db, true);
       assert.deepEqual(initial.reservations, Object.fromEntries(stock.map(row => [row.id, 1]).sort(([a], [b]) => String(a).localeCompare(String(b)))));
       const tradeContext: ActionContext = { client: mode === "acquisition-first" ? waitingDb : holdingDb, actor: people[1], admin: false,
         afterTransaction: async tx => {
           const row = await tx.trade.findUniqueOrThrow({ where: { id: tradeId } });
-          if (row.status !== "COMPLETED") { confirmationLedger = await ledger(tx, true); return; }
+          assert.equal(row.status, "COMPLETED", "last confirmation and transfer share one transaction");
           completedBodies++;
           if (mode !== "acquisition-first") {
             heldLedger = await ledger(tx); held.resolve(); await release.promise;
@@ -194,9 +195,9 @@ export async function verifyAcquisitionTradeCompositions(db: PrismaClient) {
       if (mode === "trade-rollback") {
         assert(!one.ok); expectedErrors.add(one.error); assert.match(String(one.error), /fixture post-completion trade rollback/); assert(faultReached);
         if (!two.ok) throw two.error;
-        assert(confirmationLedger); assert.deepEqual(await ledger(db, true), confirmationLedger, "all transfer/audit/wishlist/event/notification effects roll back; prior physical confirmation remains");
+        assert.deepEqual(await ledger(db, true), beforeConfirmation, "last confirmation, transfer, reservations, audits, wishes, events and notifications roll back together");
         assert.equal(await db.acquisitionCommit.count({ where: { run: { sessionId } } }), 1);
-        // Existing privileged recovery, not an invented ordinary retry policy.
+        // Exercise the existing reasoned admin recovery after verifying full rollback.
         await callTrade({ client: waitingDb, actor: people[2], admin: true }, true);
       } else {
         if (!one.ok) throw one.error;
@@ -216,8 +217,8 @@ export async function verifyAcquisitionTradeCompositions(db: PrismaClient) {
       const final = await ledger();
       assert.equal(final.trade.status, "COMPLETED"); assert.deepEqual(final.reservations, {});
       assert.equal(final.events.filter(e => e.eventType === "completed").length, 1);
-      assert.equal(final.events.filter(e => e.eventType === "receiver_confirmed_physical_exchange").length, 1);
-      assert.equal(final.events.length, mode === "trade-rollback" ? 3 : 2);
+      assert.equal(final.events.filter(e => e.eventType === "receiver_confirmed_physical_exchange").length, mode === "trade-rollback" ? 0 : 1);
+      assert.equal(final.events.length, 2);
       assert.equal(final.events.filter(e => e.eventType === "admin_force_complete").length, mode === "trade-rollback" ? 1 : 0);
       assert.equal(final.notifications.length, mode === "trade-rollback" ? 2 : 1);
       assert(final.notifications.every(n => n.type === "trade.completed" && n.readAt === null));

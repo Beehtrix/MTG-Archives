@@ -1,8 +1,7 @@
+import { readInventoryGroupPage } from "@/lib/read-inventory-group-page";
 import { inventoryRowFacts } from "@/lib/inventory-row-facts";
-import { enrichInventoryGroupsForFactSort } from "@/lib/inventory-sort-enrichment";
 import { selectInventoryCardPrice } from "@/lib/inventory-price";
-import { inventoryPageScopeWhere, prepareInventoryPageGroups } from "@/lib/inventory-page-groups";
-import { inventorySortMetadataSelect } from "@/lib/inventory-sort-metadata";
+import { inventoryPageScopeWhere } from "@/lib/inventory-page-groups";
 export const dynamic = "force-dynamic";
 import {
   getAccessScope,
@@ -15,6 +14,7 @@ import { InventoryWorkspace } from "@/components/InventoryWorkspace";
 import { prisma } from "@/lib/prisma";
 import { scannerCapacityDestinations } from "@/lib/scanner-capacity";
 import { getStorageLocations } from "@/lib/storage-summary";
+import { StorageMoveUndoNotice } from "@/components/StorageMoveUndoNotice";
 import { moveInventoryStorageBatch } from "@/lib/inventory-storage-move";
 import { InventoryBrowser } from "@/components/InventoryBrowser";
 import {
@@ -22,7 +22,6 @@ import {
   FoilStatus,
   InventoryLocationKind,
   InventorySourceType,
-  type Prisma,
 } from "@prisma/client";
 import {
   searchLocalThenScryfallCards,
@@ -30,6 +29,8 @@ import {
 } from "@/lib/card-import";
 import { formatScryfallError, getCardByScryfallIdResult } from "@/lib/scryfall";
 import { revalidatePath } from "next/cache";
+import { InventoryDeleteUndoNotice } from "@/components/InventoryDeleteUndoNotice";
+import { prepareDeletedLotUndo } from "@/lib/inventory-delete-undo";
 import { cleanupZeroQuantityInventory, deleteInventoryItem } from "./actions";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { InventoryAdvancedSearch } from "@/components/InventoryAdvancedSearch";
@@ -43,11 +44,11 @@ import {
   ensureDefaultLocation,
   getInventoryExactPrintings,
   getInventoryGroupedByCard,
-  rollupInventoryPrintingGroups,
   getLocationsForOwner,
   withLocationPaths,
   orderInventoryItemsByPageGroups,
   bulkDeleteInventoryItems,
+  InventoryStackConflict,
   splitInventoryStack,
   updateInventoryStack,
 } from "@/lib/inventory-locations";
@@ -55,10 +56,6 @@ import { getManaFacesForDto } from "@/lib/mtg/mana-display";
 import {
   formatSelectedPrice,
 } from "@/lib/price-history";
-import {
-  enrichInventoryGroupsForLocationSort,
-  isInventoryLocationSort,
-} from "@/lib/inventory-sort";
 import {
   buildInventoryWhereFromFilters,
   constrainInventoryWhereToPostFilters,
@@ -134,75 +131,19 @@ export default async function InventoryPage({
   const inventoryQueryStartedAt = process.hrtime.bigint();
 
   const rollupPrinting = displayMode === "exact" && !adminModeActive;
-  const exactGroupBy = {
-    by: [
-      "currentOwnerId",
-      "cardId",
-      "foilStatus",
-      "condition",
-      "language",
-    ],
-    where,
-    _sum: { quantity: true as const },
-    _count: { _all: true as const },
-    orderBy: [
-      { cardId: "asc" },
-      { currentOwnerId: "asc" },
-      { foilStatus: "asc" },
-      { condition: "asc" },
-      { language: "asc" },
-    ],
-  } satisfies Prisma.InventoryItemGroupByArgs;
-  const groupedGroupBy = {
-    by: ["cardId", "foilStatus"],
-    where,
-    _sum: { quantity: true as const },
-    _count: { _all: true as const },
-    orderBy: [{ cardId: "asc" }],
-  } satisfies Prisma.InventoryItemGroupByArgs;
-
-  const [allGroups, players, zeroQuantityCount] = await Promise.all([
-    displayMode === "grouped" || rollupPrinting
-      ? prisma.inventoryItem.groupBy(groupedGroupBy)
-      : prisma.inventoryItem.groupBy(exactGroupBy),
+  const [pageData, players, zeroQuantityCount] = await Promise.all([
+    readInventoryGroupPage(prisma, {
+      where, filters, displayMode,
+      grouping: rollupPrinting ? "printing" : "owner", sort: String(sortField), direction: sortDirection,
+      skip: querySkip, take: queryPageSize, preferredProvider: userWithPlayer?.preferredPriceProvider,
+    }),
     prisma.player.findMany({ orderBy: { displayName: "asc" } }),
     adminModeActive
       ? prisma.inventoryItem.count({ where: { quantity: { lte: 0 } } })
       : Promise.resolve(0),
   ]);
-  const inventoryGroupFields =
-    displayMode === "grouped" || rollupPrinting
-      ? ["cardId", "foilStatus"]
-      : ["currentOwnerId", "cardId", "foilStatus", "condition", "language"];
-  const printingGroups = rollupPrinting
-    ? rollupInventoryPrintingGroups(allGroups)
-    : allGroups;
-  const locationSortableGroups = isInventoryLocationSort(String(sortField))
-    ? await enrichInventoryGroupsForLocationSort(
-        prisma,
-        printingGroups,
-        where,
-        inventoryGroupFields,
-      )
-    : printingGroups;
-  const sortableGroups = await enrichInventoryGroupsForFactSort(prisma, locationSortableGroups, where, inventoryGroupFields, String(sortField));
-  const cardSortData = await prisma.card.findMany({
-    where: {
-      id: {
-        in: Array.from(new Set(sortableGroups.map((group) => group.cardId))),
-      },
-    },
-    select: inventorySortMetadataSelect(String(sortField), filters),
-  });
-  const cardSortById = new Map(cardSortData.map((card) => [card.id, card]));
-  const groupMatchesClientSafeFilters = (group: any) =>
-    inventoryCardMatchesPostFilters(cardSortById.get(group.cardId), filters, group.foilStatus);
-  const filteredPrintingGroups = sortableGroups.filter(
-    groupMatchesClientSafeFilters,
-  );
-  const { filteredGroups, sortedGroups } = prepareInventoryPageGroups(filteredPrintingGroups, cardSortById, displayMode, String(sortField), sortDirection, userWithPlayer?.preferredPriceProvider);
-  const pageGroups = sortedGroups.slice(querySkip, querySkip + queryPageSize);
-  const totalMatchingCount = filteredGroups.length;
+  const pageGroups = pageData.groups;
+  const totalMatchingCount = pageData.totalGroups;
   const totalPages = Math.max(1, Math.ceil(totalMatchingCount / queryPageSize));
 
   const pageGroupWhere = { AND: [where, inventoryPageScopeWhere(pageGroups, displayMode, rollupPrinting)] };
@@ -229,7 +170,7 @@ export default async function InventoryPage({
       sortField,
       sortDirection,
       firstReturnedCardName:
-        cardSortById.get(pageGroups[0]?.cardId)?.name ?? null,
+        pageData.firstName,
       rowsReturned: pageGroups.length,
       rawRowsHydratedForVisibleGroups: items.length,
       totalMatchingCount,
@@ -286,12 +227,18 @@ export default async function InventoryPage({
           })
         : [];
   const locations = withLocationPaths(locationRows);
+  const locationOwners = new Map(visiblePlayers.map(player => [player.id, player.displayName]));
   const normalDestinationLocations = locations.filter(
     (location) =>
       location.active &&
       location.kind === InventoryLocationKind.NORMAL &&
       !location.systemManaged,
-  );
+  ).map(location => ({
+    ...location,
+    path: adminModeActive
+      ? `${location.path} · ${locationOwners.get(location.ownerPlayerId) ?? location.ownerPlayerId}`
+      : location.path,
+  }));
   const locationTypes = await getActiveLocationTypes(prisma);
   const storageLocations = await scannerCapacityDestinations(prisma, await getStorageLocations(prisma, normalDestinationLocations));
   const setOptions: Array<{ setCode: string; setName: string | null }> = [];
@@ -383,31 +330,38 @@ export default async function InventoryPage({
       );
     }
 
-    await updateInventoryStack(prisma, {
-      inventoryItemId,
-      actorUserId: actionUser.id,
-      allowedOwnerId: actionIsAdmin
-        ? ownerParam || before.currentOwnerId
-        : actionUser.playerId || undefined,
-      target: {
-        cardId,
-        quantity,
-        foilStatus,
-        condition: String(fd.get("condition") || before.condition),
-        language: String(fd.get("language") || before.language || "EN"),
-        locationId: targetLocationId,
-        locationSection: String(fd.get("locationSection") || ""),
-        notes: String(fd.get("notes") || "") || null,
-        sourceType: actionIsAdmin
-          ? (String(
-              fd.get("sourceType") || "CORRECTION",
-            ) as InventorySourceType)
-          : before.sourceType,
-      },
-      reason:
-        String(fd.get("reason") || "") ||
-        (newScryfallId ? "Printing correction." : "Inventory stack edit."),
-    });
+    try {
+      await updateInventoryStack(prisma, {
+        inventoryItemId,
+        expectedQuantity: fd.has("expectedQuantity") ? Number(fd.get("expectedQuantity")) : before.quantity,
+        expectedUpdatedAt: fd.get("expectedUpdatedAt") ? new Date(String(fd.get("expectedUpdatedAt"))) : before.updatedAt,
+        actorUserId: actionUser.id,
+        allowedOwnerId: actionIsAdmin
+          ? ownerParam || before.currentOwnerId
+          : actionUser.playerId || undefined,
+        target: {
+          cardId,
+          quantity,
+          foilStatus,
+          condition: String(fd.get("condition") || before.condition),
+          language: String(fd.get("language") || before.language || "EN"),
+          locationId: targetLocationId,
+          locationSection: String(fd.get("locationSection") || ""),
+          notes: String(fd.get("notes") || "") || null,
+          sourceType: actionIsAdmin
+            ? (String(
+                fd.get("sourceType") || "CORRECTION",
+              ) as InventorySourceType)
+            : before.sourceType,
+        },
+        reason:
+          String(fd.get("reason") || "") ||
+          (newScryfallId ? "Printing correction." : "Inventory stack edit."),
+      });
+    } catch (error) {
+      if (error instanceof InventoryStackConflict) return { error: error.message };
+      throw error;
+    }
 
     revalidatePath("/inventory");
   }
@@ -464,33 +418,40 @@ export default async function InventoryPage({
       before.currentOwnerId,
     );
     const targetLocationId = locationIdRaw || defaultLocation.id;
-    await splitInventoryStack(prisma, {
-      inventoryItemId,
-      actorUserId: actionUser.id,
-      allowedOwnerId: actionIsAdmin
-        ? ownerParam || before.currentOwnerId
-        : actionUser.playerId || undefined,
-      target: {
-        cardId,
-        quantity,
-        foilStatus,
-        condition: String(fd.get("condition") || before.condition),
-        language: String(fd.get("language") || before.language || "EN"),
-        locationId: targetLocationId,
-        locationSection: String(fd.get("locationSection") || ""),
-        notes: String(fd.get("notes") || "") || null,
-        sourceType: actionIsAdmin
-          ? (String(
-              fd.get("sourceType") || before.sourceType,
-            ) as InventorySourceType)
-          : before.sourceType,
-      },
-      reason:
-        String(fd.get("reason") || "") ||
-        (newScryfallId
-          ? "Split stack with printing correction."
-          : "Inventory stack split."),
-    });
+    try {
+      await splitInventoryStack(prisma, {
+        inventoryItemId,
+        expectedQuantity: fd.has("expectedQuantity") ? Number(fd.get("expectedQuantity")) : before.quantity,
+        expectedUpdatedAt: fd.get("expectedUpdatedAt") ? new Date(String(fd.get("expectedUpdatedAt"))) : before.updatedAt,
+        actorUserId: actionUser.id,
+        allowedOwnerId: actionIsAdmin
+          ? ownerParam || before.currentOwnerId
+          : actionUser.playerId || undefined,
+        target: {
+          cardId,
+          quantity,
+          foilStatus,
+          condition: String(fd.get("condition") || before.condition),
+          language: String(fd.get("language") || before.language || "EN"),
+          locationId: targetLocationId,
+          locationSection: String(fd.get("locationSection") || ""),
+          notes: String(fd.get("notes") || "") || null,
+          sourceType: actionIsAdmin
+            ? (String(
+                fd.get("sourceType") || before.sourceType,
+              ) as InventorySourceType)
+            : before.sourceType,
+        },
+        reason:
+          String(fd.get("reason") || "") ||
+          (newScryfallId
+            ? "Split stack with printing correction."
+            : "Inventory stack split."),
+      });
+    } catch (error) {
+      if (error instanceof InventoryStackConflict) return { error: error.message };
+      throw error;
+    }
     revalidatePath("/inventory");
     revalidatePath("/locations");
   }
@@ -591,7 +552,8 @@ export default async function InventoryPage({
         selectionMode === "all" ? { ...where } : { id: { in: itemIds } };
       previewWhere.quantity = { gt: 0 };
       if (sourceLocationIdRaw) previewWhere.locationId = sourceLocationIdRaw;
-      if (allowedOwnerId) previewWhere.currentOwnerId = allowedOwnerId;
+      const countOtherOwners = actionIsAdmin && selectionMode === "all";
+      if (allowedOwnerId && !countOtherOwners) previewWhere.currentOwnerId = allowedOwnerId;
       const matchingWhere =
         selectionMode === "all"
           ? await constrainInventoryWhereToPostFilters(
@@ -617,9 +579,12 @@ export default async function InventoryPage({
         selectionMode,
       });
       const result = await moveInventoryStorageBatch(prisma, {
+        offerUndo: true,
+        skipProtectedStacks: true,
         actorUserId: actionUser.id,
         destinationLocationId,
         destinationLocationSection,
+        fillRemaining: selectionMode === "all" && fd.get("fillRemaining") === "1",
         quantityLimit: fd.get("quantityLimit")
           ? Number(fd.get("quantityLimit"))
           : undefined,
@@ -629,6 +594,7 @@ export default async function InventoryPage({
         expectedStacks: JSON.parse(String(fd.get("expectedStacks") || "[]")),
         itemIds: selectionMode === "all" ? undefined : itemIds,
         where: selectionMode === "all" ? matchingWhere : undefined,
+        countOtherOwners,
         allowedOwnerId,
         sourceLocationId: sourceLocationIdRaw || undefined,
         reason,
@@ -773,6 +739,8 @@ export default async function InventoryPage({
         };
       }
       const result = await bulkDeleteInventoryItems(prisma, {
+        prepareSelectedStackUndo: prepareDeletedLotUndo,
+        skipProtectedStacks: true,
         actorUserId: actionUser.id,
         itemIds: selectionMode === "all" ? undefined : itemIds,
         where: selectionMode === "all" ? matchingWhere : undefined,
@@ -843,6 +811,7 @@ export default async function InventoryPage({
           "Choose a positive quantity no greater than this stack contains.",
         );
       const result = await moveInventoryStorageBatch(prisma, {
+        offerUndo: true,
         itemIds: [inventoryItemId],
         expectedStacks: [source],
         destinationLocationId,
@@ -924,6 +893,7 @@ export default async function InventoryPage({
         locationBreakdown: i.locationBreakdown ?? [
           {
             inventoryItemId: i.id,
+            updatedAt: i.updatedAt ? new Date(i.updatedAt).toISOString() : undefined,
             locationId: i.locationId ?? null,
             name: i.location?.name ?? "Unassigned",
             section: i.locationSection ?? null,
@@ -1074,6 +1044,7 @@ export default async function InventoryPage({
   return (
     <main className="inventory-pilot p-8 space-y-4">
       <Nav />
+      {user && <InventoryDeleteUndoNotice actorId={user.id} ownerId={adminModeActive ? null : user.playerId ?? ""} />}
       <div className="inventory-page-heading">
         <div>
           <h1 className="text-3xl font-bold">Inventory</h1>
@@ -1083,6 +1054,7 @@ export default async function InventoryPage({
         </div>
         <a className="inventory-add-action" href="/imports">Add cards</a>
       </div>
+      {user && <StorageMoveUndoNotice actorId={user.id} ownerId={adminModeActive ? null : user.playerId ?? ""} />}
       {adminModeActive ? (
         <details className="border border-zinc-800 rounded p-3 space-y-2">
           <summary className="font-semibold cursor-pointer">
@@ -1156,11 +1128,7 @@ export default async function InventoryPage({
         <div className="inventory-results">
           <p className="inventory-result-summary">
             {totalMatchingCount.toLocaleString()} results ·{" "}
-            {filteredPrintingGroups
-              .reduce(
-                (sum: number, entry: any) => sum + (entry._sum?.quantity ?? 0),
-                0,
-              )
+            {pageData.totalCopies
               .toLocaleString()}{" "}
             physical copies
           </p>
@@ -1205,10 +1173,7 @@ export default async function InventoryPage({
             handoffActorUserId={user?.id}
             displayMode={displayMode}
             totalMatchingCount={totalMatchingCount}
-            totalMatchingCards={filteredPrintingGroups.reduce(
-              (sum: number, entry: any) => sum + (entry._sum?.quantity ?? 0),
-              0,
-            )}
+            totalMatchingCards={pageData.totalCopies}
             currentPage={Math.min(currentPage, totalPages)}
             totalPages={totalPages}
             hasPreviousPage={currentPage > 1}

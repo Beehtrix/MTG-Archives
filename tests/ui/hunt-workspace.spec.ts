@@ -82,9 +82,7 @@ test("hunt exclusions, partial pulled state, owned printing and reload preserve 
   });
   await expect(picker).toBeVisible();
   await picker
-    .getByRole("listitem")
-    .filter({ hasText: /DMR/ })
-    .getByRole("button", { name: "Use this printing" })
+    .getByRole("button", { name: /DMR/ })
     .click();
   await expect(tableRows(page).filter({ hasText: /DMR/ })).toHaveCount(1);
   await expect(tableRows(page).filter({ hasText: /CMM/ })).toContainText(
@@ -285,9 +283,7 @@ test("an alternate-printing commit recovers a lost reply once and keeps the corr
     .click();
   await page
     .getByRole("dialog")
-    .getByRole("listitem")
-    .filter({ hasText: /DMR/ })
-    .getByRole("button", { name: "Use this printing" })
+    .getByRole("button", { name: /DMR/ })
     .click();
   await row(page, "Counterspell")
     .getByRole("button", { name: "Mark pulled", exact: true })

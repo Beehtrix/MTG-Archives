@@ -152,3 +152,14 @@ test("Collector has a required client-manifest contract", async () => {
   const {CLIENT_MANIFEST_CONTRACTS} = await import("../lib/build-client-manifests");
   assert.deepEqual(CLIENT_MANIFEST_CONTRACTS["/collector/page"], ["CollectorView"]);
 });
+
+test("a missing Collector variant retains its catalog identity and finish-specific price for the drawer", () => {
+  const print = card("foil-edition", { collector_number: "7", prices: { usd: "1.00", usd_foil: "4.25" } });
+  const options = { mode: "variants" as const, page: 1, missingOnly: true };
+  const rows = collectorDetail([print], [], "owner", options).rows;
+  assert.deepEqual(rows.find(row => row.finish === "foil")?.catalogPrintings, ["TST #7 Foil $4.25"]);
+  assert.equal(rows.find(row => row.finish === "foil")?.scryfallId, "foil-edition");
+  const grouped = collectorDetail([print], [], "owner", { ...options, mode: "grouped" }).rows[0];
+  assert.equal(grouped.scryfallId, undefined);
+  assert.deepEqual(grouped.catalogPrintings, ["TST #7 Nonfoil $1.00", "TST #7 Foil $4.25"]);
+});

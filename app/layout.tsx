@@ -1,6 +1,8 @@
 import "keyrune/css/keyrune.css";
 import "mana-font/css/mana.css";
 import "./globals.css";
+import { AccountViewPreferences } from "@/components/AccountViewPreferences";
+import { readViewPreferences } from "@/lib/view-preferences";
 import { WorkflowDefaultsProvider } from "@/components/WorkflowDefaults";
 import { parseCardView } from "@/lib/card-view";
 import type { Metadata } from "next";
@@ -32,11 +34,13 @@ export default async function RootLayout({
   return (
     <html lang="en" data-theme={theme}>
       <body>
+        <AccountViewPreferences key={user?.id ?? "anonymous"} viewer={user?.id ?? null} initial={readViewPreferences(user?.viewPreferences)}>
         <WorkflowDefaultsProvider value={{
           cardView: parseCardView(user?.defaultCardView),
           scanOnlyWithSpace: user?.scanOnlyWithSpace ?? false,
           moveOnlyWithSpace: user?.moveOnlyWithSpace ?? false,
         }}>{children}</WorkflowDefaultsProvider>
+        </AccountViewPreferences>
       </body>
     </html>
   );

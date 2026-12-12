@@ -1,5 +1,7 @@
 "use client";
 
+import { ViewerTime } from "@/components/ViewerTime";
+
 export type InventoryAuditEntry = {
   id: string;
   createdAt: string;
@@ -185,7 +187,7 @@ export function InventoryAuditTrail({
               </div>
               {summary ? <div className="text-[var(--app-text)]">{summary}</div> : null}
               <div className="app-muted">
-                {new Date(entry.createdAt).toLocaleString()}
+                <ViewerTime value={entry.createdAt} />
               </div>
               <div>
                 Changed by:{" "}

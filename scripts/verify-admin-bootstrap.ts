@@ -5,103 +5,48 @@ import { PrismaClient } from "@prisma/client";
 import { bootstrapAdmin } from "../lib/admin-bootstrap";
 
 async function main() {
-  if (process.env.MTG_LOCAL_PILOT_TEST !== "1") {
-    throw new Error(
-      "This fixture requires MTG_LOCAL_PILOT_TEST=1 on the local disposable snapshot.",
-    );
-  }
+  const url = new URL(process.env.DATABASE_URL || "http://invalid");
+  if (process.env.MTG_LOCAL_PILOT_TEST !== "1" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+    || url.pathname !== "/admin_bootstrap_verify")
+    throw new Error("Use the isolated local admin_bootstrap_verify database.");
   const db = new PrismaClient();
-  const prefix = `bootstrap-audit-${randomUUID()}`;
-  let ownerId: string | null = null;
   try {
-    const options = {
-      username: prefix,
-      password: randomUUID(),
-      displayName: prefix,
-    };
+    assert.equal(await db.user.count(), 0);
+    assert.equal(await db.player.count(), 0);
+    assert.equal(await db.initialAdminProvisioning.count(), 0);
+    const options = { username: "fixture-" + randomUUID(), displayName: "Bootstrap fixture", password: randomUUID() };
+    await assert.rejects(bootstrapAdmin(db, {...options, password: undefined}), /Set SEED_ADMIN_PASSWORD/);
+    assert.equal(await db.initialAdminProvisioning.count(), 0);
     const results = await Promise.all([
       bootstrapAdmin(db, options),
-      bootstrapAdmin(db, { ...options, username: prefix.toUpperCase() }),
+      bootstrapAdmin(db, { ...options, username: options.username.toUpperCase() }),
     ]);
-    assert.equal(results.filter((r) => r.created).length, 1);
-    assert.equal(results[0].userId, results[1].userId);
-    const created = await db.user.findUniqueOrThrow({
-      where: { id: results[0].userId },
-      include: { player: true },
-    });
-    ownerId = created.playerId;
-    assert.ok(ownerId);
-    assert.equal(
-      await bcrypt.compare(options.password, created.passwordHash),
-      true,
-    );
-    assert.equal(created.forcePasswordChange, true);
-    assert.equal(created.role, "ADMIN");
-    assert.equal(created.player?.isAdmin, true);
+    assert.equal(results.filter(r => r.created).length, 1);
+    const user = await db.user.findFirstOrThrow({include: {player: true}});
+    assert.equal(await db.user.count(), 1);
+    assert.equal(await db.player.count(), 1);
+    assert.equal(await db.initialAdminProvisioning.count(), 1);
+    assert.ok(user.player?.isAdmin);
+    assert.equal(user.role, "ADMIN");
+    assert.equal(user.forcePasswordChange, true);
+    assert.ok(await bcrypt.compare(options.password, user.passwordHash));
 
-    const changed = await db.user.update({
-      where: { id: created.id },
-      data: {
-        passwordHash: await bcrypt.hash(randomUUID(), 10),
-        forcePasswordChange: false,
-        role: "PLAYER",
-        isActive: false,
-        displayName: `${prefix} changed`,
-      },
-    });
-    const ownerBefore = await db.player.update({
-      where: { id: ownerId },
-      data: { active: false, isAdmin: false, color: "#123456" },
-    });
-    const repeat = await bootstrapAdmin(db, {
-      ...options,
-      username: prefix.toUpperCase(),
-      password: randomUUID(),
-      displayName: "Ignored replacement",
-    });
-    assert.equal(repeat.created, false);
-    assert.deepEqual(
-      await db.user.findUniqueOrThrow({ where: { id: created.id } }),
-      changed,
-    );
-    assert.deepEqual(
-      await db.player.findUniqueOrThrow({ where: { id: ownerId } }),
-      ownerBefore,
-    );
-    console.log(
-      "PASS: concurrent fresh bootstrap creates one account/owner; repeated case-insensitive bootstrap preserves all account and owner fields.",
-    );
+    const renamed = await db.user.update({where: {id: user.id}, data: {username: "renamed-" + randomUUID()},
+      include: {player: true}});
+    assert.equal((await bootstrapAdmin(db, {...options, password: undefined})).created, false);
+    assert.deepEqual(await db.user.findMany({include: {player: true}}), [renamed]);
+    await db.user.delete({where: {id: user.id}});
+    assert.equal((await bootstrapAdmin(db, options)).created, false);
+    assert.equal(await db.user.count(), 0);
+    assert.equal(await db.player.count(), 1);
+    assert.equal(await db.initialAdminProvisioning.count(), 1);
+    console.log("Fresh password retry, concurrent provisioning, rename, deletion and restart passed.");
   } finally {
-    const fixtures = await db.user.findMany({
-      where: { username: { equals: prefix, mode: "insensitive" } },
-      select: { id: true, playerId: true },
-    });
-    await db.user.deleteMany({
-      where: { id: { in: fixtures.map((u) => u.id) } },
-    });
-    const ownerIds = [
-      ...new Set(
-        [ownerId, ...fixtures.map((u) => u.playerId)].filter(
-          (id): id is string => Boolean(id),
-        ),
-      ),
-    ];
-    await db.player.deleteMany({ where: { id: { in: ownerIds } } });
-    assert.equal(
-      await db.user.count({
-        where: { username: { equals: prefix, mode: "insensitive" } },
-      }),
-      0,
-    );
-    assert.equal(await db.player.count({ where: { displayName: prefix } }), 0);
     await db.$disconnect();
-    console.log("Bootstrap audit fixtures removed.");
   }
 }
 
 main().catch(() => {
-  console.error(
-    "Bootstrap audit failed; inspect assertions locally without publishing account data.",
-  );
+  console.error("Bootstrap verification failed. Inspect the isolated fixture locally.");
   process.exitCode = 1;
 });

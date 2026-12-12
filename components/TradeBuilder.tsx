@@ -1,5 +1,7 @@
 "use client";
 
+import { CardNameSearch, cardSearchUrl, useCardSearch } from "./CardNameSearch";
+
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
@@ -47,13 +49,6 @@ export type TradeBuilderItem = {
   locationName?: string;
 };
 
-type SearchState = {
-  query: string;
-  loading: boolean;
-  error: string;
-  items: TradeBuilderItem[];
-};
-
 export type TradeDraftLine = {
   item: TradeBuilderItem;
   quantity: number;
@@ -89,10 +84,6 @@ function colorIdentityLabel(value: unknown) {
   if (Array.isArray(value)) return value.map(String).join("") || "C";
   if (typeof value === "string") return value.replace(/[^A-Za-z]/g, "") || "C";
   return "C";
-}
-
-function emptySearchState(): SearchState {
-  return { query: "", loading: false, error: "", items: [] };
 }
 
 function addTradeLine(
@@ -263,59 +254,20 @@ function TradeInventorySearch({
   ownerId: string;
   counterTradeId?: string;
   leagueSeason?: TradeBuilderProps["leagueSeason"];
-  state: SearchState;
-  setState: (
-    next: SearchState | ((current: SearchState) => SearchState),
-  ) => void;
+  state: string;
+  setState: (query: string) => void;
   selectedIds: string[];
   onSelect: (item: TradeBuilderItem) => void;
 }) {
-  useEffect(() => {
-    const query = state.query.trim();
-    if (!ownerId || query.length < 2) {
-      setState((current) => ({
-        ...current,
-        loading: false,
-        error: "",
-        items: [],
-      }));
-      return;
-    }
-    const controller = new AbortController();
-    const timeout = window.setTimeout(async () => {
-      setState((current) => ({ ...current, loading: true, error: "" }));
-      try {
-        const params = new URLSearchParams({ ownerId, q: query });
-        if (counterTradeId) params.set("counterTradeId", counterTradeId);
-        const path = leagueSeason ? `/api/league/${leagueSeason.leagueId}/trade-stock` : "/api/trades/inventory-search";
-        if (leagueSeason) params.set("month", String(leagueSeason.month));
-        const response = await fetch(`${path}?${params}`, {
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error("Search failed.");
-        const payload = (await response.json()) as {
-          items?: TradeBuilderItem[];
-        };
-        setState((current) =>
-          current.query.trim() === query
-            ? { ...current, loading: false, items: payload.items ?? [] }
-            : current,
-        );
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        setState((current) => ({
-          ...current,
-          loading: false,
-          error: error instanceof Error ? error.message : "Search failed.",
-        }));
-      }
-    }, 250);
-    return () => {
-      controller.abort();
-      window.clearTimeout(timeout);
-    };
-  }, [ownerId, counterTradeId, leagueSeason, setState, state.query]);
-
+  const params = new URLSearchParams({ ownerId });
+  if (counterTradeId) params.set("counterTradeId", counterTradeId);
+  if (leagueSeason) {
+    params.set("leagueId", leagueSeason.leagueId);
+    params.set("month", String(leagueSeason.month));
+  }
+  const { data, loading, error } = useCardSearch<{ items: TradeBuilderItem[] }>(ownerId && state.trim().length >= 2
+    ? cardSearchUrl(leagueSeason ? "seasonTrade" : "trade", state, params) : null);
+  const items = data?.items ?? [];
   return (
     <details className="group overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950/40">
       <summary className="flex cursor-pointer list-none flex-wrap items-start justify-between gap-2 p-3 hover:bg-zinc-900/60">
@@ -324,32 +276,32 @@ function TradeInventorySearch({
           <p className="text-xs text-zinc-400">{subtitle}</p>
         </div>
         <span className="text-xs text-zinc-500">
-          {state.loading
+          {loading
             ? "Searching..."
-            : state.query.trim().length < 2
+            : state.trim().length < 2
               ? "Type 2+ characters"
-              : `${state.items.length} results`}
+              : `${items.length} results`}
         </span>
       </summary>
       <div className="border-t border-zinc-800 p-3">
         <label className={filterFieldClass}>
           Search cards
-          <input
-            value={state.query}
-            onChange={(event) =>
-              setState((current) => ({ ...current, query: event.target.value }))
-            }
+          <CardNameSearch aria-label="Search cards" value={state} onValue={setState} onPick={onSelect}
+            options={items.filter(item => item.available > 0).map(item => ({
+              key: item.id, item, label: item.cardName,
+              description: [item.setCode.toUpperCase(), "#" + item.collectorNumber, item.foilStatus, item.condition, item.locationName].join(" · "),
+            }))}
             className={cn(filterInputClass, "mt-1 w-full")}
             placeholder="Card, set, collector number"
           />
         </label>
         <div className="mt-3 max-h-64 space-y-1 overflow-y-auto pr-1">
-          {state.error ? (
+          {error ? (
             <p className="rounded border border-red-900 bg-red-950/30 p-3 text-sm text-red-200">
-              {state.error}
+              {error}
             </p>
-          ) : state.items.length ? (
-            state.items.map((item) => {
+          ) : items.length ? (
+            items.map((item) => {
               const selected = selectedIds.includes(item.id);
               const unavailable = item.available < 1;
               return (
@@ -403,7 +355,7 @@ function TradeInventorySearch({
             })
           ) : (
             <p className="rounded border border-zinc-800 p-3 text-sm text-zinc-500">
-              {state.query.trim().length < 2
+              {state.trim().length < 2
                 ? "Start typing to search tradeable cards."
                 : "No matching available cards."}
             </p>
@@ -436,9 +388,9 @@ export function TradeBuilder({
   const give = allowWholeDecks || leagueSeason ? "You give" : `${proposerName} gives`;
   const receive = allowWholeDecks || leagueSeason ? "You receive" : `${proposerName} receives`;
   const [message, setMessage] = useState("");
-  const [offerSearch, setOfferSearch] = useState<SearchState>(emptySearchState);
+  const [offerSearch, setOfferSearch] = useState("");
   const [requestSearch, setRequestSearch] =
-    useState<SearchState>(emptySearchState);
+    useState("");
   const [offered, setOffered] = useState<TradeDraftLine[]>(
     initialOfferedLines ?? (initialOfferedItem ? [{ item: initialOfferedItem, quantity: 1 }] : []),
   );

@@ -1,7 +1,9 @@
+import { ordinaryTradeStock, ordinaryStockLocation, outsideSeasonStorage } from "./trade-inventory";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { handoffHash, handoffStamp } from "./card-handoff-policy";
 import { HandoffError } from "./card-handoffs";
-import { buildReservedInventoryQuantities } from "./trade-lines";
+import { bulkReservations } from "./inventory-reservations";
+export { bulkReservations } from "./inventory-reservations";
 import { normalizeInventoryCondition } from "./inventory-condition";
 import {
   bulkScopeInput,
@@ -49,47 +51,6 @@ export function bulkSettings(user: BulkOwner): BulkSettings {
   };
   return { ...values, stamp: handoffHash([user.id, user.playerId, values]) };
 }
-const statuses = [
-  "PROPOSED",
-  "ACCEPTED_PENDING_EXCHANGE",
-  "PARTIALLY_COMMITTED",
-] as const;
-export async function bulkReservations(tx: BulkTx, ids: string[]) {
-  if (!ids.length) return new Map<string, number>();
-  if (ids.length > 2000) {
-    const result = new Map<string, number>();
-    for (let offset = 0; offset < ids.length; offset += 2000) {
-      const slice = ids.slice(offset, offset + 2000),
-        part = await bulkReservations(tx, slice);
-      // A legacy trade can mention both sides in different chunks. Only take
-      // this chunk's IDs; its other-side count must not overwrite modern holds
-      // already accumulated for an earlier chunk.
-      for (const id of slice) if (part.has(id)) result.set(id, part.get(id)!);
-    }
-    return result;
-  }
-  const [lines, legacy] = await Promise.all([
-    tx.tradeLine.findMany({
-      where: {
-        inventoryItemId: { in: ids },
-        trade: { status: { in: [...statuses] } },
-      },
-      select: { inventoryItemId: true, quantity: true },
-    }),
-    tx.trade.findMany({
-      where: {
-        status: { in: [...statuses] },
-        lines: { none: {} },
-        OR: [
-          { offeredInventoryItemId: { in: ids } },
-          { requestedInventoryItemId: { in: ids } },
-        ],
-      },
-      select: { offeredInventoryItemId: true, requestedInventoryItemId: true },
-    }),
-  ]);
-  return buildReservedInventoryQuantities(lines, legacy);
-}
 export async function bulkStock(
   tx: BulkTx,
   owner: BulkOwner,
@@ -99,6 +60,7 @@ export async function bulkStock(
   const [stock, locations] = await Promise.all([
     tx.inventoryItem.findMany({
       where: {
+        ...ordinaryTradeStock,
         currentOwnerId: owner.playerId,
         quantity: { gt: 0 },
         ...(cardIds ? { cardId: { in: cardIds } } : {}),
@@ -114,7 +76,7 @@ export async function bulkStock(
         },
       },
     }),
-    tx.inventoryLocation.findMany({ where: { ownerPlayerId: owner.playerId } }),
+    tx.inventoryLocation.findMany({ where: { ownerPlayerId: owner.playerId, ...ordinaryStockLocation } }),
   ]);
   const boxNumbers = bulkBoxNumbers(locations);
   const paths = buildLocationPathMap(locations),
@@ -328,6 +290,7 @@ export async function bulkScans(tx: BulkTx, owner: BulkOwner, batchId: string) {
   const batch = await tx.acquisitionSession.findFirst({
     where: {
       id: batchId,
+      ...outsideSeasonStorage,
       ownerPlayerId: owner.playerId,
       trashedAt: null,
       deletedAt: null,

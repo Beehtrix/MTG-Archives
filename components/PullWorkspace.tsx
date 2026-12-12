@@ -1,12 +1,11 @@
 "use client";
 
+import { useViewPreference } from "./AccountViewPreferences";
 import { CardViewSwitch, useCardView } from "./WorkflowDefaults";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { InventoryCardDetails, type InventoryRow } from "./InventoryBrowser";
 import {
   collectionCardGridClass,
-  normalizeCollectionCardSize,
-  type CollectionCardSize,
 } from "./cardGrid";
 import { getInventoryCardImagePair } from "@/lib/inventory-card-images";
 import {
@@ -75,33 +74,18 @@ export function PullWorkspace({
     onBrowse: (browse: PullBrowse) => void;
   };
 }) {
-  const [view, setView] = useCardView("inventoryViewMode"),
-    [size, setSize] = useState<CollectionCardSize>("medium"),
-    [layout, setLayout] = useState("inventory"),
-    [query, setQuery] = useState(""),
+  const [view, setView] = useCardView("inventoryViewMode");
+  const [savedSize, setSize] = useViewPreference("inventoryCardSize");
+  const size = savedSize ?? "medium";
+  const [savedLayout, setLayout] = useViewPreference("huntLayout");
+  const layout = savedLayout ?? "inventory";
+  const [query, setQuery] = useState(""),
     [box, setBox] = useState(""),
     [sort, setSort] = useState("location"),
     [desc, setDesc] = useState(bulk),
     [page, setPage] = useState(1),
     [pageSize, setPageSize] = useState(server?.pageSize ?? 25),
     [detail, setDetail] = useState<InventoryRow | null>(null);
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        setSize(
-          normalizeCollectionCardSize(
-            localStorage.getItem("inventoryCardSize"),
-          ),
-        );
-        setLayout(
-          localStorage.getItem("huntLayout") === "boxes"
-            ? "boxes"
-            : "inventory",
-        );
-      } catch {}
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
   const serverBrowse = useRef(server?.onBrowse);
   useEffect(() => {
     serverBrowse.current = server?.onBrowse;
@@ -363,12 +347,7 @@ export function PullWorkspace({
             aria-label="Hunt layout"
             value={layout}
             className={filterSelectClass}
-            onChange={(event) => {
-              setLayout(event.target.value);
-              try {
-                localStorage.setItem("huntLayout", event.target.value);
-              } catch {}
-            }}
+            onChange={event => setLayout(event.target.value === "boxes" ? "boxes" : "inventory")}
           >
             <option value="inventory">Inventory workspace</option>
             <option value="boxes">Box-by-box</option>
@@ -406,12 +385,7 @@ export function PullWorkspace({
                     key={value}
                     aria-pressed={size === value}
                     className={filterButtonClass}
-                    onClick={() => {
-                      setSize(value);
-                      try {
-                        localStorage.setItem("inventoryCardSize", value);
-                      } catch {}
-                    }}
+                    onClick={() => setSize(value)}
                   >
                     {value[0].toUpperCase() + value.slice(1)}
                   </button>

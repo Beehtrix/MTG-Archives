@@ -34,28 +34,26 @@ const reviewStatuses = new Set([
 ]);
 const failedStatuses = new Set(["error", "cannot_undo"]);
 
-export function calculateImportProgress(input: {
-  batchStatus: string;
-  itemStatuses: string[];
-}): ImportProgressCounts {
-  const total = input.itemStatuses.length;
-  const matched = input.itemStatuses.filter((status) =>
-    readyStatuses.has(status),
-  ).length;
-  const skipped = input.itemStatuses.filter(
-    (status) => status === "skipped",
-  ).length;
-  const failed = input.itemStatuses.filter((status) =>
-    failedStatuses.has(status),
-  ).length;
-  const needsReview = input.itemStatuses.filter((status) =>
-    reviewStatuses.has(status),
-  ).length;
+export function calculateImportProgress(input: {batchStatus: string; itemStatuses: string[]}) {
+  const counts = new Map<string, number>();
+  for (const status of input.itemStatuses) counts.set(status, (counts.get(status) ?? 0) + 1);
+  return importProgressFromCounts(input.batchStatus, counts);
+}
+
+export function importProgressFromCounts(batchStatus: string, counts: Map<string, number>): ImportProgressCounts {
+  let total = 0, matched = 0, failed = 0, needsReview = 0;
+  const skipped = counts.get("skipped") ?? 0;
+  for (const [status, count] of counts) {
+    total += count;
+    if (readyStatuses.has(status)) matched += count;
+    if (failedStatuses.has(status)) failed += count;
+    if (reviewStatuses.has(status)) needsReview += count;
+  }
   const processed = Math.min(total, matched + skipped + failed + needsReview);
   const percent = total > 0 ? Math.round((processed / total) * 100) : 0;
   const terminal =
-    terminalBatchStatuses.has(input.batchStatus) ||
-    (total > 0 && processed >= total && input.batchStatus !== "RUNNING");
+    terminalBatchStatuses.has(batchStatus) ||
+    (total > 0 && processed >= total && batchStatus !== "RUNNING");
   const statusLabel = terminal
     ? "Identification complete"
     : total > 0

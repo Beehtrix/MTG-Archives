@@ -136,8 +136,8 @@ export function LocationBrowseFilters({
             }}
           />
         </label>
-        <button className={filterPrimaryButtonClass}>
-          {deck ? "Find decks" : "Find locations"}
+        <button className={filterPrimaryButtonClass} aria-busy={pending}>
+          {pending ? "Finding results..." : deck ? "Find decks" : "Find locations"}
         </button>
       </div>
       {!deck && (

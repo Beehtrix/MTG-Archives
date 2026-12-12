@@ -58,7 +58,7 @@ test("locations support safe hierarchical parent selection and breadcrumb paths"
   assert.match(pageSource, /browseLocations\(normalLocations, browseParams\)/);
   assert.match(pageSource, /browser\.items/);
   assert.match(pageSource, /LocationBrowseFilters/);
-  assert.match(pageSource, /aria-label="Location pages"/);
+  assert.match(pageSource, /ariaLabel="Location pages"/);
 });
 
 test("location pickers bound DOM options and scoped moves retain explicit confirmation", () => {

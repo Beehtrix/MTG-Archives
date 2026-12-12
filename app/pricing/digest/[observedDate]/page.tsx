@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { ViewerTime } from "@/components/ViewerTime";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { Nav } from "@/components/Nav";
@@ -89,7 +90,7 @@ export default async function PricingDigestPage({
           {data.provider} / {data.finish} / {data.priceType} / {data.currency}.
           Price updates imported {data.importedDate ?? data.observedDate}.
           Prices and owned quantities captured{" "}
-          {new Date(data.generatedAt).toLocaleString()}. Later corrections or
+          <ViewerTime value={data.generatedAt} />. Later corrections or
           inventory changes appear in live Pricing history.
         </p>
         {data.isCatchup ? (

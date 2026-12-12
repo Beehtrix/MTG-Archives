@@ -69,7 +69,9 @@ test("collapsible panels use accessible shared dark styling", () => {
 test("quick card name search shares the canonical cardName filter", () => {
   assert.match(quickCardNameSearch, /name="cardName"/);
   assert.match(quickCardNameSearch, /value=\{value\}/);
-  assert.match(quickCardNameSearch, /setLocalValue\(cardName\)/);
+  assert.match(quickCardNameSearch, /key=\{first\(props.params, "cardName"\)\}/);
+  assert.match(quickCardNameSearch, /useState\(cardName\)/);
+  assert.doesNotMatch(quickCardNameSearch, /setTimeout\(\(\) => setLocalValue/);
   assert.match(quickCardNameSearch, /workspace\?\.cardName \?\? localValue/);
   assert.match(inventorySearch, /value=\{workspace.cardName\}/);
   assert.match(
@@ -80,7 +82,7 @@ test("quick card name search shares the canonical cardName filter", () => {
   assert.match(quickCardNameSearch, /next\.set\("page", "1"\)/);
   assert.match(quickCardNameSearch, /filterInputClass/);
   assert.match(inventorySearch, /name="cardName"/);
-  assert.match(inventorySearch, /initialValue=\{first\(params, "cardName"\)\}/);
+  assert.match(inventorySearch, /initial=\{first\(params, "cardName"\)\}/);
   assert.match(inventorySearch, /pushWhole\("cardName", "Name"/);
 });
 
@@ -150,13 +152,12 @@ test("public inventory keeps owner/location filters while using shared styling",
 
 test("inventory autocomplete and Enter handling apply canonical filters", () => {
   assert.match(quickCardNameSearch, /suggestionsEndpoint/);
-  assert.match(quickCardNameSearch, /kind", "cardName"/);
-  assert.match(
-    quickCardNameSearch,
-    /navigateWithCardName\(suggestions\[highlighted\]\.value\)/,
-  );
-  assert.match(quickCardNameSearch, /onKeyDown=\{handleKeyDown\}/);
-  assert.match(inventorySearch, /chooseAndSubmit/);
+  const shared = readFileSync("components/CardNameSearch.tsx", "utf8");
+  assert.match(quickCardNameSearch, /inventoryNameSearchUrl/);
+  assert.match(quickCardNameSearch, /onPick=\{navigateWithCardName\}/);
+  assert.match(shared, /event.key === "Enter" && expanded/);
+  assert.match(shared, /pick\(options\[active\]\.item, "keyboard"\)/);
+  assert.match(inventorySearch, /via === "keyboard"/);
   assert.match(inventorySearch, /form\?\.requestSubmit\(\)/);
   assert.match(inventorySearch, /addTokenAndSubmit/);
 });

@@ -1,4 +1,6 @@
 "use client";
+import { storageSectionKey } from "@/lib/storage-layout";
+import { ViewerTime } from "@/components/ViewerTime";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PullWorkspace } from "./PullWorkspace";
@@ -38,7 +40,8 @@ async function api(url: string, body?: unknown, signal?: AbortSignal) {
       : { cache: "no-store", signal },
   );
   const data = await response.json();
-  if (!response.ok)
+  // The caller validates the receipt against its frozen request before clearing it.
+  if (!response.ok && !(response.status === 409 && data.status === "REJECTED" && data.outcomeKnown === true))
     throw new Error(data.error || "Could not load bulk cleanup.");
   return data;
 }
@@ -293,7 +296,7 @@ export function BulkCleanup({
     (row) => row.id === resolvedDestinationId,
   );
   const section = destination?.sections.find(
-    (row) => row.name === destinationSection,
+    (row) => storageSectionKey(row.name) === storageSectionKey(destinationSection),
   );
   const remaining = destination
     ? Math.max(
@@ -881,7 +884,7 @@ export function BulkCleanup({
           <ul className="mt-2 space-y-2 text-sm">
             {context.history.map((row) => (
               <li key={row.id}>
-                <time>{new Date(row.createdAt).toLocaleString()}</time> —{" "}
+                <ViewerTime value={row.createdAt} /> —{" "}
                 {row.result.message}
                 <details>
                   <summary>Cards</summary>

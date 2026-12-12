@@ -1,3 +1,4 @@
+import { storageSectionKey } from "./storage-layout";
 import {finishPairedScannerRun} from "./paired-scanner-finish";
 import {unpairedEvidenceSchema} from "./paired-scan-profile";
 import {isPairedProfile} from "./paired-scan-profile";
@@ -99,10 +100,12 @@ export async function createScannerBatch(db: PrismaClient, actor: AcquisitionAct
   const location = await db.inventoryLocation.findUnique({ where: { id: input.locationId } });
   if (!location) throw denied();
   const layout = readStorageLayout(location.storageLayout, location.type);
-  const section = normalizeLocationSection(input.section);
+  const requested = normalizeLocationSection(input.section);
+  const configured = layout.sections.find(s => storageSectionKey(s.name) === storageSectionKey(requested));
+  const section = configured?.name ?? requested;
   if (input.continuous && !section)
     throw new ScannerRunConflict("Choose a section for a section series, or start a single batch with No section");
-  if (counted && section && layout.sections.length && !layout.sections.some(s => s.name === section))
+  if (counted && section && layout.sections.length && !configured)
     throw new ScannerRunConflict("Choose a section before starting a count controlled scanner batch");
   const guard = (tx: Tx) => guardScannerCreation(tx, input.requestKey);
   return scannerTransaction(db, async tx => {

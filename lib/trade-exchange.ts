@@ -122,6 +122,25 @@ async function removeFromSource(
   await tx.inventoryItem.delete({ where: { id: item.id } });
 }
 
+async function resolveReceivingLocation(tx: Prisma.TransactionClient, ownerId: string, requestedId: string | null,
+  allowDefault: boolean) {
+  const lockActive = async (id: string) => {
+    const [location] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "InventoryLocation"
+      WHERE id=${id} AND "ownerPlayerId"=${ownerId} AND active AND kind='NORMAL' AND NOT "systemManaged"
+      FOR UPDATE`;
+    return location?.id;
+  };
+  if (requestedId) {
+    const chosen = await lockActive(requestedId);
+    if (chosen) return chosen;
+    if (!allowDefault) throw new Error("Selected trade destination location is not available.");
+  }
+  const fallback = await ensureDefaultLocation(tx, ownerId);
+  const id = await lockActive(fallback.id);
+  if (!id) throw new Error("The recipient's Unassigned location is unavailable.");
+  return id;
+}
+
 async function addToReceiver(
   tx: any,
   tradeId: string,
@@ -130,24 +149,10 @@ async function addToReceiver(
   >,
   quantity: number,
   toPlayerId: string,
-  destinationLocationId: string | null | undefined,
+  destinationLocationId: string,
   actorUserId: string,
   reason: string,
 ) {
-  const destinationLocation = destinationLocationId
-    ? await tx.inventoryLocation.findFirst({
-        where: {
-          id: destinationLocationId,
-          ownerPlayerId: toPlayerId,
-          active: true,
-          kind: InventoryLocationKind.NORMAL,
-          systemManaged: false,
-        },
-      })
-    : await ensureDefaultLocation(tx, toPlayerId);
-  if (!destinationLocation) {
-    throw new Error("Selected trade destination location is not available.");
-  }
   // Keep this received lot separate: matching printings do not imply matching
   // provenance, notes, acquisition history or existing trade references.
   const created = await tx.inventoryItem.create({
@@ -155,7 +160,7 @@ async function addToReceiver(
       item,
       quantity,
       toPlayerId,
-      destinationLocation.id,
+      destinationLocationId,
     ),
   });
   await tx.inventoryAuditLog.create({
@@ -292,6 +297,22 @@ export async function completeTradeInTransaction(
     }
     return { ...line, inventoryItem: item };
   });
+  // Resolve and lock each receiving location once, in a consistent owner
+  // order, before changing any lot. The completion event records a fallback.
+  const destinations = new Map<string, string>();
+  const fallbackMessages: string[] = [];
+  const recipients = [
+    { side: TradeLineSide.RECEIVER, id: trade.proposerPlayerId, requested: trade.proposerDestinationLocationId, name: trade.proposerPlayer.displayName },
+    { side: TradeLineSide.PROPOSER, id: trade.receiverPlayerId, requested: trade.receiverDestinationLocationId, name: trade.receiverPlayer.displayName },
+  ].sort((a, b) => a.id.localeCompare(b.id));
+  for (const recipient of recipients) {
+    if (!resolvedLines.some(line => line.side === recipient.side)) continue;
+    const destination = await resolveReceivingLocation(tx, recipient.id, recipient.requested, !trade.deckBundles.length);
+    destinations.set(recipient.id, destination);
+    if (!trade.deckBundles.length && destination !== recipient.requested) {
+      fallbackMessages.push(`Incoming cards for ${recipient.name} went to Unassigned.`);
+    }
+  }
   for (const line of resolvedLines) {
     await removeFromSource(
       tx,
@@ -310,9 +331,7 @@ export async function completeTradeInTransaction(
       line.inventoryItem as any,
       line.quantity,
       proposerSide ? trade.receiverPlayerId : trade.proposerPlayerId,
-      proposerSide
-        ? trade.receiverDestinationLocationId
-        : trade.proposerDestinationLocationId,
+      destinations.get(proposerSide ? trade.receiverPlayerId : trade.proposerPlayerId)!,
       actorUserId,
       reason,
     );
@@ -348,6 +367,8 @@ export async function completeTradeInTransaction(
     data: {
       status: TradeStatus.COMPLETED,
       completedAt: new Date(),
+      proposerDestinationLocationId: destinations.get(trade.proposerPlayerId),
+      receiverDestinationLocationId: destinations.get(trade.receiverPlayerId),
       proposerCommittedAt: trade.proposerCommittedAt ?? new Date(),
       receiverCommittedAt: trade.receiverCommittedAt ?? new Date(),
     },
@@ -356,11 +377,11 @@ export async function completeTradeInTransaction(
     tradeId,
     eventType: "completed",
     actorUserId,
-    message: reason,
+    message: [reason, ...fallbackMessages].join(" "),
     notification: {
       type: "trade.completed",
       title: "Trade completed",
-      message: `${trade.proposerPlayer.displayName} and ${trade.receiverPlayer.displayName}'s inventory has been updated.`,
+      message: [`${trade.proposerPlayer.displayName} and ${trade.receiverPlayer.displayName}'s inventory has been updated.`, ...fallbackMessages].join(" "),
       recipientPlayerIds: [trade.proposerPlayerId, trade.receiverPlayerId],
     },
   });

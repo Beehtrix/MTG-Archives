@@ -1,3 +1,8 @@
+import { locationFormError, LocationValidationError } from "@/lib/location-validation";
+import { ServerListPagination } from "@/components/ServerListPagination";
+import { listPageSize } from "@/lib/list-browse";
+import { readLocationStock } from "@/lib/location-browser-stock";
+import { listExportHref } from "@/lib/list-csv";
 export const dynamic = "force-dynamic";
 
 import { revalidatePath } from "next/cache";
@@ -6,6 +11,8 @@ import {
   LocationSearchSelect,
   NewLocationParentFields,
 } from "@/components/LocationSearchSelect";
+import { DeletedLocationNotice, DeleteUnusedLocationForm } from "@/components/DeletedLocationNotice";
+import { deleteLocationWithUndo, latestDeletedLocation, LocationDeletionError, restoreUnusedLocation } from "@/lib/unused-location-undo";
 import { LocationBrowseFilters } from "@/components/LocationBrowseFilters";
 import { locationIsBulk } from "@/lib/pull-scope";
 import { BulkBoxToggle } from "@/components/BulkBoxToggle";
@@ -15,7 +22,6 @@ import { LocationTypeLayoutForm } from "@/components/LocationTypeLayoutForm";
 import {
   defaultStorageLayout,
   readStorageLayout,
-  remainingStorageSpace,
   storageLayoutFromForm,
 } from "@/lib/storage-layout";
 import { vaultSectionHref } from "@/lib/vault-navigation";
@@ -28,6 +34,10 @@ import { Nav } from "@/components/Nav";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { getAccessScope, getCurrentUser, requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { StorageMoveUndoNotice } from "@/components/StorageMoveUndoNotice";
+import { LocationEditForm, LocationParentUndoForm } from "@/components/LocationParentUndoForm";
+import { latestLocationParentMove, lockLocationForEdit, LocationParentUndoError,
+  rememberLocationParent, undoLocationParent } from "@/lib/location-parent-undo";
 import { moveInventoryStorageBatch } from "@/lib/inventory-storage-move";
 import { storageSections, isVault } from "@/lib/storage-sections";
 import { VaultSectionMap } from "@/components/VaultSectionMap";
@@ -43,6 +53,7 @@ import {
   visibilityLabel,
 } from "@/lib/visibility";
 import {
+  Prisma,
   DefaultCollectionVisibility,
   InventoryLocationKind,
   Visibility,
@@ -62,10 +73,9 @@ import {
   bulkDeleteTimeoutMessage,
   buildLocationTree,
   createLocation,
-  deleteUnusedLocation,
   ensureDefaultLocation,
+  isDefaultInventoryLocation,
   updateLocation,
-  withLocationPaths,
 } from "@/lib/inventory-locations";
 import {
   isReservedLocationTypeName,
@@ -110,6 +120,7 @@ export default async function LocationsPage({
     "parent",
     "page",
     "treePage",
+    "pageSize",
     "edit",
     "selected",
     "panel",
@@ -134,6 +145,8 @@ export default async function LocationsPage({
   }
   const accessScope = await getAccessScope(user);
   const adminModeActive = accessScope?.mode === "admin";
+  const parentMove = await latestLocationParentMove(prisma, { user, playerId: user.playerId, admin: adminModeActive });
+  const deletedLocation = await latestDeletedLocation(prisma, { actorId: user.id, playerId: user.playerId, admin: adminModeActive });
   const owners = adminModeActive
     ? await prisma.player.findMany({ orderBy: { displayName: "asc" } })
     : user.player
@@ -153,19 +166,8 @@ export default async function LocationsPage({
   );
   for (const owner of owners) await ensureDefaultLocation(prisma, owner.id);
   const selectedOwnerId = user.playerId || owners[0]?.id || "";
-  const locations = await prisma.inventoryLocation.findMany({
-    where: adminModeActive ? {} : { ownerPlayerId: selectedOwnerId },
-    include: {
-      ownerPlayer: true,
-      deck: true,
-      _count: { select: { inventoryItems: true } },
-    },
-    orderBy: [
-      { ownerPlayer: { displayName: "asc" } },
-      { active: "desc" },
-      { name: "asc" },
-    ],
-  });
+  const { locations, locationsWithPaths, quantityByLocation, sectionsByLocation } =
+    await readLocationStock(prisma, adminModeActive ? null : selectedOwnerId);
   const ownerUsers = locations.length
     ? await prisma.user.findMany({
         where: {
@@ -196,69 +198,13 @@ export default async function LocationsPage({
       location.visibility,
     );
 
-  const quantities = locations.length
-    ? await prisma.inventoryItem.groupBy({
-        by: ["locationId", "locationSection"],
-        where: {
-          locationId: { in: locations.map((l) => l.id) },
-          quantity: { gt: 0 },
-        },
-        _sum: { quantity: true },
-        _count: true,
-      })
-    : [];
-  const quantityByLocation: Record<
-    string,
-    { quantity: number; entries: number }
-  > = {};
-  const sectionsByLocation = new Map<
-    string,
-    Array<{ name: string; quantity: number }>
-  >();
-  for (const row of quantities) {
-    const locationId = row.locationId ?? "";
-    const current = quantityByLocation[locationId] ?? {
-      quantity: 0,
-      entries: 0,
-    };
-    current.quantity += row._sum.quantity ?? 0;
-    current.entries += row._count;
-    quantityByLocation[locationId] = current;
-    if (row.locationSection) {
-      const sections = sectionsByLocation.get(locationId) ?? [];
-      sections.push({
-        name: row.locationSection,
-        quantity: row._sum.quantity ?? 0,
-      });
-      sections.sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true }),
-      );
-      sectionsByLocation.set(locationId, sections);
-    }
-  }
-  const locationsWithPaths = withLocationPaths(locations).map((location) => {
-    const layout = readStorageLayout(location.storageLayout, location.type);
-    const quantity = quantityByLocation[location.id]?.quantity ?? 0;
-    return {
-      ...location,
-      quantity,
-      remainingSpace: remainingStorageSpace(
-        layout,
-        quantity,
-        storageSections(
-          location.type,
-          sectionsByLocation.get(location.id) ?? [],
-          location.storageLayout,
-        ),
-      ),
-    };
-  });
   const normalLocations = locationsWithPaths.filter(
     (location) => location.kind === InventoryLocationKind.NORMAL,
   );
   const deckLocations = locationsWithPaths.filter(
     (location) => location.kind === InventoryLocationKind.DECK,
   );
+  browseParams.pageSize = String(listPageSize(browseParams.pageSize, user.listPageSize ?? 25));
   const browser = browseLocations(normalLocations, browseParams);
   type NormalLocation = (typeof normalLocations)[number];
   type NormalLocationTreeNode = NormalLocation & {
@@ -307,6 +253,7 @@ export default async function LocationsPage({
   const deckBrowser = browseLocations(deckLocations, {
     q: browseParams.q,
     page: browseParams.page,
+    pageSize: browseParams.pageSize,
   });
   const panel =
     browseParams.panel === "create"
@@ -493,36 +440,65 @@ export default async function LocationsPage({
     "use server";
     const ctx = await getActionContext();
     const id = String(fd.get("locationId") || "");
-    const before = await prisma.inventoryLocation.findUnique({ where: { id } });
-    if (!before) throw new Error("Location not found.");
-    if (!ctx.admin && before.ownerPlayerId !== ctx.playerId)
-      throw new Error("Not authorized for this location.");
-    const updated = await updateLocation(prisma, {
-      id,
-      ownerPlayerId: before.ownerPlayerId,
-      name: String(fd.get("name") || ""),
-      parentLocationId: String(fd.get("parentLocationId") || "") || null,
-      description: String(fd.get("description") || "") || null,
-      type: await locationTypeNameFromForm(prisma, fd, {
-        createdByUserId: ctx.user.id,
-      }),
-      storageLayout: storageLayoutFromForm(fd),
-      active: fd.get("active") === "on",
-      visibility: parseVisibility(fd.get("visibility")),
-    });
-    await prisma.inventoryAuditLog.create({
-      data: {
-        changedByUserId: ctx.user.id,
-        changeType: updated.active
-          ? "location_updated"
-          : "location_deactivated",
-        beforeJson: before as any,
-        afterJson: updated as any,
-        reason: "Location updated.",
-      },
-    });
+    let moved: boolean;
+    try {
+      moved = await prisma.$transaction(async tx => {
+        const before = await lockLocationForEdit(tx, id, ctx);
+        const updated = await updateLocation(tx, {
+          id,
+          ownerPlayerId: before.ownerPlayerId,
+          name: String(fd.get("name") || ""),
+          parentLocationId: String(fd.get("parentLocationId") || "") || null,
+          description: String(fd.get("description") || "") || null,
+          type: await locationTypeNameFromForm(tx, fd, {
+            createdByUserId: ctx.user.id,
+          }),
+          storageLayout: storageLayoutFromForm(fd),
+          active: fd.get("active") === "on",
+          visibility: parseVisibility(fd.get("visibility")),
+        });
+        await tx.inventoryAuditLog.create({
+          data: {
+            changedByUserId: ctx.user.id,
+            changeType: updated.active
+              ? "location_updated"
+              : "location_deactivated",
+            beforeJson: before as any,
+            afterJson: updated as any,
+            reason: "Location updated.",
+          },
+        });
+        await rememberLocationParent(tx, ctx.user.id, before, updated);
+        return before.parentLocationId !== updated.parentLocationId;
+      });
+    } catch (error) {
+      if (error instanceof LocationParentUndoError) return { error: error.message };
+      return locationFormError(error, "Could not save the location. Check the settings and try again.");
+    }
     revalidatePath("/locations");
     revalidatePath("/inventory");
+    if (moved) {
+      const browse = locationBrowseHref(browseParams, { edit: undefined, selected: id, panel: undefined });
+      return browse.split("#")[0] + "#location-parent-change";
+    }
+    return null;
+  }
+
+  async function restoreParentAction(form: FormData) {
+    "use server";
+    const ctx = await getActionContext();
+    try {
+      await prisma.$transaction(tx => undoLocationParent(tx, ctx, String(form.get("token") ?? "")));
+    } catch (error) {
+      if (error instanceof LocationParentUndoError) return error.message;
+      if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2003", "P2025", "P2034"].includes(error.code)) {
+        return "The location or its original parent changed. Refresh Locations before trying again.";
+      }
+      throw error;
+    }
+    revalidatePath("/locations");
+    revalidatePath("/inventory");
+    return "";
   }
 
   async function moveLocationAction(fd: FormData) {
@@ -530,37 +506,42 @@ export default async function LocationsPage({
     const ctx = await getActionContext();
     const sourceLocationId = String(fd.get("sourceLocationId") || "");
     const destinationLocationId = String(fd.get("destinationLocationId") || "");
-    if (fd.get("confirmMove") !== "on") {
-      throw new Error("Confirm the full-location move before applying it.");
+    try {
+      if (fd.get("confirmMove") !== "on") {
+        throw new LocationValidationError("Confirm the full-location move before applying it.");
+      }
+      if (!sourceLocationId || !destinationLocationId) {
+        throw new LocationValidationError("Choose both source and destination locations.");
+      }
+      if (sourceLocationId === destinationLocationId) {
+        throw new LocationValidationError("Source and destination locations must be different.");
+      }
+      const source = await prisma.inventoryLocation.findUnique({
+        where: { id: sourceLocationId },
+      });
+      const destination = await prisma.inventoryLocation.findUnique({
+        where: { id: destinationLocationId },
+      });
+      if (
+        !source ||
+        !destination ||
+        source.ownerPlayerId !== destination.ownerPlayerId
+      )
+        throw new LocationValidationError("Source and destination must belong to the same owner.");
+      if (source.kind !== "NORMAL" || source.systemManaged)
+        throw new LocationValidationError("Use the deck return workflow for committed inventory.");
+      await moveInventoryStorageBatch(prisma, {
+        offerUndo: true,
+        actorUserId: ctx.user.id,
+        destinationLocationId,
+        sourceLocationId,
+        where: { locationId: sourceLocationId },
+        allowedOwnerId: ctx.admin ? undefined : ctx.playerId || undefined,
+        reason: "Move all inventory from one location to another.",
+      });
+    } catch (error) {
+      return locationFormError(error, "Could not move these cards. Refresh the locations and try again.");
     }
-    if (!sourceLocationId || !destinationLocationId) {
-      throw new Error("Choose both source and destination locations.");
-    }
-    if (sourceLocationId === destinationLocationId) {
-      throw new Error("Source and destination locations must be different.");
-    }
-    const source = await prisma.inventoryLocation.findUnique({
-      where: { id: sourceLocationId },
-    });
-    const destination = await prisma.inventoryLocation.findUnique({
-      where: { id: destinationLocationId },
-    });
-    if (
-      !source ||
-      !destination ||
-      source.ownerPlayerId !== destination.ownerPlayerId
-    )
-      throw new Error("Source and destination must belong to the same owner.");
-    if (source.kind !== "NORMAL" || source.systemManaged)
-      throw new Error("Use the deck return workflow for committed inventory.");
-    await moveInventoryStorageBatch(prisma, {
-      actorUserId: ctx.user.id,
-      destinationLocationId,
-      sourceLocationId,
-      where: { locationId: sourceLocationId },
-      allowedOwnerId: ctx.admin ? undefined : ctx.playerId || undefined,
-      reason: "Move all inventory from one location to another.",
-    });
     revalidatePath("/locations");
     revalidatePath("/inventory");
     redirect(
@@ -734,29 +715,26 @@ export default async function LocationsPage({
     if (fd.get("confirmDelete") !== "on") {
       throw new Error("Confirm deletion before removing a location.");
     }
-    const before = await prisma.inventoryLocation.findUnique({ where: { id } });
-    if (!before) throw new Error("Location not found.");
-    if (!ctx.admin && before.ownerPlayerId !== ctx.playerId)
-      throw new Error("Not authorized for this location.");
-    await deleteUnusedLocation(prisma, id);
-    await prisma.inventoryAuditLog.create({
-      data: {
-        changedByUserId: ctx.user.id,
-        changeType: "location_deleted",
-        beforeJson: before as any,
-        afterJson: { deleted: true, id },
-        reason: "Location deleted.",
-      },
-    });
+    await prisma.$transaction(tx => deleteLocationWithUndo(tx, { ...ctx, actorId: ctx.user.id }, id));
     revalidatePath("/locations");
     revalidatePath("/inventory");
-    redirect(
-      locationBrowseHref(browseParams, {
-        panel: undefined,
-        edit: undefined,
-        selected: undefined,
-      }),
-    );
+    return locationBrowseHref(browseParams, { panel: undefined, edit: undefined, selected: undefined }).split("#")[0] + "#deleted-location";
+  }
+
+  async function restoreDeletedLocationAction(fd: FormData) {
+    "use server";
+    const ctx = await getActionContext();
+    let id: string;
+    try {
+      id = await prisma.$transaction(tx => restoreUnusedLocation(tx, { ...ctx, actorId: ctx.user.id }, String(fd.get("token") || "")));
+    } catch (error) {
+      if (error instanceof LocationDeletionError) return { error: error.message };
+      throw error;
+    }
+    revalidatePath("/locations");
+    revalidatePath("/inventory");
+    const browse = locationBrowseHref(browseParams, { panel: undefined, edit: undefined, selected: id }).split("#")[0];
+    return { href: browse + "&locationRestored=1#deleted-location" };
   }
 
   async function saveLocationTypeLayoutAction(
@@ -932,6 +910,7 @@ export default async function LocationsPage({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {!typesView && <a className={filterButtonClass} download href={listExportHref("/api/locations/export", browseParams)}>Export filtered CSV</a>}
           <a
             href={locationBrowseHref(browseParams, {
               panel: "create",
@@ -943,6 +922,7 @@ export default async function LocationsPage({
           </a>
         </div>
       </header>
+      <StorageMoveUndoNotice actorId={user.id} ownerId={adminModeActive ? null : user.playerId ?? ""} />
       <nav className="locations-view-nav" aria-label="Location views">
         <a
           href="/locations"
@@ -1265,32 +1245,7 @@ export default async function LocationsPage({
               <p className={filterPanelClass}>No deck locations match.</p>
             )}
           </div>
-          <nav aria-label="Deck location pages" className="flex gap-4 text-sm">
-            {deckBrowser.page > 1 && (
-              <a
-                className="underline"
-                href={locationBrowseHref({
-                  view: "decks",
-                  q: browseParams.q,
-                  page: String(deckBrowser.page - 1),
-                })}
-              >
-                Previous decks
-              </a>
-            )}
-            {deckBrowser.page < deckBrowser.pages && (
-              <a
-                className="underline"
-                href={locationBrowseHref({
-                  view: "decks",
-                  q: browseParams.q,
-                  page: String(deckBrowser.page + 1),
-                })}
-              >
-                Next decks
-              </a>
-            )}
-          </nav>
+          <ServerListPagination label="Deck locations" path="/locations" query={{ view: "decks", q: browseParams.q, pageSize: browseParams.pageSize }} page={deckBrowser.list} rememberSize ariaLabel="Deck location pages" />
         </section>
       ) : (
         <section
@@ -1299,6 +1254,8 @@ export default async function LocationsPage({
           aria-label="Normal locations"
         >
           <h2 className="sr-only">Normal locations</h2>
+          <LocationParentUndoForm key={parentMove?.token} receipt={parentMove ?? null} action={restoreParentAction} />
+          <DeletedLocationNotice key={deletedLocation?.token} receipt={deletedLocation} restored={rawParams.locationRestored === "1"} action={restoreDeletedLocationAction} />
           <LocationBrowseFilters
             key="storage"
             params={browseParams}
@@ -1356,28 +1313,7 @@ export default async function LocationsPage({
                   {!browser.treeItems.length && (
                     <p className="py-2">No sub-locations.</p>
                   )}
-                  <div className="flex flex-wrap gap-3 py-2">
-                    {browser.treePage > 1 && (
-                      <a
-                        href={locationBrowseHref(browseParams, {
-                          treePage: String(browser.treePage - 1),
-                          edit: undefined,
-                        })}
-                      >
-                        Previous branches
-                      </a>
-                    )}
-                    {browser.treePage < browser.treePages && (
-                      <a
-                        href={locationBrowseHref(browseParams, {
-                          treePage: String(browser.treePage + 1),
-                          edit: undefined,
-                        })}
-                      >
-                        Next branches
-                      </a>
-                    )}
-                  </div>
+                  <ServerListPagination label="Location branches" path="/locations" query={{ ...browseParams, edit: undefined }} page={browser.tree} rememberSize pageKey="treePage" anchor="#normal-locations" />
                 </nav>
               </details>
               <div className="locations-results" aria-label="Location results">
@@ -1444,40 +1380,7 @@ export default async function LocationsPage({
                   </p>
                 )}
               </div>
-              <nav
-                aria-label="Location pages"
-                className="flex flex-wrap items-center gap-3 text-sm"
-              >
-                {browser.page > 1 && (
-                  <a
-                    className="underline"
-                    href={locationBrowseHref(browseParams, {
-                      page: String(browser.page - 1),
-                      selected: undefined,
-                      edit: undefined,
-                      panel: undefined,
-                    })}
-                  >
-                    Previous locations
-                  </a>
-                )}
-                <span className="text-[var(--app-muted)]">
-                  {browser.page} / {browser.pages}
-                </span>
-                {browser.page < browser.pages && (
-                  <a
-                    className="underline"
-                    href={locationBrowseHref(browseParams, {
-                      page: String(browser.page + 1),
-                      selected: undefined,
-                      edit: undefined,
-                      panel: undefined,
-                    })}
-                  >
-                    Next locations
-                  </a>
-                )}
-              </nav>
+              <ServerListPagination label="Locations" path="/locations" query={{ ...browseParams, selected: undefined, edit: undefined, panel: undefined }} page={browser.list} rememberSize ariaLabel="Location pages" anchor="#normal-locations" />
             </aside>
             <div className="locations-detail" id="location-detail">
               {selectedLocation ? (
@@ -1486,6 +1389,7 @@ export default async function LocationsPage({
                   const total = rolledUpCounts.get(location.id) ?? counts;
                   const effectiveVisibility =
                     effectiveLocationVisibility(location);
+                  const isDefaultLocation = isDefaultInventoryLocation(location);
                   const canDeleteLocation =
                     counts.quantity <= 0 &&
                     location.normalizedName !== "unassigned" &&
@@ -1660,10 +1564,7 @@ export default async function LocationsPage({
                       {location.ownerPlayerId === user.playerId && !location.systemManaged && location.normalizedName !== "unassigned" && <BulkBoxToggle inheritedBulk={!!location.parentLocationId && locationIsBulk(location.parentLocationId,new Map(locations.map(row=>[row.id,row])))} location={{id:location.id,name:location.name,isBulk:location.isBulk,revision:location.capacityRevision}} />}
                       {browseParams.edit === location.id ? (
                         <div className="mt-3 w-full space-y-4 border-t border-zinc-800 pt-3">
-                          <form
-                            action={updateLocationAction}
-                            className="grid gap-3 md:grid-cols-2"
-                          >
+                          <LocationEditForm action={updateLocationAction}>
                             <input
                               type="hidden"
                               name="locationId"
@@ -1671,8 +1572,10 @@ export default async function LocationsPage({
                             />
                             <label className={filterFieldClass}>
                               Name
+                              {isDefaultLocation && <input type="hidden" name="name" value={location.name} />}
                               <input
                                 name="name"
+                                disabled={isDefaultLocation}
                                 defaultValue={location.name}
                                 className={cn(filterInputClass, "mt-1 w-full")}
                               />
@@ -1763,9 +1666,11 @@ export default async function LocationsPage({
                               </select>
                             </label>
                             <label className="flex items-center gap-2 self-end text-sm text-zinc-300">
+                              {isDefaultLocation && location.active && <input type="hidden" name="active" value="on" />}
                               <input
                                 type="checkbox"
                                 name="active"
+                                disabled={isDefaultLocation && location.active}
                                 defaultChecked={location.active}
                               />{" "}
                               Active
@@ -1785,7 +1690,7 @@ export default async function LocationsPage({
                             >
                               Save location
                             </SubmitButton>
-                          </form>
+                          </LocationEditForm>
                           <details className="rounded border border-red-950/70 bg-red-950/10 p-3">
                             <summary className="cursor-pointer text-sm font-semibold text-red-100">
                               Danger zone
@@ -1798,7 +1703,7 @@ export default async function LocationsPage({
                                 cardCount={counts.quantity}
                                 deleteAction={deleteLocationContentsAction}
                               />
-                              <form
+                              <DeleteUnusedLocationForm
                                 action={deleteLocationAction}
                                 className="space-y-2 rounded border border-zinc-800 p-2"
                               >
@@ -1819,6 +1724,7 @@ export default async function LocationsPage({
                                   pendingLabel="Deleting..."
                                   className={filterDangerButtonClass}
                                   disabled={!canDeleteLocation}
+                                  confirmMessage={`Delete the unused location ?${location.name}??`}
                                 >
                                   Delete unused location
                                 </SubmitButton>
@@ -1831,7 +1737,7 @@ export default async function LocationsPage({
                                         : "Move or remove sub-locations before deleting this location."}
                                   </p>
                                 ) : null}
-                              </form>
+                              </DeleteUnusedLocationForm>
                             </div>
                           </details>
                         </div>

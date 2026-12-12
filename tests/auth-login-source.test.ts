@@ -43,7 +43,8 @@ test("admin user management prevents case-only username duplicates", () => {
     adminPageSource,
     /username:\s*\{\s*equals:\s*username,\s*mode:\s*"insensitive"/,
   );
-  assert.match(adminPageSource, /id:\s*\{\s*not:\s*u\.id\s*\}/);
+  const update = readFileSync("lib/admin-account-update.ts", "utf8");
+  assert.match(update, /id:\s*\{\s*not:\s*targetId\s*\}/);
   assert.match(
     adminPageSource,
     /A user with that username or email already exists\./,

@@ -5,10 +5,9 @@ import test from "node:test";
 const source = readFileSync("app/imports/page.tsx", "utf8");
 
 test("import upload redirects directly to the active review workspace", () => {
-  assert.match(
-    source,
-    /redirect\(`\$\{buildImportReviewUrl\(batch\.id\)\}#import-review`\)/,
-  );
+  const route = readFileSync("app/api/imports/preview/route.ts", "utf8");
+  assert.match(source, /action="\/api\/imports\/preview"/);
+  assert.match(route, /seeOther\(`\/imports\?batchId=.*#import-review`\)/);
   assert.match(source, /id="import-review"/);
 });
 
@@ -35,7 +34,7 @@ test("import confirmation distinguishes physical copies and ready rows", () => {
 
 test("inventory imports accept an on-demand section for a whole batch or CSV row", () => {
   assert.match(source, /destinationLocationSection/);
-  assert.match(source, /locationSection: getCell\(row, "section"\)/);
+  assert.match(readFileSync("lib/import-csv-preview.ts", "utf8"), /locationSection: getCell\(row, "section"\)/);
   assert.match(
     readFileSync("lib/import-commit.ts", "utf8"),
     /parsedRow\.locationSection \?\? defaultLocationSection/,

@@ -103,7 +103,7 @@ test("empty, invalid, and invisible inventory queries do not load card metadata"
   const result = await constrainInventoryWhereToScryfallQuery(
     db,
     where,
-    "t:creature",
+    "mv:2",
   );
   assert.equal(candidates, 1);
   assert.deepEqual(result.where, { ...where, cardId: { in: [] } });
