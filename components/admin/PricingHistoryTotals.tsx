@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewerTime } from "@/components/ViewerTime";
 import { useState } from "react";
 import type { PricingHistoryTotals as Totals } from "@/lib/pricing-db-query";
 
@@ -82,7 +83,7 @@ export function PricingHistoryTotals() {
           </div>
           <div>
             <dt className="app-muted">Calculated</dt>
-            <dd>{new Date(totals.calculatedAt).toLocaleString()}</dd>
+            <dd><ViewerTime value={totals.calculatedAt} /></dd>
           </div>
         </dl>
       ) : null}

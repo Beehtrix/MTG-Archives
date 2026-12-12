@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewerTime } from "@/components/ViewerTime";
 import Link from "next/link";
 import {
   type DragEvent,
@@ -1288,7 +1289,7 @@ export function DeckWorkspace({
                         {deck.cardCount}
                       </td>
                       <td className="whitespace-nowrap p-3 text-zinc-400">
-                        {new Date(deck.updatedAt).toLocaleDateString()}
+                        <ViewerTime value={deck.updatedAt} format="date" />
                       </td>
                       <td className="p-3">
                         <div className="flex justify-end gap-1.5">
@@ -1454,7 +1455,7 @@ export function DeckWorkspace({
                         </span>
                         <span className="rounded-md bg-black/35 px-2 py-1 backdrop-blur-[2px]">
                           Updated{" "}
-                          {new Date(deck.updatedAt).toLocaleDateString()}
+                          <ViewerTime value={deck.updatedAt} format="date" />
                         </span>
                       </div>
                       {deck.leagueEntry ? (

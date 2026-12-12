@@ -1,4 +1,5 @@
 "use client";
+import { ViewerTime } from "@/components/ViewerTime";
 import { useEffect, useRef, useState } from "react";
 import { filterPanelClass as panel, filterButtonClass as button, filterSelectClass as select } from "./filterStyles";
 import { CorrectionReviewHistory } from "./CorrectionReviewHistory";
@@ -78,7 +79,7 @@ export function CorrectionLibrary({ owners, initialOwner }: { owners: { id: stri
     <div className="space-y-3">{data?.examples.map(example => <article key={example.id} className={panel}>
       <h2 className="font-semibold break-words">{title(example)}</h2>
       {example.batch && <a className="underline" href={`/imports/scan?batch=${encodeURIComponent(example.batch.id)}`}>Open batch {example.batch.batchNumber}</a>}
-      <p className="text-sm">{new Date(example.createdAt).toLocaleString()} · {example.normalControl ? "Random normal-scan control" : "Correction example"} · {example.labelState === "WITHDRAWN" ? "Label withdrawn" : "Label unverified"}</p>
+      <p className="text-sm"><ViewerTime value={example.createdAt} /> · {example.normalControl ? "Random normal-scan control" : "Correction example"} · {example.labelState === "WITHDRAWN" ? "Label withdrawn" : "Label unverified"}</p>
       <p className="text-sm">{example.blob.state === "PRESERVED" ? "Original preserved" : "Original waiting to be preserved"} · {(example.blob.bytes / 1e6).toFixed(2)} MB</p>
       <div className="flex flex-wrap gap-2 mt-2">
         {example.blob.state === "PRESERVED" && <button className={button} onClick={() => setOriginal(original === example.id ? undefined : example.id)}>{original === example.id ? "Hide original" : "View original"}</button>}

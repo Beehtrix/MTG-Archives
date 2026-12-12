@@ -1,4 +1,5 @@
 "use client";
+import { ViewerTime } from "@/components/ViewerTime";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { PullWorkspace } from "./PullWorkspace";
@@ -881,7 +882,7 @@ export function BulkCleanup({
           <ul className="mt-2 space-y-2 text-sm">
             {context.history.map((row) => (
               <li key={row.id}>
-                <time>{new Date(row.createdAt).toLocaleString()}</time> —{" "}
+                <ViewerTime value={row.createdAt} /> —{" "}
                 {row.result.message}
                 <details>
                   <summary>Cards</summary>

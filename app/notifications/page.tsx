@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { ViewerTime } from "@/components/ViewerTime";
 import { Nav } from "@/components/Nav";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { requireLogin } from "@/lib/auth";
@@ -93,7 +94,7 @@ export default async function NotificationsPage() {
                         </p>
                       ) : null}
                       <p className="app-muted text-xs">
-                        {notification.createdAt.toLocaleString()}
+                        <ViewerTime value={notification.createdAt} />
                         {notification.actorUser
                           ? ` · ${notification.actorUser.displayName || notification.actorUser.username}`
                           : ""}
