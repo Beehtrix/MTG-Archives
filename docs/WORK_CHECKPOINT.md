@@ -1,3 +1,7 @@
+## Current - Delete decks without a linked player, December 12, 2026
+
+Sole laptop worker on fix/1143-delete-unlinked-owner-decks from 2c596fcc for #1143. An authorized owner or admin can delete an unlinked account’s list when no physical cards are stored in it. Ownership and physical stock are checked under the deletion lock. On desktop and phone an unlinked owner and an administrator each deleted an empty deck. A peer had read-only access. PostgreSQL retained the legacy stocked deck and all four original copies after deletion was refused. All 14 focused tests passed. PR #1262 tracks hosted checks and individual review.
+
 ## Current - Deck health and read-only views, December 12, 2026
 
 Sole laptop worker on fix/1142-deck-health-and-privacy from 2c596fcc for #1142. The header and editor count deck-size sections, with separate section totals. Read-only views omit ownership metrics when the inventory is unavailable. The owner and League views retain their existing access checks. The 100-card main deck showed 40% owned coverage and 60 missing to its owner. Four sideboard and seven maybeboard cards stayed out of its size and colors. A read-only visitor saw no ownership figures or private location. Desktop and phone also passed the League view. All 51 focused tests passed. PR #1261 tracks hosted checks and individual review.

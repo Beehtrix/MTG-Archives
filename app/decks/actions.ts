@@ -429,30 +429,29 @@ export async function deleteDeck(fd: FormData) {
   const { adminMode, user, deck } = await requireManagedDeck(deckId);
   const destinationLocationId = formString(fd, "destinationLocationId");
   const strongConfirmation = formString(fd, "strongConfirmation");
-  const ownerPlayerId = deck.ownerUser.playerId;
-  if (!ownerPlayerId)
-    throw new Error("Deck owner does not have an inventory owner profile.");
-  const committed = await getDeckCommittedSummary(prisma, {
-    deckId,
-    ownerPlayerId,
-  });
-  if (committed.committedQuantity > 0 && !destinationLocationId) {
-    throw new Error(
-      `This deck has ${committed.committedQuantity} committed physical cards. Choose a destination location before deleting it.`,
-    );
-  }
-  if (committed.committedQuantity > 0 && strongConfirmation !== "DELETE") {
-    throw new Error(
-      "Type DELETE to confirm returning committed inventory and deleting this deck.",
-    );
-  }
   if (adminMode && deck.ownerUserId !== user.id) {
     console.info("admin_delete_deck", { deckId, changedByUserId: user.id });
   }
   const undoToken = await prisma.$transaction(async (tx) => {
     await lockWritableDeck(tx, deckId, deck.ownerUserId);
     const token = await captureDeckList(tx, deckId, user.id);
-    if (committed.committedQuantity > 0) {
+    const { playerId: ownerPlayerId } = await tx.user.findUniqueOrThrow({
+      where: { id: deck.ownerUserId }, select: { playerId: true },
+    });
+    const committedQuantity = ownerPlayerId
+      ? (await getDeckCommittedSummary(tx, { deckId, ownerPlayerId })).committedQuantity
+      : 0;
+    if (committedQuantity > 0 && !destinationLocationId) {
+      throw new Error(
+        `This deck has ${committedQuantity} committed physical cards. Choose a destination location before deleting it.`,
+      );
+    }
+    if (committedQuantity > 0 && strongConfirmation !== "DELETE") {
+      throw new Error(
+        "Type DELETE to confirm returning committed inventory and deleting this deck.",
+      );
+    }
+    if (ownerPlayerId && committedQuantity > 0) {
       await returnCommittedInventoryFromDeckTx(tx, {
         actorUserId: user.id,
         ownerPlayerId,
@@ -464,11 +463,11 @@ export async function deleteDeck(fd: FormData) {
         reason: `Returned committed inventory before deleting deck “${deck.name}”.`,
       });
     }
-    const deckLocation = await findSystemDeckLocation(tx, {
-      deckId,
-      ownerPlayerId,
-    });
+    const deckLocation = ownerPlayerId
+      ? await findSystemDeckLocation(tx, { deckId, ownerPlayerId })
+      : await tx.inventoryLocation.findUnique({ where: { deckId }, select: { id: true } });
     if (deckLocation) {
+      await tx.$queryRaw`SELECT id FROM "InventoryLocation" WHERE id = ${deckLocation.id} FOR UPDATE`;
       const remaining = await tx.inventoryItem.count({
         where: { locationId: deckLocation.id, quantity: { gt: 0 } },
       });
