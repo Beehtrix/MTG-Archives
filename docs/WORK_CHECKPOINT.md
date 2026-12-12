@@ -1,6 +1,6 @@
 ## Current - Interrupted backup guards, December 12, 2026
 
-Sole laptop worker on fix/1115-show-correction-backup-guards from 2c596fcc for #1115. Admin Backups lists unreleased correction guards and the supported command for releasing a specific guard after confirming the backup has stopped. Both the page and CLI share the query. Browser, PostgreSQL and current-head verification and individual approval are pending.
+Sole laptop worker on fix/1115-show-correction-backup-guards from 2c596fcc for #1115. Admin Backups lists unreleased correction guards and the supported command for releasing a specific guard after confirming the backup has stopped. Both the page and CLI share the query. PR #1254 passed 25 focused tests. Local PostgreSQL and both 1366px and 390px browser checks verified administrator visibility, UTC times, exact per-guard release, required stopped-backup confirmation and replay with zero changes. The PR records exact-head CI. Individual approval is pending.
 
 ## Current - Commander League 2027, December 10, 2026
 
