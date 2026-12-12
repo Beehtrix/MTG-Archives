@@ -141,7 +141,7 @@ async function run() {
     await assert.rejects(wishlist.fixturePrintingChange({ deckId, deckCardId: deckCard.id, proposedCardId: cards[1], expectedOwnerUserId: users[0] }), /reserved in an active trade/);
     for (const [route, data] of routes) {
       const response = await loadActual(route).POST(new Request("http://fixture.local/api/decks/fixture", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data),
+        method: "POST", headers: { "content-type": "application/json", origin: "http://fixture.local", host: "fixture.local" }, body: JSON.stringify(data),
       }), { params: Promise.resolve({ deckId, deckCardId: deckCard.id }) });
       assert.equal(response.status, 409, route);
       assert.match((await response.json()).error, /reserved in an active trade/, route);

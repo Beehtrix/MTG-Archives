@@ -75,6 +75,7 @@ test("invalid negated regex rejects both filtered CSV export methods", async ({ 
   const filterQuery = new URLSearchParams({ scryfallQuery: "-name:/[/" }).toString();
   const get = await page.request.get(`/api/inventory/export?scope=filtered&${filterQuery}`);
   const post = await page.request.post("/api/inventory/export", {
+    headers: { origin: new URL(page.url()).origin },
     form: { filterQuery, selectionMode: "all", format: "moxfield" },
   });
   for (const response of [get, post]) {
