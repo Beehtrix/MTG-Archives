@@ -1,6 +1,6 @@
 ## Current - Deck import ownership and formats, December 12, 2026
 
-Sole laptop worker on fix/1126-deck-import-owner-and-formats from 2c596fcc for #1126 and #1127. Existing-deck resolution uses the deck owner, including an owner without a linked player. Arena companions map to Sideboard, About and Name metadata are skipped, and Moxfield etched prints retain their finish and edition. Hosted CI, local browser and owner-scope qualification and individual approval are pending.
+Sole laptop worker on fix/1126-deck-import-owner-and-formats from 2c596fcc for #1126 and #1127. Existing-deck resolution uses the deck owner, including an owner without a linked player. Arena companions map to Sideboard, About and Name metadata are skipped, and Moxfield etched prints retain their finish and edition. Hosted CI, local browser and owner-scope qualification and individual approval are pending. PR #1255 passed 37 focused tests. At 1366px and 390px, the resolver returned the deck owner’s three copies, the requester’s eleven on a deckless preview and zero for an unlinked owner. Another member received 403 for the foreign deck. Both browser reviews showed Sideboard and the etched finish. Exact-head CI is recorded on the PR. Individual approval is pending.
 
 ## Current - Commander League 2027, December 10, 2026
 
