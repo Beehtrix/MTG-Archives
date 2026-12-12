@@ -9,7 +9,7 @@ import {
 } from "@prisma/client";
 import {
   importableStatuses,
-  isValidImportQuantity,
+  importRowParseError,
 } from "./import-review";
 import {
   ensureDefaultLocation,
@@ -209,7 +209,7 @@ async function commitImportChunk(
   for (const item of readyItems) {
     const name = review.missing.get(item.id);
     const parsed = item.parsedRowJson as ParsedRow;
-    if (!name || !isValidImportQuantity(Number(parsed.quantity))) continue;
+    if (!name || importRowParseError(parsed)) continue;
     const approved = approvedLocations.get(item.id);
     if (!approved || normalizeLocationName(approved.locationName) !== normalizeLocationName(name) ||
       Number(approved.quantity) !== Number(parsed.quantity))
@@ -221,12 +221,13 @@ async function commitImportChunk(
   for (const currentItem of readyItems) {
     const parsedRow = currentItem.parsedRowJson as ParsedRow;
     const quantity = Number(parsedRow.quantity);
-    if (!isValidImportQuantity(quantity)) {
+    const error = importRowParseError(parsedRow);
+    if (error) {
       await tx.importBatchItem.update({
         where: { id: currentItem.id },
         data: {
           status: "error",
-          message: "Quantity must be a whole number between 1 and 2,147,483,647.",
+          message: error,
         },
       });
       continue;

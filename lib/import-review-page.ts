@@ -4,10 +4,13 @@ import { getImportReviewSummary, importableStatuses, type ImportReviewFilter } f
 import { normalizeLocationName } from "./inventory-locations";
 
 export const importReviewPageSize = 25;
+const rowQuantity = Prisma.sql`CASE WHEN pg_input_is_valid(i."parsedRowJson"->>'quantity', 'double precision')
+  THEN (i."parsedRowJson"->>'quantity')::float8 END`;
 const bucket = Prisma.sql`CASE
   WHEN i.status = 'imported' THEN 'committed'
   WHEN i.status = 'skipped' THEN 'skipped'
-  WHEN i.status = 'error' THEN 'failed'
+  WHEN i.status = 'error' OR COALESCE(i."parsedRowJson"->>'error','') <> ''
+    OR NOT COALESCE(${rowQuantity} > 0 AND ${rowQuantity} <= 2147483647 AND trunc(${rowQuantity}) = ${rowQuantity}, false) THEN 'failed'
   WHEN i.status IN ('ambiguous', 'suggested_match') THEN 'needs-review'
   WHEN i."cardPrintingId" IS NULL OR i.status = 'unmatched' THEN 'unresolved'
   WHEN i.status IN (${Prisma.join(importableStatuses)}) THEN 'resolved'
