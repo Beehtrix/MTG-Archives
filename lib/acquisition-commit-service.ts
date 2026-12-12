@@ -19,7 +19,7 @@ import { acquisitionReviewDecisionSchema } from "./acquisition-review";
 import { allocatedAcquisitionCandidates } from "./acquisition-allocation-store";
 import { candidateCommitReadiness, candidateKey } from "./acquisition-domain";
 import { SCANNER_CAPTURE_PROVIDER } from "./scanner-run-protocol";
-import { lockAndReadInventoryCapacity } from "./inventory-capacity";
+import { readScannerCapacity } from "./scanner-capacity";
 import { writeInventoryReceipt } from "./inventory-receipt";
 import { requireVisibleAcquisitionBatch } from "./acquisition-batch-policy";
 import { z } from "zod";
@@ -181,7 +181,8 @@ async function prepare(
   }
   // Global order for this service: session first, then destination. No external
   // I/O occurs while these locks are held. All occupancy writers share this row.
-  const destination = await lockAndReadInventoryCapacity(tx, {
+  const { pendingSections: _otherSections, ...destination } = await readScannerCapacity(tx, {
+    excludeSessionId: row.id,
     locationId: selection.locationId,
     ownerPlayerId: row.ownerPlayerId,
     section: selection.section,

@@ -58,8 +58,7 @@ export function StorageDestinationPicker({
   const sectionHeadingRef = useRef<HTMLHeadingElement>(null);
   const listId = useId();
   const destination = locations.find((l) => l.id === locationId);
-  const parentRoom = scanCapacityFilter && destination ? scanParentRoom(destination) : destination?.pendingQuantity === undefined || destination.capacity == null ? undefined :
-    Math.max(0, destination.capacity - (destination.quantity ?? 0) - destination.pendingQuantity);
+  const parentRoom = destination ? scanParentRoom(destination) : null;
   const matches = locations.filter((l) =>
     (!scanCapacityFilter || !onlyWithRoom || scanLocationHasRoom(l)) && (l.name + " " + (l.type ?? ""))
       .toLowerCase()
