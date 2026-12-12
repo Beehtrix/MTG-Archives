@@ -1,5 +1,9 @@
 "use client";
 
+import { useViewPreference } from "./AccountViewPreferences";
+import { useWorkflowDefaults } from "./WorkflowDefaults";
+import { defaultDeckView } from "@/lib/view-preferences";
+
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { PersonalCardDetail } from "./PersonalCardDetail";
@@ -470,19 +474,24 @@ export function DeckListEditor({
 }) {
   const [selectionOpen, setSelectionOpen] = useState(false);
   const { params: browseParams, change: changeBrowse } = useBrowseQuery();
-  const viewMode = (viewModes.find(
-    (mode) => mode.value === browseParams.get("deckView"),
-  )?.value || "compact") as DeckViewMode;
+  const { cardView } = useWorkflowDefaults();
+  const fallbackView = defaultDeckView(cardView);
+  const [savedView, saveView] = useViewPreference("deckView");
+  const explicitView = viewModes.find(mode => mode.value === browseParams.get("deckView"))?.value;
+  const viewMode = explicitView ?? savedView ?? fallbackView;
   const groupMode = (groupModes.find(
     (mode) => mode.value === browseParams.get("deckGroup"),
   )?.value || defaultGroupMode) as DeckGroupMode;
   const sortMode = (sortModes.find(
     (mode) => mode.value === browseParams.get("deckSort"),
   )?.value || "name") as DeckSortMode;
-  const setViewMode = (value: DeckViewMode) =>
-    changeBrowse((params) =>
-      setBrowseParam(params, "deckView", value, "compact"),
-    );
+  function setViewMode(value: DeckViewMode | "") {
+    saveView(value || null);
+    changeBrowse(params => {
+      if (value) params.set("deckView", value);
+      else params.delete("deckView");
+    });
+  }
   const setGroupMode = (value: DeckGroupMode) =>
     changeBrowse((params) =>
       setBrowseParam(params, "deckGroup", value, defaultGroupMode),
@@ -1133,6 +1142,7 @@ export function DeckListEditor({
               }
               className={cn(filterSelectClass, "ml-2")}
             >
+              <option value="">Use default ({viewModes.find(mode => mode.value === fallbackView)?.label})</option>
               {viewModes.map((mode) => (
                 <option key={mode.value} value={mode.value}>
                   {mode.label}

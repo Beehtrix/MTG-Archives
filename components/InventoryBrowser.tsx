@@ -20,6 +20,7 @@ import { CardHandoffDialog } from "./CardHandoffDialog";
 import { INVENTORY_SORT_FIELDS } from "@/lib/inventory-sort";
 import { PUBLIC_WISHLIST_SORT_FIELDS } from "@/lib/public-wishlist-sort";
 import { inventorySortHref } from "./inventorySortNavigation";
+import { useViewPreference } from "./AccountViewPreferences";
 import { CardViewSwitch, useCardView, useWorkflowDefaults } from "./WorkflowDefaults";
 import { StorageDestinationPicker } from "./StorageDestinationPicker";
 import { InventoryMoveDialog } from "./InventoryMoveDialog";
@@ -61,8 +62,6 @@ import {
 } from "./mtg/CardSymbols";
 import {
   collectionCardGridClass,
-  normalizeCollectionCardSize,
-  type CollectionCardSize,
 } from "./cardGrid";
 import {
   cn,
@@ -1824,33 +1823,24 @@ export function InventoryBrowser({
   // after hydration so a saved binder/column layout cannot rebuild the page.
   const [viewMode, setViewMode] = useCardView("inventoryViewMode");
   const { moveOnlyWithSpace } = useWorkflowDefaults();
-  const [cardSize, setCardSize] = useState<CollectionCardSize>("medium");
-  const initialColumns = wishlistMode ? wishlistDefaults : collectionPilot ? collectionDefaults : defaults;
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(initialColumns);
+  const [savedSize, setCardSize] = useViewPreference("inventoryCardSize");
+  const cardSize = savedSize ?? "medium";
+  const [savedColumns, setColumnVisibility] = useViewPreference("inventoryColumns");
+  const [narrow, setNarrow] = useState(false);
   useEffect(() => {
-    try {
-      setCardSize(normalizeCollectionCardSize(localStorage.getItem("inventoryCardSize")));
-      const narrow = window.matchMedia("(max-width: 899px)");
-      const phoneDefaults = wishlistMode ? phoneWishlistDefaults : {
-        ...(uiMode === "public-readonly" ? phonePublicDefaults : phoneCollectionDefaults),
-        locationSummary: viewMode === "compact",
-      };
-      const restoreColumns = () => {
-        try {
-          const saved = localStorage.getItem("inventoryColumns");
-          setColumnVisibility(saved ? { ...defaults, ...JSON.parse(saved) }
-            : collectionPilot && narrow.matches ? phoneDefaults : initialColumns);
-        } catch {
-          setColumnVisibility(initialColumns);
-        }
-      };
-      restoreColumns();
-      narrow.addEventListener("change", restoreColumns);
-      return () => narrow.removeEventListener("change", restoreColumns);
-    } catch {
-      setColumnVisibility(initialColumns);
-    }
-  }, [wishlistMode, initialColumns, collectionPilot, uiMode, viewMode]);
+    const media = window.matchMedia("(max-width: 899px)");
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const initialColumns = wishlistMode ? wishlistDefaults : collectionPilot ? collectionDefaults : defaults;
+  const phoneDefaults = wishlistMode ? phoneWishlistDefaults : {
+    ...(uiMode === "public-readonly" ? phonePublicDefaults : phoneCollectionDefaults),
+    locationSummary: viewMode === "compact",
+  };
+  const columnVisibility = savedColumns ? { ...defaults, ...savedColumns }
+    : collectionPilot && narrow ? phoneDefaults : initialColumns;
   const [message, setMessage] = useState<string>("");
   const [editingStackId, setEditingStackId] = useState("");
   const [splittingStackId, setSplittingStackId] = useState("");
@@ -2681,7 +2671,6 @@ export function InventoryBrowser({
     onColumnVisibilityChange: (v) => {
       const next = typeof v === "function" ? v(columnVisibility) : v;
       setColumnVisibility(next);
-      localStorage.setItem("inventoryColumns", JSON.stringify(next));
     },
     getCoreRowModel: getCoreRowModel(),
   });
@@ -2817,10 +2806,7 @@ export function InventoryBrowser({
                   "px-2 py-1",
                   cardSize === "small" && "!bg-[var(--app-accent-soft)]",
                 )}
-                onClick={() => {
-                  setCardSize("small");
-                  localStorage.setItem("inventoryCardSize", "small");
-                }}
+                onClick={() => setCardSize("small")}
               >
                 Small
               </button>
@@ -2830,10 +2816,7 @@ export function InventoryBrowser({
                   "px-2 py-1",
                   cardSize === "medium" && "!bg-[var(--app-accent-soft)]",
                 )}
-                onClick={() => {
-                  setCardSize("medium");
-                  localStorage.setItem("inventoryCardSize", "medium");
-                }}
+                onClick={() => setCardSize("medium")}
               >
                 Medium
               </button>
@@ -2843,10 +2826,7 @@ export function InventoryBrowser({
                   "px-2 py-1",
                   cardSize === "large" && "!bg-[var(--app-accent-soft)]",
                 )}
-                onClick={() => {
-                  setCardSize("large");
-                  localStorage.setItem("inventoryCardSize", "large");
-                }}
+                onClick={() => setCardSize("large")}
               >
                 Large
               </button>

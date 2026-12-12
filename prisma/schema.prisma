@@ -156,6 +156,7 @@ model User {
   lastLoginAt                  DateTime?
   theme                        String                              @default("golgari")
   defaultCardView              String?
+  viewPreferences              Json?
   scanOnlyWithSpace            Boolean                             @default(false)
   moveOnlyWithSpace            Boolean                             @default(false)
   navigationLayout             String                              @default("sidebar")

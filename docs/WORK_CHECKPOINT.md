@@ -1,3 +1,7 @@
+## Current - Account view preferences, December 11, 2026
+
+Laptop branch `feature/1165-account-view-preferences` owns #1165. Scope includes collection columns and sizes, Hunt layout and the deck view override and account default. The migration adds an optional JSON column on User. Browser import is explicit because historical settings have no recorded account identity. Verify two separate browser sessions, two accounts, persisted choices and ordinary migration on the cumulative review installation. See the issue-linked PR for current CI and runtime evidence.
+
 ## Current - Shared printing picker, December 11, 2026
 
 The laptop owns #1164 on `feature/1164-shared-printing-picker` ([PR #1205](https://github.com/sefaction/MTG-Archives/pull/1205)). Product commit `cc26b0af` passed 35 focused tests and all ten CI checks. Cumulative local build `0f308f35` on port 13821 passed keyboard and scoped-stock checks for Decks, Hunt, League season and scan correction at 1366 and 390 pixels. Selecting a scan printing kept the saved review and revision intact. The synthetic photo and catalog exercise software only. #1206 tracks the owner Wishlist follow-up. Current-head CI, local review and merge approval are tracked on the PR.

@@ -6,7 +6,7 @@ import { Nav } from "@/components/Nav";
 import { MemberWishlist } from "@/components/MemberWishlist";
 import { SetCompletionWishlist } from "@/components/SetCompletionWishlist";
 import { WishlistSearchAdd } from "@/components/WishlistSearchAdd";
-import { WishlistTable } from "@/components/WishlistTable";
+import { WishlistCardSizeField, WishlistTable } from "@/components/WishlistTable";
 import { normalizeCollectionCardSize } from "@/components/cardGrid";
 import { requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -215,7 +215,7 @@ export default async function WishlistPage({
           <label className={filterFieldClass}>
             Availability
             {viewMode && <input type="hidden" name="viewMode" value={viewMode} />}
-            <input type="hidden" name="cardSize" value={cardSize} />
+            <WishlistCardSizeField />
             <select
               name="tab"
               defaultValue={availability}
