@@ -1,6 +1,6 @@
 ## Current - Inventory CSV at collection scale, December 12, 2026
 
-Sole laptop worker on fix/1152-inventory-export-stream from 2c596fcc for #1152. Both CSV formats and existing owner, location, selection and filter scopes use a stable database snapshot with bounded reads. Collection-scale completion, memory usage, atomic file publication, desktop/phone downloads and exact-head CI are pending. Merge requires individual approval.
+Sole laptop worker on fix/1152-inventory-export-stream from 2c596fcc for #1152. Both CSV formats and existing owner, location, selection and filter scopes use a stable database snapshot with bounded reads. [PR #1242](https://github.com/sefaction/MTG-Archives/pull/1242) passed all ten hosted checks at product head 5830074f. A desktop downloaded 100,000 lots (150,000 copies) as a 159,147,997-byte full CSV. Quarter-by-quarter web RSS peaks were 345, 350, 344 and 344 MiB. A 390-pixel phone downloaded the same collection in Moxfield format. Download hashes matched the published files. Concurrent same-name downloads retained each owner’s rows, and an interrupted large export preserved the previous archive and removed its partial. Cumulative local build 40e9e8ca contains these changes. The PR records final-head CI. Merge requires individual approval.
 
 ## Current - Commander League 2027, December 10, 2026
 
