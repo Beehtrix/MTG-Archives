@@ -1,6 +1,6 @@
 ## Current - Delete decks without a linked player, December 12, 2026
 
-Sole laptop worker on fix/1143-delete-unlinked-owner-decks from 2c596fcc for #1143. An authorized owner or admin can delete an unlinked account’s list when no physical cards are stored in it. Ownership and physical stock are checked under the deletion lock. Desktop, phone, PostgreSQL and hosted checks are pending.
+Sole laptop worker on fix/1143-delete-unlinked-owner-decks from 2c596fcc for #1143. An authorized owner or admin can delete an unlinked account’s list when no physical cards are stored in it. Ownership and physical stock are checked under the deletion lock. On desktop and phone an unlinked owner and an administrator each deleted an empty deck. A peer had read-only access. PostgreSQL retained the legacy stocked deck and all four original copies after deletion was refused. All 14 focused tests passed. PR #1262 tracks hosted checks and individual review.
 
 ## Current - Commander League 2027, December 10, 2026
 
