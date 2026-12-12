@@ -180,3 +180,31 @@ test("nonretryable invalid catalog response is an error rather than a missing pr
   assert.equal(result.lines[0].selectedCardId, null);
   assert.equal(result.summary.notFound, 0);
 });
+
+for (const catalog of ["local", "remote"] as const) {
+  test(`${catalog} set/number with a conflicting name stays in review for CSV and decks`, async () => {
+    const actual = card("Lightning Elemental", "m10", "147");
+    mock.method(prisma.card, "findMany", async () => catalog === "local" ? [actual] : []);
+    const fetch = mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({
+      name: actual.name, set: "m10", collector_number: "147",
+    })));
+    const { findOrImportCard } = require("../lib/card-import") as typeof import("../lib/card-import");
+    const csv = await findOrImportCard({ name: "Lightning Bolt", setCode: "m10", collectorNumber: "147" });
+    assert.equal(csv.status, "ambiguous");
+    assert.equal(csv.card, null);
+    assert.match(csv.message, /M10 #147.*Lightning Elemental.*Lightning Bolt/);
+    const deck = await resolveParsedDecklist(parseDecklistText("1 Lightning Bolt (M10) 147"));
+    assert.equal(deck.lines[0].resolutionStatus, "AMBIGUOUS");
+    assert.equal(deck.lines[0].selectedCardId, null);
+    assert.equal(deck.summary.ambiguous, 1);
+    if (catalog === "local") assert.equal(fetch.mock.callCount(), 0);
+  });
+}
+test("the printed back face can confirm the exact set and number", async () => {
+  const actual = { ...card("Front", "tst", "1"), cardFaces: [{ name: "Front" }, { name: "Back" }] };
+  mock.method(prisma.card, "findMany", async () => [actual]);
+  const { findOrImportCard } = require("../lib/card-import") as typeof import("../lib/card-import");
+  const match = await findOrImportCard({ name: "Back", setCode: "tst", collectorNumber: "1" });
+  assert.equal(match.card?.id, actual.id);
+  assert.equal(match.status, "matched");
+});
