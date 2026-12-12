@@ -191,6 +191,28 @@ async function main() {
   await assert.rejects(changeWishlistSelection(db, other, removalTargets, { action: "remove" }), /selection changed/i);
   await assert.rejects(undoWishlistRemoval(db, other, receipt.token), /no longer available/);
   await db.wishlistItem.deleteMany({ where: { ownerUserId: other } });
+  const removeOne = actions.removeManualWishlistItem as unknown as
+    (previous: string, fd: FormData) => Promise<string>;
+  const single = await db.wishlistItem.create({ data: {
+    ownerUserId: uid, cardId: "league-only", quantity: 3, notes: "single undo", desiredFinish: "FOIL",
+  }});
+  const entry = new FormData();
+  entry.set("wishlistItemId", single.id);
+  entry.set("revision", new Date(0).toISOString());
+  assert.match(await removeOne("", entry), /selection changed/i); checks++;
+  entry.set("revision", single.updatedAt.toISOString());
+  same(await removeOne("", entry), "");
+  const singleReceipt = await db.wishlistRemoval.findUniqueOrThrow({ where: { ownerUserId: uid } });
+  await undoWishlistRemoval(db, uid, singleReceipt.token);
+  const returned = await db.wishlistItem.findUniqueOrThrow({ where: { id: single.id } });
+  same(withoutRevision(returned), withoutRevision(single));
+  entry.set("revision", returned.updatedAt.toISOString());
+  same(await removeOne("", entry), "");
+  const expired = await db.wishlistRemoval.findUniqueOrThrow({ where: { ownerUserId: uid } });
+  await db.$executeRaw`UPDATE "WishlistRemoval" SET "expiresAt" = clock_timestamp() WHERE token = ${expired.token}`;
+  await assert.rejects(undoWishlistRemoval(db, uid, expired.token), /no longer available/); checks++;
+  same(await db.wishlistItem.count({ where: { id: single.id } }), 0);
+  await db.wishlistRemoval.delete({ where: { ownerUserId: uid } });
   same(await preserved(), after);
   console.log(`PASS ${checks} isolated PostgreSQL query/action/conservation checks; populated fixture retained for browser tests.`);
 }

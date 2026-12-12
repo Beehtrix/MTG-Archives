@@ -924,6 +924,7 @@ model WishlistRemoval {
   ownerUserId String @id
   ownerUser   User   @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   token       String
+  expiresAt   DateTime @default(dbgenerated("(CURRENT_TIMESTAMP + interval '5 minutes')"))
   items       Json
 }
 

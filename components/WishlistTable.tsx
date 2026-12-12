@@ -110,6 +110,7 @@ function RowActionMenu({
   row: WishlistTableRow;
   onDetails: () => void;
 }) {
+  const [removeError, remove] = useActionState(removeManualWishlistItem, "");
   const firstDeckNeed = row.sources.decks[0];
   const firstManual = row.sources.manual[0];
 
@@ -137,7 +138,9 @@ function RowActionMenu({
           </BrowseSubmitButton>
         </ManualWishlistForm>
         {firstManual ? (
-          <form action={removeManualWishlistItem}>
+          <form action={remove}>
+            {removeError && <p role="alert">{removeError}</p>}
+            <input type="hidden" name="revision" value={firstManual.updatedAt?.toISOString() ?? ""} />
             <input type="hidden" name="wishlistItemId" value={firstManual.id} />
             <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove the manual wish for ${row.card.name}?`} className="block w-full rounded px-3 py-2 text-left text-sm text-red-200 hover:bg-red-950/40">
               Remove manual wishlist entry
@@ -263,8 +266,10 @@ function WishlistDetailDrawer({
   row: WishlistTableRow;
   onClose: () => void;
 }) {
+  const [removeError, remove] = useActionState(removeManualWishlistItem, "");
   return (
     <CardDetailDrawer label={row.card.name} onClose={onClose}>
+        {removeError && <p role="alert">{removeError}</p>}
         <div className="mb-4 flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-bold text-sky-100">{row.card.name}</h2>
@@ -348,6 +353,7 @@ function WishlistDetailDrawer({
                 className="grid gap-2 rounded border border-zinc-800 p-3 md:grid-cols-[90px_130px_1fr_auto_auto]"
               >
                 <input type="hidden" name="wishlistItemId" value={item.id} />
+                <input type="hidden" name="revision" value={item.updatedAt?.toISOString() ?? ""} />
                 <label className={cn(filterFieldClass, "text-zinc-400")}>
                   Qty
                   <input
@@ -383,7 +389,7 @@ function WishlistDetailDrawer({
                   Save
                 </SubmitButton>
                 <SubmitButton
-                  formAction={removeManualWishlistItem}
+                  formAction={remove}
                     confirmMessage={`Remove the manual wish for ${row.card.name}?`}
                   pendingLabel="Removing…"
                   className="rounded border border-red-800 px-3 py-2 text-red-200"
@@ -701,7 +707,7 @@ export function WishlistTable({
   cardSize: initialCardSize,
   query,
 }: {
-  lastRemoval?: { token: string; count: number };
+  lastRemoval?: { token: string; count: number; remainingMs: number };
   groups: WishlistGroup[];
   totalRows: number;
   page: number;

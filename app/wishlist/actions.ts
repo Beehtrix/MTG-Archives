@@ -1,5 +1,6 @@
 "use server";
 
+import { changeWishlistSelection, WishlistSelectionError } from "@/lib/wishlist-bulk";
 import { lockWritableDeck } from "@/lib/deck-write-fence";
 import { revalidatePath } from "next/cache";
 import { getAccessScope, requireLogin } from "@/lib/auth";
@@ -46,15 +47,21 @@ export async function updateManualWishlistItem(fd: FormData) {
   revalidatePath("/wishlist");
 }
 
-export async function removeManualWishlistItem(fd: FormData) {
+export async function removeManualWishlistItem(_previous: string, fd: FormData) {
   const user = await requireLogin();
   const id = formString(fd, "wishlistItemId");
-  await prisma.wishlistItem.deleteMany({ where: { id, ownerUserId: user.id } });
+  try {
+    await changeWishlistSelection(prisma, user.id, [{ id, revision: formString(fd, "revision") }], { action: "remove" });
+  } catch (error) {
+    if (error instanceof WishlistSelectionError) return error.message;
+    throw error;
+  }
   console.info("wishlist_item_removed", {
     ownerUserId: user.id,
     wishlistItemId: id,
   });
   revalidatePath("/wishlist");
+  return "";
 }
 
 async function applyDeckCardPrintingChange(input: {

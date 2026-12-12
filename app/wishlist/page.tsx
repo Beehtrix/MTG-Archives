@@ -143,9 +143,10 @@ export default async function WishlistPage({
   const page = Math.max(1, asNumber(params.page, 1));
   const [view, removal] = await Promise.all([
     getWishlistView(prisma, user.id, user.playerId, reason),
-    prisma.$queryRaw<{ token: string; count: number }[]>`
-      SELECT token, jsonb_array_length(items) AS count FROM "WishlistRemoval"
-      WHERE "ownerUserId" = ${user.id}`,
+    prisma.$queryRaw<{ token: string; count: number; remainingMs: number }[]>`
+      SELECT token, jsonb_array_length(items) AS count,
+        (1000 * extract(epoch FROM ("expiresAt" - clock_timestamp())))::integer AS "remainingMs"
+      FROM "WishlistRemoval" WHERE "ownerUserId" = ${user.id} AND "expiresAt" > clock_timestamp()`,
   ]);
 
   const groups = sortGroups(filterWishlistGroups(view.groups, params), sort);
@@ -159,6 +160,9 @@ export default async function WishlistPage({
 
   return (
     <main className="space-y-6 p-4 sm:p-8">
+      {params.undo === "restored" && <p role="status">Wishlist removal undone.</p>}
+      {params.undo === "conflict" && <p role="alert">A removed printing was added again. Its current wish has been preserved.</p>}
+      {params.undo === "expired" && <p role="status">This removal is no longer available to undo.</p>}
       {heading}
       <h2 className="text-xl font-semibold">
         {reason === "combined" ? "Manual wishes and deck needs" : selectedReason.label}

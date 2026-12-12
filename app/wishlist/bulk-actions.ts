@@ -6,7 +6,6 @@ import { prisma } from "@/lib/prisma";
 import { getWishlistView } from "@/lib/wishlist";
 import {
   changeWishlistSelection,
-  undoWishlistRemoval,
   WishlistSelectionError,
 } from "@/lib/wishlist-bulk";
 import { filterWishlistGroups } from "@/lib/wishlist-filter";
@@ -35,19 +34,6 @@ export async function applyWishlistChange(
   const user = await requireLogin();
   try {
     await changeWishlistSelection(prisma, user.id, targets, change);
-  } catch (error) {
-    if (error instanceof WishlistSelectionError)
-      return { error: error.message };
-    throw error;
-  }
-  revalidatePath("/wishlist");
-  return { error: null };
-}
-
-export async function restoreRemovedWishes(token: string) {
-  const user = await requireLogin();
-  try {
-    await undoWishlistRemoval(prisma, user.id, token);
   } catch (error) {
     if (error instanceof WishlistSelectionError)
       return { error: error.message };

@@ -1,3 +1,7 @@
+## Current - manual Wishlist removal undo, December 11, 2026
+
+Sole laptop worker on `feature/1167-single-wish-undo`, stacked on [#1187](https://github.com/sefaction/MTG-Archives/pull/1187), for [#1167](https://github.com/sefaction/MTG-Archives/issues/1167). Both owner removal forms use the selected wish revision and the same actor-scoped receipt. The server enforces a five-minute window for single and bulk undo. Check the PR for exact-head CI, cumulative browser evidence and prerequisite merge state. Storage moves are separately under review in [#1213](https://github.com/sefaction/MTG-Archives/pull/1213). Deck moves and other removals remain open.
+
 ## Current - Shared destructive confirmation, December 11, 2026
 
 Laptop branch `feature/1167-shared-confirmations` owns the confirmation portion of #1167. The existing native confirmation behavior is shared across server actions, deck editing, playtest and storage changes. Removing one manual Wishlist entry names the card before submission. The parent remains open for time-limited, conflict-safe undo. PR #1187 covers bulk Wishlist removal and undo. Qualification and individual merge approval are tracked in the issue-linked PR.

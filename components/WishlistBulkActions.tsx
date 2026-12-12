@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Papa from "papaparse";
 import {
   applyWishlistChange,
   getMatchingWishes,
-  restoreRemovedWishes,
 } from "@/app/wishlist/bulk-actions";
 import type {
   WishlistChange,
@@ -19,18 +18,31 @@ export function WishlistBulkActions({
   setSelection,
   totalRows,
   query,
-  lastRemoval,
+  lastRemoval: receipt,
 }: {
   selection: Map<string, WishlistSelectionRow>;
   setSelection: (next: Map<string, WishlistSelectionRow>) => void;
   totalRows: number;
   query: Record<string, string | undefined>;
-  lastRemoval?: { token: string; count: number };
+  lastRemoval?: { token: string; count: number; remainingMs: number };
 }) {
+  const [expiredToken, setExpiredToken] = useState("");
+  const token = receipt?.token;
+  const remainingMs = receipt?.remainingMs;
+  useEffect(() => {
+    if (!token || remainingMs === undefined) return;
+    const timer = setTimeout(() => setExpiredToken(token), Math.max(0, remainingMs));
+    return () => clearTimeout(timer);
+  }, [token, remainingMs]);
+  const lastRemoval = receipt?.token === expiredToken ? undefined : receipt;
   const [priority, setPriority] = useState("");
   const [quantity, setQuantity] = useState("1");
   const [message, setMessage] = useState("");
   const [pending, start] = useTransition();
+  const undoQuery = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value && key !== "undo") undoQuery.set(key, value);
+  }
   const rows = Array.from(selection.values());
   const wishes = rows.flatMap((row) => row.wishes);
 
@@ -188,19 +200,12 @@ export function WishlistBulkActions({
         </>
       )}
       {lastRemoval && (
-        <button
-          className={filterButtonClass}
-          onClick={() =>
-            run(async () => {
-              const result = await restoreRemovedWishes(lastRemoval.token);
-              setMessage(
-                result.error || `Restored ${lastRemoval.count} manual wishes.`,
-              );
-            })
-          }
-        >
-          Undo removal of {lastRemoval.count} manual wishes
-        </button>
+        <form method="post" action={`/wishlist/undo?${undoQuery.toString()}`}>
+          <input type="hidden" name="token" value={lastRemoval.token} />
+          <button type="submit" className={filterButtonClass}>
+            Undo removal of {lastRemoval.count} manual {lastRemoval.count === 1 ? "wish" : "wishes"}
+          </button>
+        </form>
       )}
       <p role="status">{pending ? "Working…" : message}</p>
     </fieldset>
