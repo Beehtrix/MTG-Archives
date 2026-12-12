@@ -51,28 +51,36 @@ type ParsedImportRow = {
   collectorNumber?: string;
   locationName?: string;
   warning?: string;
+  error?: string;
 };
 
 function parsedRow(item: ReviewItem) {
   return (item.parsedRowJson ?? {}) as ParsedImportRow;
 }
 
+export function importRowParseError(value: unknown): string | null {
+  const row = (value ?? {}) as ParsedImportRow;
+  if (row.error) return row.error;
+  const quantity = Number(row.quantity);
+  if (!Number.isInteger(quantity) || quantity <= 0)
+    return "Quantity must be a positive integer.";
+  return null;
+}
+
 export function isImportItemReadyToCommit(item: ReviewItem) {
-  const parsed = parsedRow(item);
   return Boolean(
     item.status !== "skipped" &&
     item.status !== "imported" &&
     item.cardPrintingId &&
     importableStatuses.includes(item.status) &&
-    Number.isInteger(Number(parsed.quantity)) &&
-    Number(parsed.quantity) > 0,
+    !importRowParseError(item.parsedRowJson),
   );
 }
 
 export function getImportReviewBucket(item: ReviewItem): ImportReviewFilter {
   if (item.status === "imported") return "committed";
   if (item.status === "skipped") return "skipped";
-  if (item.status === "error") return "failed";
+  if (item.status === "error" || importRowParseError(item.parsedRowJson)) return "failed";
   if (item.status === "ambiguous" || item.status === "suggested_match")
     return "needs-review";
   if (!item.cardPrintingId || item.status === "unmatched") return "unresolved";

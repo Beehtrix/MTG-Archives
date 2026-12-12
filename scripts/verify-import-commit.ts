@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma } from "@prisma/client";
+import { createOrReuseImportResolutionJob, processImportResolutionJob } from "../lib/import-resolution-job";
 import { commitImportBatch } from "../lib/import-commit";
 import { undoInventoryImport } from "../lib/import-undo";
 import { verifyInventoryReceipts } from "./verify-inventory-receipts";
@@ -446,6 +447,37 @@ async function run() {
     10,
   );
   assert.equal(await total(), 19);
+  const reviewBatch = await batch("add", []);
+  await db.importBatchItem.createMany({
+    data: Array.from({ length: 55 }, (_, index) => ({
+      importBatchId: reviewBatch.id, rowNumber: index + 2,
+      status: index === 50 ? "error" : "unmatched",
+      message: index === 50 ? "Quantity must be a positive integer." : null,
+      rawRowJson: {},
+      parsedRowJson: { name: index === 51 ? "Offline" : tag, setCode: index < 50 ? "" : "tst",
+        quantity: index === 50 ? 0 : 1 },
+    })),
+  });
+  const { job } = await createOrReuseImportResolutionJob({ prisma: db, importBatchId: reviewBatch.id });
+  const pass = await processImportResolutionJob({
+    prisma: db, jobId: job.id, config: { batchSize: 50, maxBatchesPerRun: 4 },
+    findCard: async (row) => row.name === "Offline"
+      ? { status: "unmatched", card: null, message: "Offline", retryable: true }
+      : { status: "matched", card: await db.card.findUniqueOrThrow({ where: { id: cardId } }), message: "Local match" },
+  });
+  assert.equal(pass.status, "FAILED");
+  assert.equal(pass.processedRows, 4);
+  assert.equal(pass.transientErrorRows, 1);
+  assert.equal(pass.resolvedRows, 3);
+  assert.equal((await rows(reviewBatch.id))[50].message, "Quantity must be a positive integer.");
+  await db.importResolutionJob.delete({ where: { id: job.id } });
+  const mixed = await batch("add", [{ quantity: 2 }, { quantity: 0, status: "resolved" }]);
+  const receipt = await commitImportBatch(db, { ...input, batchId: mixed.id });
+  assert.equal(receipt.committedRows, 1);
+  const mixedResult = await db.importBatch.findUniqueOrThrow({ where: { id: mixed.id } });
+  assert.equal(mixedResult.status, "IMPORTED_WITH_ERRORS");
+  assert.equal(mixedResult.errorRows, 1);
+  assert.equal(await total(), 21);
   console.log(
     "PASS: simultaneous receipts into an existing stack retry row-lock serialization conflicts",
   );

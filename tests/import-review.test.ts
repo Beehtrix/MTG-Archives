@@ -122,3 +122,14 @@ test("CSV upload queues background resolution instead of resolving every row inl
   assert.match(previewImport, /Queued for automatic resolution/);
   assert.doesNotMatch(previewImport, /await findOrImportCard/);
 });
+
+test("legacy matches with invalid CSV quantities stay failed until corrected or explicitly skipped", () => {
+  for (const quantity of [0, null, "1,000", "2x", ""]) {
+    const row = { ...rows[0], status: "resolved", parsedRowJson: { quantity, error: "Quantity must be a positive integer." } };
+    const counts = getImportReviewSummary([rows[0], row]);
+    assert.equal(counts.readyToCommit, 1);
+    assert.equal(counts.resolved, 1);
+    assert.equal(counts.failed, 1);
+    assert.equal(getImportReviewSummary([{ ...row, status: "skipped" }]).skipped, 1);
+  }
+});
