@@ -1,3 +1,4 @@
+import { browserWriteError } from "@/lib/browser-request";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
@@ -14,6 +15,8 @@ const requestSchema = z.object({
 }).strict();
 
 export async function POST(request: Request) {
+  const requestError = browserWriteError(request, true);
+  if (requestError) return requestError;
   const user = await getCurrentUser();
   if (!user) return Response.json({ error: "Sign in to view stock." }, { status: 401 });
   const parsed = requestSchema.safeParse(await request.json().catch(() => null));

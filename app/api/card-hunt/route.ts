@@ -1,8 +1,11 @@
+import { browserWriteError } from "@/lib/browser-request";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { buildCardHunt, CardHuntError } from "@/lib/card-hunt-service";
 
 export async function POST(request: Request) {
+  const requestError = browserWriteError(request, true);
+  if (requestError) return requestError;
   const user = await getCurrentUser();
   const headers = {"Cache-Control": "private, no-store"};
   if (!user) return Response.json({error: "Sign in to hunt cards."}, {status: 401, headers});

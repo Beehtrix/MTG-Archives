@@ -1,3 +1,4 @@
+import { browserWriteError } from "@/lib/browser-request";
 import { NextRequest } from "next/server";
 import { getAccessScope, requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -11,6 +12,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ deckId: string }> },
 ) {
+  const requestError = browserWriteError(request, true);
+  if (requestError) return requestError;
   const user = await requireLogin();
   const scope = await getAccessScope(user);
   const { deckId } = await params;
