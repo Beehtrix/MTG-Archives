@@ -607,6 +607,7 @@ export function DeckListEditor({
       return {
         deckCardId: row.id,
         inventoryItemId: option.inventoryItemId,
+        sourceRevision: option.revision,
         quantity,
         cardName: row.cardName,
         source: deckCommitSourceLabel(option),
@@ -1991,10 +1992,11 @@ function RowEditor({
                   <input
                     name="quantity"
                     type="number"
-                    min={1}
+                    min={Math.max(1, row.committedQuantity)}
                     defaultValue={row.quantity}
                     className={cn(filterInputClass, "mt-1 w-full")}
                   />
+                  {row.committedQuantity > 0 && <span className="text-xs">Return committed copies before lowering the quantity below {row.committedQuantity}.</span>}
                 </label>
                 <input type="hidden" name="section" value={row.section} />
                 <label className={cn(filterFieldClass, "md:col-span-3")}>
@@ -2680,6 +2682,7 @@ function BulkCommitPreview({
   moves: Array<{
     deckCardId: string;
     inventoryItemId: string;
+    sourceRevision: string;
     quantity: number;
     cardName: string;
     source: string;
@@ -2754,6 +2757,7 @@ function BulkCommitPreview({
             moves.map((move) => ({
               deckCardId: move.deckCardId,
               inventoryItemId: move.inventoryItemId,
+              sourceRevision: move.sourceRevision,
               quantity: move.quantity,
             })),
           )}
