@@ -1,3 +1,7 @@
+## Current - Commit large CSV batches, December 12, 2026
+
+Sole laptop worker on fix/1125-chunk-import-commits for #1125, stacked on #1249. A 5,000-row confirmation previously rolled back at the transaction deadline. The change freezes the candidate IDs, validates row quantities at intake and writes at most 100 rows per serializable transaction. Each completed chunk records durable progress. Hosted PostgreSQL regression, 10,000-row browser qualification and individual merge approval are pending.
+
 ## Current - Large CSV batch review, December 12, 2026
 
 Sole laptop worker on `fix/1202-paginate-import-review`, stacked on #1234 to preserve missing-location consent across pages. PR #1249 reads 25 rows at once. Batch totals, filters, progress and actions cover all authorized rows. Product 7f85c9a2 was exercised in cumulative image 33ff709f. Ten 5,000-row samples per layout had rows ready in 152–385 ms on desktop (median 164 ms) and 155–3,429 ms on phone (median 298 ms). Three phone samples exceeded three seconds. Resume, cancellation, literal search, page 200 and consent for an off-page destination passed. A mixed batch committed four copies and skipped 4,998 rows at each width. Committing all 5,000 ready rows instead reproduced #1125 and rolled back. Draft pending full qualification and individual merge approval.

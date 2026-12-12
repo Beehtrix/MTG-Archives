@@ -57,6 +57,10 @@ function parsedRow(item: ReviewItem) {
   return (item.parsedRowJson ?? {}) as ParsedImportRow;
 }
 
+export function isValidImportQuantity(quantity: number) {
+  return Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 2_147_483_647;
+}
+
 export function isImportItemReadyToCommit(item: ReviewItem) {
   const parsed = parsedRow(item);
   return Boolean(
@@ -64,8 +68,7 @@ export function isImportItemReadyToCommit(item: ReviewItem) {
     item.status !== "imported" &&
     item.cardPrintingId &&
     importableStatuses.includes(item.status) &&
-    Number.isInteger(Number(parsed.quantity)) &&
-    Number(parsed.quantity) > 0,
+    isValidImportQuantity(Number(parsed.quantity)),
   );
 }
 

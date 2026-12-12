@@ -31,8 +31,8 @@ export async function readImportReviewStats(db: Prisma.TransactionClient, batchI
     )
     SELECT status, bucket, count(*)::int AS rows,
       COALESCE(sum(q) FILTER (WHERE positive), 0) AS copies,
-      count(*) FILTER (WHERE bucket = 'resolved' AND positive AND trunc(q) = q)::int AS ready,
-      COALESCE(sum(q) FILTER (WHERE bucket = 'resolved' AND positive AND trunc(q) = q), 0) AS "readyCopies",
+      count(*) FILTER (WHERE bucket = 'resolved' AND positive AND q <= 2147483647 AND trunc(q) = q)::int AS ready,
+      COALESCE(sum(q) FILTER (WHERE bucket = 'resolved' AND positive AND q <= 2147483647 AND trunc(q) = q), 0) AS "readyCopies",
       count(*) FILTER (WHERE message ILIKE '%warning%' OR COALESCE("parsedRowJson"->>'warning','') <> '')::int AS warnings,
       count("pullId")::int AS legacy,
       count(*) FILTER (WHERE status = 'imported' AND "createdNewInventoryItem" AND "beforeQuantity" = 0 AND "inventoryItemId" IS NOT NULL)::int AS deletes,
@@ -114,6 +114,6 @@ export async function readUnavailableImportLocations(
       'quantity', i."parsedRowJson"->'quantity') AS "parsedRowJson" ${namedReadyRows}
       AND i."parsedRowJson"->>'locationName' = ANY(${missing}::text[])
       AND CASE WHEN pg_input_is_valid(i."parsedRowJson"->>'quantity','double precision')
-        THEN (i."parsedRowJson"->>'quantity')::float8 > 0 AND (i."parsedRowJson"->>'quantity')::float8 < 'Infinity'::float8
+        THEN (i."parsedRowJson"->>'quantity')::float8 > 0 AND (i."parsedRowJson"->>'quantity')::float8 <= 2147483647
           AND trunc((i."parsedRowJson"->>'quantity')::float8) = (i."parsedRowJson"->>'quantity')::float8 ELSE false END`;
 }

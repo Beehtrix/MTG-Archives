@@ -1,7 +1,7 @@
 import { ServerListPagination } from "@/components/ServerListPagination";
 import { readImportReviewPage, readImportReviewStats, readUnavailableImportLocations } from "@/lib/import-review-page";
 import { undoInventoryImport } from "@/lib/import-undo";
-import { commitImportBatch, ImportLocationReviewRequired, reviewImportLocations } from "@/lib/import-commit";
+import { commitImportBatch, ImportCommitInterrupted, ImportLocationReviewRequired, reviewImportLocations } from "@/lib/import-commit";
 export const dynamic = "force-dynamic";
 import Papa from "papaparse";
 import path from "node:path";
@@ -34,6 +34,7 @@ import {
   getImportReviewSummary,
   importReviewFilters,
   importableStatuses,
+  isValidImportQuantity,
   normalizeImportReviewFilter,
 } from "@/lib/import-review";
 import {
@@ -118,6 +119,7 @@ type SearchParams = {
   status?: string;
   q?: string;
   locationReview?: string;
+  commitInterrupted?: string;
   fallbackRows?: string;
   singleCardAdded?: string;
   alreadyAdded?: string;
@@ -208,8 +210,8 @@ function parseRow(row: Record<string, string>, rowNumber: number): ParsedRow {
   const condition = parseCondition(getCell(row, "condition"));
   const language = parseLanguage(getCell(row, "language"));
   const errors = [];
-  if (!Number.isInteger(quantity) || quantity <= 0)
-    errors.push("Quantity must be a positive integer.");
+  if (!isValidImportQuantity(quantity))
+    errors.push("Quantity must be a whole number between 1 and 2,147,483,647.");
   if (!name) errors.push("Name is required.");
   return {
     quantity,
@@ -591,8 +593,8 @@ export default async function ImportsPage({
     )
       throw new Error("Not authorized for this import row.");
     const quantity = Number(fd.get("quantity"));
-    if (!Number.isInteger(quantity) || quantity <= 0)
-      throw new Error("Quantity must be a positive integer.");
+    if (!isValidImportQuantity(quantity))
+      throw new Error("Quantity must be a whole number between 1 and 2,147,483,647.");
     const foilStatusRaw = String(
       fd.get("foilStatus") || "NONFOIL",
     ).toUpperCase();
@@ -989,6 +991,7 @@ export default async function ImportsPage({
     let fallbackRows: number;
     try {
       const result = await commitImportBatch(prisma, {
+        reviewedCommittedRows: fd.has("reviewedCommittedRows") ? Number(fd.get("reviewedCommittedRows")) : undefined,
         fallbackConfirmation: String(fd.get("fallbackConfirmation") || ""),
         batchId,
         actingUserId: actionUser.id,
@@ -1001,7 +1004,14 @@ export default async function ImportsPage({
       });
       fallbackRows = result.fallbackRows;
     } catch (error) {
+      if (error instanceof ImportCommitInterrupted) {
+        console.error("CSV commit interrupted", error);
+        revalidatePath("/inventory");
+        revalidatePath("/imports");
+        redirect(url + "&commitInterrupted=1");
+      }
       if (!(error instanceof ImportLocationReviewRequired)) throw error;
+      revalidatePath("/inventory");
       revalidatePath("/imports");
       redirect(`${url}&locationReview=1`);
     }
@@ -1703,6 +1713,9 @@ export default async function ImportsPage({
           id="import-review"
           className={cn(filterPanelClass, "scroll-mt-4 space-y-4")}
         >
+          {params.commitInterrupted === "1" && (
+            <p role="alert">The import stopped. Saved rows appear under Committed. Review the remaining rows before continuing.</p>
+          )}
           {params.locationReview === "1" && (
             <p role="alert">Review the unavailable CSV locations and confirm the destination before committing.</p>
           )}
@@ -2246,6 +2259,7 @@ export default async function ImportsPage({
               <p className="text-sm text-[var(--app-muted)]">
                 Duplicate policy: {duplicateLabel}. {commitBlockedReason}
               </p>
+              <input type="hidden" name="reviewedCommittedRows" value={summary.committed} />
               <input type="hidden" name="batchId" value={selectedBatch.id} />
               <input type="hidden" name="returnPage" value={reviewPage} />
               <input

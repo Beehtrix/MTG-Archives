@@ -97,6 +97,9 @@ test("search matches imported names, messages, set codes, and locations", () => 
 
 test("commit eligibility excludes already committed and unresolved rows", () => {
   assert.equal(isImportItemReadyToCommit(rows[0]), true);
+  for (const [quantity, eligible] of [[2_147_483_647, true], [2_147_483_648, false], [1.5, false], [0, false]] as const) {
+    assert.equal(isImportItemReadyToCommit({...rows[0], parsedRowJson: {quantity}}), eligible);
+  }
   assert.equal(isImportItemReadyToCommit(rows[1]), false);
   assert.equal(isImportItemReadyToCommit(rows[3]), false);
 });
