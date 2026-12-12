@@ -189,6 +189,21 @@ export async function changeSeasonTrade(
   ];
   const itemIds = moves.map(({ copy }) => copy.inventoryItemId).sort();
   await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id IN (${Prisma.join(itemIds)}) ORDER BY id FOR UPDATE`;
+  if (!accepting) {
+    const copyIds = moves.map(({ copy }) => copy.id);
+    const onward = await tx.leagueSeasonTrade.findFirst({
+      where: {
+        leagueId,
+        acceptedAt: { gt: trade.acceptedAt! },
+        cancelledAt: null,
+        OR: [{ offeredCopyId: { in: copyIds } }, { requestedCopyId: { in: copyIds } }],
+      },
+      select: { id: true },
+    });
+    if (onward) throw new Error(
+      "This trade cannot be reversed because a copy was traded onward. Both copies and the original monthly slot remain as they are.",
+    );
+  }
   const reservations = await bulkReservations(tx, itemIds);
   const destinations = await Promise.all(
     moves.map((m) => personalSeasonLocation(tx, m.to.user.playerId!, ctx.type)),
@@ -199,20 +214,6 @@ export async function changeSeasonTrade(
   );
   for (const [index, { copy, from, to }] of moves.entries()) {
     const item = copy.inventoryItem;
-    // A reversal refunds the original month. It cannot undo an intervening transfer,
-    // even if the copy has since returned to this same player.
-    if (
-      !accepting &&
-      (await tx.leagueSeasonTrade.count({
-        where: {
-          leagueId,
-          acceptedAt: { gt: trade.acceptedAt! },
-          cancelledAt: null,
-          OR: [{ offeredCopyId: copy.id }, { requestedCopyId: copy.id }],
-        },
-      }))
-    )
-      continue;
     if ((reservations.get(item.id) ?? 0) > 0)
       throw new Error("A selected physical copy is reserved in an existing trade.");
     await tx.$queryRaw`SELECT set_config('mtg.league_copy_write', ${item.id}, true)`;

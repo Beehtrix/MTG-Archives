@@ -7,6 +7,7 @@ export const collectorCardSchema = z.object({
   card_faces: z.array(z.object({type_line: z.string().optional()})).optional(),
   oversized: z.boolean(), finishes: z.array(z.enum(["nonfoil", "foil", "etched"])).min(1),
   collector_number: z.string().optional(),
+  prices: z.object({ usd: z.string().nullable().optional(), usd_foil: z.string().nullable().optional(), usd_etched: z.string().nullable().optional() }).optional(),
 });
 export type CollectorCard = z.infer<typeof collectorCardSchema>;
 export type CollectorOwned = { currentOwnerId: string; quantity: number; language: string;
@@ -24,6 +25,8 @@ export type CollectorDetailRow = {
   name: string;
   quantity: number;
   collectorNumber?: string;
+  catalogPrintings?: string[];
+  scryfallId?: string;
   finish?: CollectorCard["finishes"][number];
 };
 export type CollectorDetail = {
@@ -115,6 +118,18 @@ export function collectorDetail(cards: CollectorCard[], owned: CollectorOwned[],
     byCardName.compare(a.id, b.id));
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages);
-  return {rows: rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE),
+  const pageRows = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const visible = new Map(pageRows.map(row => [row.id, row]));
+  for (const card of cards.filter(eligibleCollectorCard)) {
+    for (const finish of card.finishes) {
+      const row = visible.get(mode === "grouped" ? groupKey(card) : card.id + ":" + finish);
+      if (!row) continue;
+      const price = card.prices?.[finish === "nonfoil" ? "usd" : finish === "foil" ? "usd_foil" : "usd_etched"];
+      (row.catalogPrintings ??= []).push([card.set.toUpperCase(), card.collector_number && "#" + card.collector_number,
+        collectorFinishLabels[finish], price ? "$" + price : "Price unavailable"].filter(Boolean).join(" "));
+      if (mode === "variants") row.scryfallId = card.id;
+    }
+  }
+  return {rows: pageRows,
     progress: count(targets), page: current, pages, matches: rows.length};
 }

@@ -93,9 +93,7 @@ jobs:
       - run: npx prisma migrate deploy
       - name: Install matching PostgreSQL archive tools and isolated file roots
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          bash scripts/ci-postgres-client.sh
           sudo install -d -o "$(id -u)" -g "$(id -g)" /app /app/data /app/data/backups /input /drill
           ln -s "$PWD/node_modules" /app/node_modules
       - name: Actual capture, isolated restore, source mutation and field conservation controls
@@ -134,10 +132,7 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - name: Install matching PostgreSQL archive tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+        run: bash scripts/ci-postgres-client.sh
       - name: Create the separate empty restore target
         run: psql 'postgresql://ci:ci@127.0.0.1:5432/postgres' --set ON_ERROR_STOP=1 --command 'CREATE DATABASE acquisition_capture_restore305'
       - name: Durable upload acknowledgement across actual backup and restore
@@ -311,19 +306,26 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npx prisma migrate deploy
+      - name: Simultaneous account edits preserve an active administrator
+        run: npx tsx scripts/verify-admin-account-guards.ts
+      - name: Folded card-name and face lookup after catalog refresh
+        run: npx tsx scripts/verify-card-name-search.ts
       - name: Scryfall refresh preserves Pricing projections in both writer orders
         run: npx tsx scripts/verify-card-price-preservation.ts
+      - name: Import review pagination, filters and batch-wide counts
+        run: npx tsx scripts/verify-import-review-pages.ts
       - name: Real database concurrency, rollback, retry, audit and undo checks
         run: npx tsx scripts/verify-import-commit.ts
+      - name: Collection value, currency and finish integrity
+        run: npx tsx scripts/verify-pricing-collection.ts
+      - name: Indexed inventory text, face fallbacks and ownership
+        run: npx tsx scripts/verify-inventory-query-text.ts
       - name: Card Hunt preferences, reservations, ownership and read-only conservation
         run: npx tsx scripts/verify-card-hunt.ts
       - name: Collector deck ownership, tokens and read-only conservation
         run: npx tsx scripts/verify-collector.ts
       - name: Install matching PostgreSQL archive tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+        run: bash scripts/ci-postgres-client.sh
       - name: Read-only pricing queries, event-loop responsiveness and time limits
         run: npx tsx scripts/verify-pricing-db-query.ts
       - name: Combined Card Hunt actions, receipts and physical stock conservation
@@ -382,6 +384,8 @@ jobs:
           npx tsx scripts/verify-marked-pulls-scan-bulk.ts --run
       - name: Archive-aware Pricing refresh and full rebuild
         run: npx tsx scripts/verify-pricing-archive-aware-refresh.ts
+      - name: Recover a stopped pricing worker and retry its daily refresh
+        run: npx tsx scripts/verify-pricing-worker-restart.ts
       - name: Interrupted pricing source recovery preserves jobs and all summary tiers
         run: npx tsx scripts/verify-pricing-interrupted-import.ts
       - name: Interrupted app-price publication and explicit catch-up preserve source and history
@@ -429,7 +433,31 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       - run: npx prisma migrate deploy
+      - name: Verify quantity guard, legacy upgrade and rollback
+        env:
+          PGPASSWORD: ci
+        run: psql -X -h 127.0.0.1 -U ci -d inventory_delete_fixture -f scripts/ci/nonnegative-inventory.sql
       - run: npx tsx scripts/ci/inventory-delete-reservations.ts
+      - name: Storage moves restore the original lots and respect reservations
+        run: npx tsx scripts/ci/storage-move-undo.ts
+      - name: Deck folder undo, membership and reservations
+        run: npx tsx scripts/ci/deck-folder-undo.ts
+      - name: Single-stack deletion undo and reference conservation
+        run: npx tsx scripts/ci/inventory-delete-undo.ts
+      - name: Storage location hierarchy move undo
+        run: npx tsx scripts/ci/location-parent-undo.ts
+      - name: Undo unused location deletion with historical links
+        run: npx tsx scripts/ci/unused-location-undo.ts
+      - name: Deck list deletion and exact restore
+        run: npx tsx scripts/ci/deck-list-undo.ts
+      - name: Inventory stack edit and split reservations and concurrency
+        run: npx tsx scripts/ci/inventory-stack-reservations.ts
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/inventory_delete_fixture?schema=public&connection_limit=6
+      - name: Wishlist details survive quick-add and partial edits
+        run: npx tsx scripts/ci/manual-wishlist-details.ts
+      - name: Compare SQL Inventory pages with existing owner, admin and public results
+        run: npx tsx scripts/ci/inventory-group-pages.ts
       - name: Deck commits respect active trade reservations and concurrent commits
         run: npx tsx scripts/ci/deck-commit-reservations.ts
       - name: Immediate card handoff ownership, stock, replay and rollback
@@ -519,6 +547,8 @@ jobs:
           mkdir -p .local-data/trade-stock
           git show b810f06a18f1e358b970bccf8093e4b1026eeb66:app/trades/actions.ts > .local-data/trade-stock/baseline-actions.ts
       - run: npx tsx scripts/ci/trade-shared-stock.ts
+      - name: Physical exchange destination recovery and confirmation rollback
+        run: npx tsx scripts/ci/trade-destination-recovery.ts
       - name: Pinned old proposal source reproduces over-reservation
         env:
           TRADE_PROPOSAL_BASELINE: '1'

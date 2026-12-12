@@ -1,3 +1,4 @@
+import { formatMoney } from "@/lib/format-money";
 export const dynamic = "force-dynamic";
 import { filterButtonClass } from "@/components/filterStyles";
 import Link from "next/link";
@@ -180,10 +181,7 @@ export default async function DashboardPage({
                   <span className="text-sm font-normal">copies</span>
                 </p>
                 <p className="mt-2 font-semibold">
-                  {period.valueUsd.toLocaleString("en-US", {
-                    style: "currency",
-                    currency: "USD",
-                  })}
+                  {formatMoney(period.valueUsd)}
                 </p>
                 <p className="text-xs text-zinc-400">
                   {period.unpricedCopies

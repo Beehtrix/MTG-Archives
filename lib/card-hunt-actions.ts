@@ -1,3 +1,5 @@
+import { rejectedStockWrite, stockRejectionMessage } from "./stock-write-rejection";
+import { ordinaryTradeStock } from "./trade-inventory";
 import { Prisma, type InventoryItem, type PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { buildCardHunt, CardHuntError, huntTargetStamp } from "./card-hunt-service";
@@ -207,7 +209,7 @@ async function apply(
     Prisma.sql`SELECT id FROM "InventoryItem" WHERE id IN (${Prisma.join(ids)}) AND "currentOwnerId"=${actor.playerId} ORDER BY id FOR UPDATE`,
   );
   const stock = await tx.inventoryItem.findMany({
-    where: { id: { in: ids }, currentOwnerId: actor.playerId },
+    where: { id: { in: ids }, currentOwnerId: actor.playerId, ...ordinaryTradeStock },
     include: { card: true, location: true },
   });
   if (stock.length !== ids.length)
@@ -227,7 +229,7 @@ async function apply(
       locationIds.slice(offset, offset + 100),
     );
   const freshStock = await tx.inventoryItem.findMany({
-    where: { id: { in: ids }, currentOwnerId: actor.playerId },
+    where: { id: { in: ids }, currentOwnerId: actor.playerId, ...ordinaryTradeStock },
     include: { card: true, location: true },
   });
   const byId = new Map(freshStock.map((item) => [item.id, item]));
@@ -462,6 +464,7 @@ export async function performHuntAction(
         await new Promise((resolve) => setTimeout(resolve, 10 * 2 ** attempt));
         continue;
       }
+      if (rejectedStockWrite(error)) error = new HandoffError(stockRejectionMessage, 409);
       if (
         error instanceof CardHuntError ||
         error instanceof DeckTradeWriteError ||

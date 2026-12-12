@@ -24,6 +24,8 @@ normal channel before calling the installation ready for ordinary updates.
 Qualification must not silently leave release-specific digests or `sha-*` tags
 in the active normal configuration.
 
+Upgrading an installation with accounts automatically records initial administrator provisioning. A renamed administrator keeps their account, and existing installations can start with `SEED_ADMIN_PASSWORD` unset. A fresh database requires a private temporary seed password before its first startup.
+
 ## One-time repair of an older installed pin
 
 The Portal activation selected immutable images in the installation's private
@@ -56,3 +58,44 @@ special repair script or manual image-hash edit is part of subsequent updates.
 Changes that introduce future deployment requirements must ship a normal upgrade
 path and disclose any exceptional prerequisite before asking Brian to update.
 Never describe a successful source push as an installed production update.
+
+## Runtime environment settings in installed Compose files
+
+For existing installations, updating the web image alone does not update the
+private Compose Manager YAML. To opt into these settings, copy the corresponding
+explicit environment mappings from the current template into the installed
+`web`, `backup` and `pricing-worker` services, preserving all other settings.
+Set `COOKIE_SECURE=true` only when browser access is over HTTPS. Backup retention
+is disabled when unset or zero; review any configured positive retention limits
+before enabling them, because successful backup creation may prune old backups.
+`BACKUP_APPDATA_PATHS` optionally overrides the backup source list. Leave
+`RUN_SEED_ON_START=false` for ordinary updates. The normal templates deliberately
+do not forward `WIPE_DB_ON_START`; a stale `.env` flag must not enable a database
+reset during an ordinary update. The entrypoint already clears known failed
+migration markers; `AUTO_RESOLVE_FAILED_MIGRATION` is not an implemented switch.
+Validate the resolved settings locally with `docker compose config` without
+publishing the output (it can contain credentials), then use the normal update
+procedure. No existing installed configuration is changed by this source update.
+
+### Existing application backup archives
+
+The ordinary update publishes each newly created application backup only after the archive is complete. On first listing or downloading an older archive, the application reads through it to verify completion. This can take time on a large backup share. A small hidden completion record allows subsequent listings to use the fast manifest reader. Copying or changing an archive triggers verification again. The same stop, pull and start workflow applies. Incomplete files stay on disk for diagnosis and are excluded from the backup list and retention count.
+
+
+## Inventory quantities after an ordinary update
+
+The normal web startup migrations add a database check that rejects negative Inventory quantities. Zero remains valid. If older rows already have negative quantities, startup continues and leaves their values intact. PostgreSQL logs a warning with the count and up to ten example row IDs. To list every affected row before or after updating, run this read-only query against the installation's application database.
+
+```sql
+SELECT id, quantity FROM "InventoryItem" WHERE quantity < 0 ORDER BY id;
+```
+
+Reconcile those rows against physical stock and their history before making any corrections. Once the query returns no rows, the installation administrator can mark the check validated with the command below. New writes are protected throughout.
+
+```sql
+ALTER TABLE "InventoryItem" VALIDATE CONSTRAINT "InventoryItem_quantity_nonnegative";
+```
+
+## Pricing imports during an update
+
+The pricing worker adds its run-ownership columns on startup. Each new claim holds a PostgreSQL session lock until its worker finishes or disconnects. On restart, abandoned attempts keep their counts and become failed. If the daily schedule is enabled, it can issue a replacement for the same date. Manual requests keep their failed attempt for inspection. Jobs already running when upgrading from a worker without ownership records keep their existing status because their owner cannot be verified. See [the interrupted pricing refresh](https://github.com/sefaction/MTG-Archives/issues/1103).

@@ -1,3 +1,4 @@
+import { remainingDestinationSpace } from "../lib/storage-sections";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { scanLocationHasRoom, scanParentRoom, scanSectionHasRoom } from "../lib/scan-destination-filter";
@@ -81,4 +82,13 @@ test("advisory list uses existing reservation max minus receipts once, scoped to
   assert.equal(withoutIgnored.sections[0].pendingQuantity, 3);
   assert.equal(scanParentRoom(withoutIgnored), 4);
   assert.deepEqual(await scannerCapacityDestinations(db, []), []);
+});
+
+test("remaining space accounts for selected and sibling holds and open-ended limits", () => {
+  const section = { capacity: 85, quantity: 60, pendingQuantity: 20 };
+  assert.equal(remainingDestinationSpace({}, section), 5);
+  assert.equal(remainingDestinationSpace({ capacity: 120, quantity: 85, pendingQuantity: 33 }, section), 2);
+  assert.equal(remainingDestinationSpace({ capacity: 85, quantity: 60, pendingQuantity: 26 }, section), 0);
+  assert.equal(remainingDestinationSpace({}, { ...section, capacity: null }), null);
+  assert.equal(remainingDestinationSpace({ capacity: 85, quantity: 60, pendingQuantity: 20 }), 5);
 });

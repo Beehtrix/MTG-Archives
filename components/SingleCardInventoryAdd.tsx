@@ -1,5 +1,8 @@
 "use client";
 
+import { CardNameSearch } from "./CardNameSearch";
+import { usePrintingSearch } from "./PrintingSearch";
+
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { StorageDestinationPicker } from "./StorageDestinationPicker";
 import type { StorageLocation } from "@/lib/storage-sections";
@@ -10,10 +13,7 @@ import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { SetSymbol } from "@/components/mtg/CardSymbols";
 import { ManaCost } from "@/components/mtg/ManaCost";
 import { addSingleCardToInventory } from "@/app/imports/actions";
-import type {
-  DeckCardSearchResponse,
-
-} from "@/lib/deck-search";
+import type { DeckCardSearchResult } from "@/lib/deck-search";
 import {
   cn,
   filterFieldClass,
@@ -85,34 +85,14 @@ function ManualAddForm({
   }, [draft, storageKey, receipt]);
   const update = (changes: Partial<Draft>) => setDraft(previous => ({ ...previous, ...changes }));
   const { query, quantity, includeScryfall, selected } = draft;
-  const [response, setResponse] = useState<DeckCardSearchResponse | null>(null);
-  const [status, setStatus] = useState(
-    "",
-  );
-  const [loading, setLoading] = useState(false);
-
-  async function search() {
-    const clean = query.trim();
-    if (clean.length < 2) {
-      setStatus("Enter at least 2 characters.");
-      return;
-    }
-    setLoading(true);
-    setStatus("Searching printings…");
-    update({selected:null});
-    try {
-      const params = new URLSearchParams({ q: clean });
-      if (includeScryfall) params.set("scryfall", "1");
-      const res = await fetch(`/api/decks/card-search?${params.toString()}`);
-      if (!res.ok) throw new Error("Card search failed.");
-      const json = (await res.json()) as DeckCardSearchResponse;
-      setResponse(json);
-      setStatus(json.message);
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Card search failed.");
-    } finally {
-      setLoading(false);
-    }
+  const [submitted, setSubmitted] = useState({ query: "", attempt: 0 });
+  const { data: response, options, results, error, loading } = usePrintingSearch(query, {
+    includeScryfall, localOnly: submitted.query !== query && !includeScryfall, attempt: submitted.attempt,
+  });
+  const status = loading ? "Searching printings…" : error || response?.message || "";
+  function search() { setSubmitted(current => ({ query, attempt: current.attempt + 1 })); }
+  function pick(result: DeckCardSearchResult) {
+    update({ selected: { cardId: result.cardId, name: result.name, setCode: result.setCode, collectorNumber: result.collectorNumber } });
   }
 
   const selectedLabel = useMemo(
@@ -122,7 +102,6 @@ function ManualAddForm({
         : "No printing selected",
     [selected],
   );
-  const results = response?.results ?? [];
 
   return (
     <section
@@ -146,9 +125,8 @@ function ManualAddForm({
       <form onSubmit={(event) => { event.preventDefault(); void search(); }} className="grid gap-2 md:grid-cols-[1fr_auto]">
         <label className={filterFieldClass}>
           Search by card name or printing
-          <input
-            value={query}
-            onChange={(event) => update({query:event.target.value})}
+          <CardNameSearch aria-label="Search by card name or printing" options={options} onPick={pick}
+            value={query} onValue={value => update({query:value, selected:null})}
             className={cn(filterInputClass, "mt-1 w-full")}
             placeholder="Card name or Scryfall query, e.g. command tower set:c20"
           />
@@ -178,7 +156,7 @@ function ManualAddForm({
             key={result.cardId}
             type="button"
             aria-pressed={selected?.cardId === result.cardId}
-            onClick={() => update({ selected: { cardId: result.cardId, name: result.name, setCode: result.setCode, collectorNumber: result.collectorNumber } })}
+            onClick={() => pick(result)}
             className={`grid w-full gap-3 rounded border p-2 text-left md:grid-cols-[56px_1fr] ${selected?.cardId === result.cardId ? "border-[var(--app-accent)] bg-[var(--app-accent-soft)]" : "border-[var(--app-border)] bg-[var(--app-surface)]"}`}
           >
             {result.imageUri ? (

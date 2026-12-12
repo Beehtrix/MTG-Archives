@@ -1,3 +1,4 @@
+import { importRowParseError } from "./import-review";
 import { ImportResolutionJob, PrismaClient } from "@prisma/client";
 
 import { findOrImportCard } from "./card-import";
@@ -123,7 +124,7 @@ export function hasDeterministicResolutionInput(
 }
 
 export function isEligibleForAutomaticResolution(item: ResolutionRow) {
-  if (item.cardPrintingId) return false;
+  if (item.cardPrintingId || importRowParseError(item.parsedRowJson)) return false;
   if (!isRetryableResolutionStatus(item.status)) return false;
   const parsed = (item.parsedRowJson || {}) as ParsedImportRowForResolution;
   if (!parsed.name?.trim() && !parsed.scryfallId?.trim()) return false;
@@ -227,7 +228,7 @@ export async function createOrReuseImportResolutionJob({
   if (active) return { job: active, created: false };
 
   const resumable = await prisma.importResolutionJob.findFirst({
-    where: { importBatchId, status: { in: ["FAILED", "STALE"] } },
+    where: { importBatchId, status: { in: ["STALE"] } },
     orderBy: { createdAt: "desc" },
   });
   if (resumable) {
@@ -344,18 +345,19 @@ export async function processImportResolutionJob({
 }: ResolutionJobProcessorOptions) {
   const config = { ...getImportResolutionJobConfig(), ...configInput };
   const startedAt = new Date();
-  let job = await prisma.importResolutionJob.findUnique({
+  const job = await prisma.importResolutionJob.findUnique({
     where: { id: jobId },
   });
   if (!job) throw new Error("Import resolution job not found.");
   if (
-    ["COMPLETED", "COMPLETED_WITH_REVIEW", "CANCELLED"].includes(job.status)
+    isTerminalImportResolutionStatus(job.status)
   ) {
     return job;
   }
 
-  job = await prisma.importResolutionJob.update({
-    where: { id: jobId },
+  // A reused queued job can be returned to more than one web request.
+  const claimed = await prisma.importResolutionJob.updateMany({
+    where: { id: jobId, status: "QUEUED" },
     data: {
       status: "RUNNING",
       startedAt: job.startedAt ?? startedAt,
@@ -365,6 +367,9 @@ export async function processImportResolutionJob({
       currentMessage: "Resolution started.",
     },
   });
+  if (!claimed.count) return (await prisma.importResolutionJob.findUnique({
+    where: { id: jobId },
+  })) ?? job;
 
   const counters = {
     processedRows: job.processedRows,
@@ -382,6 +387,8 @@ export async function processImportResolutionJob({
 
   try {
     let chunksThisRun = 0;
+    let lastRowNumber = job.lastRowNumber;
+    let lastRowId = job.lastRowId;
     for (;;) {
       const current = await prisma.importResolutionJob.findUnique({
         where: { id: jobId },
@@ -404,18 +411,24 @@ export async function processImportResolutionJob({
         });
       }
 
-      const nextRows = (await prisma.importBatchItem.findMany({
+      const nextRows = await prisma.importBatchItem.findMany({
         where: {
           importBatchId: current.importBatchId,
           cardPrintingId: null,
           status: { in: ["unmatched", "error", "suggested_match"] },
+          ...(lastRowNumber != null && lastRowId ? {
+            OR: [
+              { rowNumber: { gt: lastRowNumber } },
+              { rowNumber: lastRowNumber, id: { gt: lastRowId } },
+            ],
+          } : {}),
         },
-        orderBy: { rowNumber: "asc" },
+        orderBy: [{ rowNumber: "asc" }, { id: "asc" }],
         take: config.batchSize,
-      })) as ResolutionRow[];
+      });
       const eligibleRows = nextRows.filter(isEligibleForAutomaticResolution);
 
-      if (!eligibleRows.length) {
+      if (!nextRows.length) {
         const manualReviewRows = await prisma.importBatchItem.count({
           where: {
             importBatchId: current.importBatchId,
@@ -450,17 +463,7 @@ export async function processImportResolutionJob({
 
       counters.currentChunk += 1;
       chunksThisRun += 1;
-      const firstRow = eligibleRows[0];
-      const lastRow = eligibleRows[eligibleRows.length - 1];
-      await prisma.importResolutionJob.update({
-        where: { id: jobId },
-        data: {
-          currentChunk: counters.currentChunk,
-          lastHeartbeatAt: new Date(),
-          currentMessage: `Processing rows ${firstRow.id === lastRow.id ? "" : "in chunk "}${counters.currentChunk}.`,
-        },
-      });
-
+      const lastRow = nextRows[nextRows.length - 1];
       const matchCache = new Map<
         string,
         Awaited<ReturnType<typeof findCard>>
@@ -477,17 +480,6 @@ export async function processImportResolutionJob({
             matchCache.set(cacheKey, match);
           }
           const nextStatus = toNextStatus(match);
-          counters.processedRows += 1;
-          counters.scryfallRequestsMade += match.requestsMade ?? 0;
-          if (match.cacheHit) counters.cacheHitRows += 1;
-          if ((match.requestsMade ?? 0) > 0 && match.card)
-            counters.scryfallMatchRows += 1;
-          if (nextStatus === "resolved") counters.resolvedRows += 1;
-          if (nextStatus === "ambiguous") counters.manualReviewRows += 1;
-          if (nextStatus === "not_found") counters.notFoundRows += 1;
-          if (nextStatus === "unmatched" && match.retryable)
-            counters.transientErrorRows += 1;
-
           if (recordAttempt) {
             await recordAttempt(
               item,
@@ -509,6 +501,16 @@ export async function processImportResolutionJob({
               cardPrintingId: match.card?.id ?? item.cardPrintingId,
             },
           });
+          counters.processedRows += 1;
+          counters.scryfallRequestsMade += match.requestsMade ?? 0;
+          if (match.cacheHit) counters.cacheHitRows += 1;
+          if ((match.requestsMade ?? 0) > 0 && match.card)
+            counters.scryfallMatchRows += 1;
+          if (nextStatus === "resolved") counters.resolvedRows += 1;
+          if (nextStatus === "ambiguous") counters.manualReviewRows += 1;
+          if (nextStatus === "not_found") counters.notFoundRows += 1;
+          if (nextStatus === "unmatched" && match.retryable)
+            counters.transientErrorRows += 1;
         } catch (error) {
           counters.processedRows += 1;
           counters.failedRows += 1;
@@ -547,11 +549,15 @@ export async function processImportResolutionJob({
         where: { id: jobId },
         data: {
           ...counters,
+          lastRowNumber: lastRow.rowNumber,
+          lastRowId: lastRow.id,
           lastHeartbeatAt: new Date(),
           currentMessage: `${counters.resolvedRows} resolved · ${counters.cacheHitRows} cache hits · ${counters.scryfallMatchRows} Scryfall matches · ${counters.manualReviewRows} need review.`,
         },
       });
-      if (recalculateBatchCounts)
+      lastRowNumber = lastRow.rowNumber;
+      lastRowId = lastRow.id;
+      if (eligibleRows.length && recalculateBatchCounts)
         await recalculateBatchCounts(job.importBatchId);
     }
   } catch (error) {

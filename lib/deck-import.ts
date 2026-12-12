@@ -116,6 +116,7 @@ const sectionMap: Record<string, DeckSection> = {
   lands: DeckSection.MAINBOARD,
   side: DeckSection.SIDEBOARD,
   sideboard: DeckSection.SIDEBOARD,
+  companion: DeckSection.SIDEBOARD,
   maybe: DeckSection.MAYBEBOARD,
   maybeboard: DeckSection.MAYBEBOARD,
   considering: DeckSection.MAYBEBOARD,
@@ -137,7 +138,7 @@ function emptyReviewLine(input: {
   parsedName?: string | null;
   setCode?: string | null;
   collectorNumber?: string | null;
-  foil?: boolean | null;
+  finish?: FoilStatus;
   status: DeckImportStatus;
   message: string;
   warnings?: string[];
@@ -153,7 +154,7 @@ function emptyReviewLine(input: {
     parsedName: input.parsedName ?? null,
     parsedSetCode: input.setCode ?? null,
     parsedCollectorNumber: input.collectorNumber ?? null,
-    foil: input.foil ?? null,
+    foil: input.finish === undefined ? null : input.finish !== FoilStatus.NONFOIL,
     selectedCardId: null,
     selectedCardSummary: null,
     ownedQuantity: 0,
@@ -164,7 +165,7 @@ function emptyReviewLine(input: {
     errors: input.errors ?? [],
     included: input.included ?? true,
     physicalQuantity: 0,
-    physicalFoilStatus: input.foil ? FoilStatus.FOIL : FoilStatus.NONFOIL,
+    physicalFoilStatus: input.finish ?? FoilStatus.NONFOIL,
     physicalCondition: "NM",
     physicalLanguage: "EN",
   };
@@ -177,6 +178,7 @@ export function parseDecklistText(
   const lines: DeckImportReviewLine[] = [];
   const skippedLines: DeckImportReviewLine[] = [];
   let section = defaultSection;
+  let inAboutSection = false;
   text.split(/\r?\n/).forEach((raw, index) => {
     const rawLine = raw;
     let line = raw.trim();
@@ -189,6 +191,16 @@ export function parseDecklistText(
     )
       return;
 
+    const aboutHeader = /^about:?$/i.test(line);
+    if (aboutHeader || (inAboutSection && /^name(?:\s+|:|$)/i.test(line))) {
+      inAboutSection = aboutHeader;
+      skippedLines.push(emptyReviewLine({
+        rawLine, lineNumber, section: null, status: "SKIPPED",
+        message: "Arena deck metadata.", included: false,
+      }));
+      return;
+    }
+    inAboutSection = false;
     const header = parseSectionHeader(line);
     if (header) {
       section = header;
@@ -218,7 +230,7 @@ export function parseDecklistText(
           quantity: 1,
           parsedName,
           section,
-          foil: false,
+          finish: FoilStatus.NONFOIL,
           status: parsedName ? "PARSE_WARNING" : "PARSE_ERROR",
           message: parsedName
             ? "Could not find an explicit quantity; assumed 1 and needs verification."
@@ -232,9 +244,12 @@ export function parseDecklistText(
 
     const quantity = Math.max(1, Number(qtyMatch[1]));
     let rest = qtyMatch[2].trim();
-    const finishAnnotation = /\s+(?:\*F\*|\(foil\)|\[foil\])\s*$/i;
-    const foil = finishAnnotation.test(rest);
-    rest = rest.replace(finishAnnotation, "").trim();
+    const marker = rest.match(/\s+(\*[FE]\*|\(foil\)|\[foil\])\s*$/i);
+    let finish: FoilStatus = FoilStatus.NONFOIL;
+    if (marker) {
+      finish = marker[1].toUpperCase() === "*E*" ? FoilStatus.ETCHED : FoilStatus.FOIL;
+      rest = rest.slice(0, marker.index).trim();
+    }
     let setCode: string | undefined;
     let collectorNumber: string | undefined;
 
@@ -266,7 +281,7 @@ export function parseDecklistText(
         setCode,
         collectorNumber,
         section,
-        foil,
+        finish,
         status: rest
           ? warnings.length
             ? "PARSE_WARNING"

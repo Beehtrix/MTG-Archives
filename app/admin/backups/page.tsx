@@ -1,4 +1,8 @@
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { listActiveCorrectionBackupGuards } from "@/lib/acquisition-correction-backup";
 import { AdminNav } from "@/components/admin/AdminNav";
+import { CreateBackupForm } from "./CreateBackupForm";
 export const dynamic = "force-dynamic";
 
 import { revalidatePath } from "next/cache";
@@ -10,7 +14,7 @@ import {
   deleteBackupByFilename,
   formatBytes,
   getApplicationBackupDir,
-  getBackupPathForFilename,
+  getCompletedBackup,
   listBackups,
   restoreBackup,
 } from "@/lib/backup";
@@ -18,8 +22,13 @@ import {
 async function createBackupAction() {
   "use server";
   await requireAdminMode();
-  await createBackup();
+  try {
+    await createBackup();
+  } catch (error) {
+    return error instanceof Error ? error.message : "Backup creation failed.";
+  }
   revalidatePath("/admin/backups");
+  return null;
 }
 
 async function restoreBackupAction(formData: FormData) {
@@ -38,7 +47,7 @@ async function restoreBackupAction(formData: FormData) {
     filename,
     requestedAt: new Date().toISOString(),
   });
-  await restoreBackup(getBackupPathForFilename(filename), {
+  await restoreBackup((await getCompletedBackup(filename)).path, {
     force: true,
     confirmation,
   });
@@ -72,7 +81,13 @@ export default async function AdminBackupsPage({
 }) {
   await requireAdminMode();
   const params = await searchParams;
-  const backups = await listBackups();
+  const [backups, guards] = await Promise.all([
+    listBackups(),
+    listActiveCorrectionBackupGuards(prisma).catch((error: unknown) => {
+      console.error("Could not read correction backup guards", error);
+      return null;
+    }),
+  ]);
   const backupDir = getApplicationBackupDir();
 
   return (
@@ -88,15 +103,33 @@ export default async function AdminBackupsPage({
             instance.
           </p>
         </div>
-        <form action={createBackupAction}>
-          <SubmitButton
-            pendingLabel="Creating backup..."
-            className="border px-3 py-2"
-          >
-            Create Backup
-          </SubmitButton>
-        </form>
+        <CreateBackupForm action={createBackupAction} />
       </section>
+
+      {guards === null && (
+        <p role="alert">Backup guard status is unavailable. Check the database connection.</p>
+      )}
+      {guards && guards.length > 0 && (
+        <section aria-labelledby="backup-guards-title" className="space-y-3 rounded border border-amber-800 p-4">
+          <h2 id="backup-guards-title" className="text-xl font-semibold">Correction cleanup paused for backup</h2>
+          <p className="text-sm">
+            Each guard keeps scan-correction files available while a backup copies them. If a backup was interrupted,
+            verify that its process has stopped before running its release command inside the web container.
+            Cleanup can resume after every guard has been released.
+          </p>
+          <ul className="space-y-3">
+            {guards.map(({ id, createdAt }) => (
+              <li key={id} className="space-y-1 border-t border-amber-900 pt-2 text-sm">
+                <div>Guard <code className="break-all">{id}</code></div>
+                <div>Started <time dateTime={createdAt.toISOString()}>{createdAt.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC")}</time></div>
+                {z.string().uuid().safeParse(id).success && (
+                  <code className="block select-all break-all">npm run backup:corrections:guards -- --release={id} --confirm-backup-stopped</code>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {params.uploaded ? (
         <p className="rounded border border-emerald-800 bg-emerald-950/40 p-3 text-sm text-emerald-100">
@@ -313,6 +346,10 @@ export default async function AdminBackupsPage({
             </dd>
           </div>
         </dl>
+        <p className="text-sm text-zinc-500">
+          Backup creation uses this directory for temporary files. Allow room for
+          the database dump, a copy of the included files and their compressed archive.
+        </p>
         <p className="text-sm text-zinc-500">
           Restore replaces the configured database schema and included appdata.
           Prefer maintenance mode or a quiet local instance before restoring.

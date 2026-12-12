@@ -1,5 +1,6 @@
+import { storageSectionKey } from "./storage-layout";
 import { Prisma, type PrismaClient } from "@prisma/client";
-import type { StorageLocation } from "./storage-sections";
+import { remainingDestinationSpace, type StorageLocation } from "./storage-sections";
 import { lockAndReadInventoryCapacity } from "./inventory-capacity";
 import { normalizeLocationSection } from "./inventory-locations";
 import { getStorageLocations } from "./storage-summary";
@@ -75,14 +76,14 @@ export async function readScannerCapacity(tx: Prisma.TransactionClient, input: {
     pendingTotal += pending;
     const section = normalizeLocationSection(session.section);
     pendingSections.set(section, (pendingSections.get(section) ?? 0) + pending);
-    if (section === capacity.section) pendingSection += pending;
+    if (storageSectionKey(section) === storageSectionKey(capacity.section)) pendingSection += pending;
   }
-  const limits = [capacity.totalCapacity === null ? null : capacity.totalCapacity - capacity.totalQuantity - pendingTotal,
-    capacity.sectionCapacity === null ? null : capacity.sectionCapacity - capacity.sectionQuantity - pendingSection]
-    .filter((n): n is number => n !== null);
-  return { ...capacity, pendingTotal, pendingSection,
-    pendingSections: [...pendingSections].map(([section, quantity]) => ({ section, quantity })),
-    remaining: limits.length ? Math.max(0, Math.min(...limits)) : null };
+  const remaining = remainingDestinationSpace(
+    { capacity: capacity.totalCapacity, quantity: capacity.totalQuantity, pendingQuantity: pendingTotal },
+    { capacity: capacity.sectionCapacity, quantity: capacity.sectionQuantity, pendingQuantity: pendingSection },
+  );
+  return { ...capacity, pendingTotal, pendingSection, remaining,
+    pendingSections: [...pendingSections].map(([section, quantity]) => ({ section, quantity })) };
 }
 
 // The same authorized location lock covers fresh Inventory and every section's

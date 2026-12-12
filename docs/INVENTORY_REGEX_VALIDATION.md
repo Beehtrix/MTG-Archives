@@ -5,6 +5,8 @@ the entire query. An invalid pattern produces the existing query error and an
 empty inventory constraint before candidate or metadata reads. This applies to
 Inventory, Public inventory, filtered exports and shared bulk-action constraints.
 
+Slash-delimited expressions use RE2 syntax, are case-insensitive and accept up to 128 pattern characters. For example, `o:/flying/` finds a word within an individual oracle-text value. The compiler retains the 128 most recently used queries. Owner and public Inventory, filtered exports and bulk selections share these rules.
+
 The original matcher compiled a regex for each card and returned false on a
 syntax error. Consequently `name:/[/` compiled successfully and matched no cards,
 while `-name:/[/` compiled successfully and matched every card. AND/OR evaluation

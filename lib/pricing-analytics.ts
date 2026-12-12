@@ -13,11 +13,7 @@ export type PricingAnalyticsOptions = {
   range?: PricingRange;
 };
 
-export function money(value: number, currency = "USD") {
-  const prefix =
-    currency.toUpperCase() === "USD" ? "$" : `${currency.toUpperCase()} `;
-  return `${prefix}${value.toFixed(2)}`;
-}
+export { formatMoney as money } from "./format-money";
 
 export async function getPricingFilterOptions() {
   return {

@@ -4,6 +4,12 @@ import test from "node:test";
 import { DeckSection, InventoryLocationKind } from "@prisma/client";
 import { buildWishlistView } from "../lib/wishlist";
 
+import { matchingCardNames } from "../lib/card-name-suggestions";
+import { orderedWishes, wishlistPagination } from "../lib/owner-wishlist-sort";
+import { ownerWishlistRow, ownerWishFromRow } from "../lib/owner-wishlist-row";
+import { wishlistSelectionRow } from "../lib/wishlist-selection";
+import { filterWishlistGroups } from "../lib/wishlist-filter";
+
 function card(overrides: any = {}) {
   return {
     id: overrides.id ?? "card-a",
@@ -322,8 +328,8 @@ test("wishlist page is private and renders inventory-style table shell", () => {
   const table = readFileSync("components/WishlistTable.tsx", "utf8");
   assert.match(page, /requireLogin\(\)/);
   assert.match(page, /<WishlistTable\s+groups=\{pageGroups\}/);
-  assert.match(table, /<table data-card-view=\{activeViewMode\} className="w-full text-sm">/);
-  assert.match(table, /Columns/);
+  assert.match(table, /<InventoryBrowser rows=\{rows\} collectionKind="wishlist"/);
+  assert.match(table, /uiMode="owner-editable"/);
 });
 
 test("wishlist table defaults and row action menu are compact", () => {
@@ -381,20 +387,11 @@ test("wishlist drawer contains granular editing and manipulation sections", () =
 test("wishlist page includes inventory-style view, advanced filter, sort, and paging controls", () => {
   const page = readFileSync("app/wishlist/page.tsx", "utf8");
   const table = readFileSync("components/WishlistTable.tsx", "utf8");
-  assert.match(table, /<CardViewSwitch/);
-  assert.match(table, /Card Size:/);
-  assert.match(table, /wishlistViewMode/);
-  assert.match(table, /wishlistCardSize/);
-  assert.match(table, /\["small", "medium", "large"\]/);
-  assert.match(table, /size\[0\]\.toUpperCase\(\) \+ size\.slice\(1\)/);
-  assert.match(table, /collectionCardGridClass\(cardSize\)/);
-  assert.match(table, /width=\{265\}/);
-  assert.match(table, /height=\{370\}/);
-  assert.match(table, /aspect-\[63\/88\]/);
-  assert.match(table, /loading="lazy"/);
-  assert.match(table, /Previous/);
-  assert.match(table, /Next/);
-  assert.match(table, /Infinite scroll sentinel/);
+  const browser = readFileSync("components/InventoryBrowser.tsx", "utf8");
+  assert.match(browser, /<CardViewSwitch/);
+  assert.match(browser, /collectionCardGridClass\(cardSize\)/);
+  assert.match(browser, /new IntersectionObserver/);
+  assert.match(table, /infiniteApiPath="\/api\/wishlist\/list"/);
   assert.match(page, /Advanced Filters/);
   assert.doesNotMatch(page, /Trade Wants/);
   assert.doesNotMatch(page, /Trade-wanted quantity/);
@@ -423,9 +420,9 @@ test("shared collection card grid sizing matches inventory binder density", () =
   assert.match(grid, /grid-cols-2 md:grid-cols-4 lg:grid-cols-6/);
   assert.match(grid, /grid-cols-2 md:grid-cols-3 lg:grid-cols-5/);
   assert.match(inventory, /collectionCardGridClass\(cardSize\)/);
-  assert.match(wishlist, /collectionCardGridClass\(cardSize\)/);
+  assert.match(wishlist, /<InventoryBrowser/);
   assert.match(inventory, /inventoryCardSize/);
-  assert.match(wishlist, /wishlistCardSize/);
+  assert.match(inventory, /wishlistCardSize/);
 });
 
 test("deck-derived wishlist excludes basic lands but keeps nonbasic needs", () => {
@@ -511,4 +508,35 @@ test("deck-derived wishlist excludes basic lands but keeps nonbasic needs", () =
     ["Sol Ring"],
   );
   assert.equal(view.groups[0].sources.decks[0].missingQuantity, 1);
+});
+
+test("owner browser keeps order, scoped searches and selection revisions across JSON pages", () => {
+  const stamp = new Date("2026-12-10T02:03:04Z");
+  const storm = card({ id: "storm", oracleId: "storm", name: "Storm" });
+  const groups = buildWishlistView({
+    manualItems: [storm, boltA].map((card, index) => ({
+      id: "want-" + index, cardId: card.id, quantity: index + 1, updatedAt: stamp,
+      priority: "high", notes: "gift", desiredFinish: null, desiredLanguage: null,
+      desiredCondition: null, card,
+    })), decks: [], inventoryItems: [],
+  }).groups;
+  assert.deepEqual(orderedWishes(groups, "need").map(g => g.card.name), ["Lightning Bolt", "Storm"]);
+  assert.deepEqual(orderedWishes(groups, "wantedQty", "asc").map(g => g.card.name), ["Storm", "Lightning Bolt"]);
+  assert.deepEqual(filterWishlistGroups(groups, { cardName: "BOLT", q: "gift" }).map(g => g.card.id), [boltA.id]);
+  assert.deepEqual(filterWishlistGroups(groups, { cardName: "bolt", q: "not a note" }), []);
+  assert.deepEqual(wishlistPagination({ page: "-2", pageSize: "999" }), { page: 1, pageSize: 250 });
+  for (const group of groups) {
+    const serialized = JSON.parse(JSON.stringify(ownerWishlistRow(group)));
+    const selection = wishlistSelectionRow(ownerWishFromRow(serialized));
+    assert.deepEqual(selection, wishlistSelectionRow(group));
+    assert.equal(selection.wishes[0].revision, stamp.toISOString());
+  }
+});
+
+test("keyboard suggestions use bounded matches from the supplied filtered owner names", () => {
+  const names = Array.from({ length: 18 }, (_, i) => "Card " + i);
+  assert.equal(matchingCardNames(names, " CARD ").length, 12);
+  assert.deepEqual(matchingCardNames(names, "17"), [{ value: "Card 17", label: "Card 17" }]);
+  assert.deepEqual(matchingCardNames([], "Card"), []);
+  assert.deepEqual(matchingCardNames(names, "  "), []);
 });

@@ -97,6 +97,9 @@ test("search matches imported names, messages, set codes, and locations", () => 
 
 test("commit eligibility excludes already committed and unresolved rows", () => {
   assert.equal(isImportItemReadyToCommit(rows[0]), true);
+  for (const [quantity, eligible] of [[2_147_483_647, true], [2_147_483_648, false], [1.5, false], [0, false]] as const) {
+    assert.equal(isImportItemReadyToCommit({...rows[0], parsedRowJson: {quantity}}), eligible);
+  }
   assert.equal(isImportItemReadyToCommit(rows[1]), false);
   assert.equal(isImportItemReadyToCommit(rows[3]), false);
 });
@@ -111,14 +114,21 @@ test("inventory imports only offer normal active non-system destinations", async
 });
 
 test("CSV upload queues background resolution instead of resolving every row inline", async () => {
-  const source = await readFile("app/imports/page.tsx", "utf8");
-  const previewImport = source.slice(
-    source.indexOf("async function previewImport"),
-    source.indexOf("async function updateImportRow"),
-  );
+  const previewImport = await readFile("lib/import-csv-preview.ts", "utf8");
 
   assert.match(previewImport, /createOrReuseImportResolutionJob/);
   assert.match(previewImport, /processImportResolutionJob/);
   assert.match(previewImport, /Queued for automatic resolution/);
   assert.doesNotMatch(previewImport, /await findOrImportCard/);
+});
+
+test("legacy matches with invalid CSV quantities stay failed until corrected or explicitly skipped", () => {
+  for (const quantity of [0, null, "1,000", "2x", ""]) {
+    const row = { ...rows[0], status: "resolved", parsedRowJson: { quantity, error: "Quantity must be a positive integer." } };
+    const counts = getImportReviewSummary([rows[0], row]);
+    assert.equal(counts.readyToCommit, 1);
+    assert.equal(counts.resolved, 1);
+    assert.equal(counts.failed, 1);
+    assert.equal(getImportReviewSummary([{ ...row, status: "skipped" }]).skipped, 1);
+  }
 });

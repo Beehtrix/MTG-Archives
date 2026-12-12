@@ -1,0 +1,10 @@
+CREATE TABLE "InventoryDeleteUndo" (
+  "actorId" TEXT PRIMARY KEY REFERENCES "User"(id) ON DELETE CASCADE,
+  token TEXT UNIQUE NOT NULL,
+  "ownerId" TEXT NOT NULL REFERENCES "Player"(id) ON DELETE CASCADE,
+  "cardName" TEXT NOT NULL,
+  lot JSONB NOT NULL,
+  links JSONB NOT NULL,
+  destination JSONB,
+  "expiresAt" TIMESTAMPTZ NOT NULL
+);

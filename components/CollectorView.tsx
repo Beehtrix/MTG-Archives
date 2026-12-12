@@ -1,4 +1,7 @@
 "use client";
+
+import { CardDetailButton } from "./PersonalCardDetail";
+import { ViewerTime } from "@/components/ViewerTime";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -52,7 +55,7 @@ function SetTile({set, mode}: {set: SetRow; mode: CollectorMode}) {
       count ? <div className="mt-4">
         <div className="flex justify-between gap-2 text-sm"><span>{count.owned.toLocaleString()} / {count.total.toLocaleString()} {mode === "grouped" ? "cards" : "variants"}</span><span>{count.total ? `${count.percent}%` : "No eligible cards"}</span></div>
         <progress className="mt-2 h-3 w-full accent-emerald-500" max={100} value={count.percent} aria-label={`${set.name} completion`} />
-        <p className="mt-2 text-xs text-[var(--app-muted)]">Complete catalog checked {new Date(value!.checkedAt).toLocaleDateString()}</p>
+        <p className="mt-2 text-xs text-[var(--app-muted)]">Complete catalog checked <ViewerTime value={value!.checkedAt} format="date" /></p>
       </div> : <p role="status" className="mt-4 text-sm text-[var(--app-muted)]">Checking complete set catalog...</p>}
   </article>;
 }
@@ -138,7 +141,7 @@ function CollectorSetDetail({code, name, initialMode}: {code: string; name?: str
       <button type="button" className="mt-2 underline" onClick={() => {setError(""); setRetry(n => n + 1);}}>Retry set details</button>
     </div> : !value ? <p role="status">Loading set details…</p> : <>
       <p className="font-medium">{value.progress.owned.toLocaleString()} / {value.progress.total.toLocaleString()} {mode === "grouped" ? "cards" : "variants"} owned</p>
-      <p className="mt-1 text-sm text-[var(--app-muted)]">{(value.progress.total - value.progress.owned).toLocaleString()} missing · Complete catalog checked {new Date(value.checkedAt).toLocaleDateString()}</p>
+      <p className="mt-1 text-sm text-[var(--app-muted)]">{(value.progress.total - value.progress.owned).toLocaleString()} missing · Complete catalog checked <ViewerTime value={value.checkedAt} format="date" /></p>
       {value.progress.total > value.progress.owned && (
         <div className="mt-4 space-y-2">
           <button type="button" className={wishlistButtonClass} disabled={saving} onClick={() => void addToWishlist()}>
@@ -153,7 +156,11 @@ function CollectorSetDetail({code, name, initialMode}: {code: string; name?: str
       {value.matches ? <ul className="mt-4 divide-y divide-[var(--app-border)] rounded-lg border border-[var(--app-border)]">
         {value.rows.map(row => <li key={row.id} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2">
           <div className="min-w-0 break-words">
-            <p className="font-medium">{row.name}</p>
+            <p className="font-medium"><CardDetailButton target={{
+              name: row.name, scryfallId: row.scryfallId,
+              oracleId: mode === "grouped" && !row.id.startsWith("name:") ? row.id : undefined,
+              finish: row.finish === "foil" ? "FOIL" : row.finish === "etched" ? "ETCHED" : row.finish === "nonfoil" ? "NONFOIL" : undefined,
+            }} catalogPrintings={row.catalogPrintings} /></p>
             {row.finish && <p className="text-sm text-[var(--app-muted)]">
               {row.collectorNumber ? `#${row.collectorNumber} · ` : ""}{collectorFinishLabels[row.finish]}
             </p>}

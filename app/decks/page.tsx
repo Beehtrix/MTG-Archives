@@ -1,6 +1,9 @@
 export const dynamic = "force-dynamic";
 
 import { DeckFormat, DeckSection, Visibility } from "@prisma/client";
+import { DeckFolderUndoButton } from "@/components/DeckFolderUndoButton";
+import { lastDeckFolderChange } from "@/lib/deck-folder-undo";
+import { DeckDeletionNotice } from "@/components/DeckDeletionNotice";
 import { Nav } from "@/components/Nav";
 import {
   DeckWorkspace,
@@ -19,12 +22,20 @@ import { bracketSelectOptions } from "@/lib/deck-brackets";
 import { buildDeckFolderOptions } from "@/lib/deck-folders";
 import { visibilityLabel } from "@/lib/visibility";
 
-export default async function DecksPage() {
+export default async function DecksPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const params = await searchParams;
+  const { folderUndo } = params;
   const user = await requireLogin();
   const scope = await getAccessScope(user);
   const adminModeActive = scope?.mode === "admin";
 
-  const [folders, tags, decks] = await Promise.all([
+  const [undo, receipt, folders, tags, decks] = await Promise.all([
+    params.deletedDeck ? prisma.deckListUndo.findFirst({
+      where: { actorId: user.id, token: params.deletedDeck, expiresAt: { gt: new Date() },
+        ...(adminModeActive ? {} : { ownerId: user.id }) },
+      select: { token: true, name: true, expiresAt: true },
+    }) : null,
+    lastDeckFolderChange(prisma, user.id, adminModeActive),
     prisma.deckFolder.findMany({
       where: adminModeActive ? {} : { ownerUserId: user.id },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -132,6 +143,9 @@ export default async function DecksPage() {
   return (
     <main className="task-workspace space-y-6 p-4 sm:p-6 lg:p-8">
       <Nav />
+      {undo || params.deckUndo === "unavailable" || params.deletedDeck ? (
+        <DeckDeletionNotice receipt={undo ? { ...undo, expiresAt: undo.expiresAt.getTime() } : null} />
+      ) : null}
       <section className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
         <div>
           <h1 className="text-3xl font-bold">Decks</h1>
@@ -159,6 +173,12 @@ export default async function DecksPage() {
           Admin mode is active. This workspace includes decks across users.
         </p>
       ) : null}
+      {folderUndo === "moved" && <p role="status">Folder move saved.</p>}
+      {folderUndo === "deleted" && <p role="status">Folder deleted.</p>}
+      {folderUndo === "restored" && <p role="status">Folder change undone.</p>}
+      {folderUndo === "changed" && <p role="alert">This folder change could not be undone. Check the current folder, deck memberships and reservations.</p>}
+      {folderUndo === "unavailable" && <p role="alert">This folder undo is no longer available.</p>}
+      {receipt && <DeckFolderUndoButton key={receipt.token} receipt={receipt} />}
       <DeckWorkspace
         decks={workspaceDecks}
         folders={folderOptions}
