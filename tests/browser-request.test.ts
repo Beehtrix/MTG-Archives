@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { browserWriteError } from "../lib/browser-request";
 
@@ -32,20 +33,28 @@ const credentialRoutes = new Set([
   "scanner-agent/retention", "scanner-agent/runs",
 ]);
 
-test("every browser API write passes the shared origin check or the connector's pinned origin", () => {
-  function check(directory: string, path: string) {
+test("every browser API write passes the shared origin check or the connector's pinned origin", async () => {
+  async function check(directory: string, path: string) {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const file = join(directory, entry.name);
       if (entry.isDirectory()) {
-        check(file, path ? path + "/" + entry.name : entry.name);
+        await check(file, path ? path + "/" + entry.name : entry.name);
       } else if (entry.name === "route.ts" && !credentialRoutes.has(path)) {
         const source = readFileSync(file, "utf8");
         for (const handler of source.split(/(?=export (?:async function|const) \w+)/)) {
-          if (!/^export (?:async function|const) (POST|PUT|PATCH|DELETE)\b/.test(handler)) continue;
+          const method = handler.match(/^export (?:async function|const) (POST|PUT|PATCH|DELETE)\b/)?.[1];
+          if (!method) continue;
           assert.match(handler, /(?:browserWriteError|hasBrowserOrigin|acquisitionActor|handoffActor|sameConnectorOrigin)\(request\b/, file);
+          const routes = await import(pathToFileURL(resolve(file)).href);
+          const input = new Request("https://archive.example/api", {
+            method, headers: { host: "archive.example", origin: "https://other.example" },
+          });
+          const response = await routes[method](input, { params: Promise.resolve({}) });
+          // Connector consent retains its existing generic OAuth error response.
+          assert.equal(response.status, path === "scan-connector/authorize" ? 400 : 403, file);
         }
       }
     }
   }
-  check("app/api", "");
+  await check("app/api", "");
 });
