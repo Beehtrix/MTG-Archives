@@ -1,6 +1,6 @@
 ## Current - Price alert finish scope, December 12, 2026
 
-Sole laptop worker on fix/1156-price-alert-finish-scope from 2c596fcc for #1156. The price alert settings describe the selected finish and label the non-foil default. Existing subscriptions and digest matching retain their finish selection. Focused, desktop, phone and hosted verification are pending.
+Sole laptop worker on fix/1156-price-alert-finish-scope from 2c596fcc for #1156. The price alert settings describe the selected finish and label the non-foil default. Existing subscriptions and digest matching retain their finish selection. Five focused price digest tests passed. Desktop and phone identified the Non-foil default, saved Foil and Etched respectively, and retained the selection after reloading. PR #1265 tracks current-head CI and individual review.
 
 ## Current - Commander League 2027, December 10, 2026
 
