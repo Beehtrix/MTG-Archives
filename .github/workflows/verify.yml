@@ -436,6 +436,8 @@ jobs:
         run: npx tsx scripts/ci/location-parent-undo.ts
       - name: Undo unused location deletion with historical links
         run: npx tsx scripts/ci/unused-location-undo.ts
+      - name: Deck list deletion and exact restore
+        run: npx tsx scripts/ci/deck-list-undo.ts
       - name: Deck commits respect active trade reservations and concurrent commits
         run: npx tsx scripts/ci/deck-commit-reservations.ts
       - name: Immediate card handoff ownership, stock, replay and rollback

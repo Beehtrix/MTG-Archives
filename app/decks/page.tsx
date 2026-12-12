@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import { DeckFormat, DeckSection, Visibility } from "@prisma/client";
 import { DeckFolderUndoButton } from "@/components/DeckFolderUndoButton";
 import { lastDeckFolderChange } from "@/lib/deck-folder-undo";
+import { DeckDeletionNotice } from "@/components/DeckDeletionNotice";
 import { Nav } from "@/components/Nav";
 import {
   DeckWorkspace,
@@ -136,6 +137,9 @@ export default async function DecksPage({ searchParams }: { searchParams: Promis
   return (
     <main className="task-workspace space-y-6 p-4 sm:p-6 lg:p-8">
       <Nav />
+      {undo || params.deckUndo === "unavailable" || params.deletedDeck ? (
+        <DeckDeletionNotice receipt={undo ? { ...undo, expiresAt: undo.expiresAt.getTime() } : null} />
+      ) : null}
       <section className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
         <div>
           <h1 className="text-3xl font-bold">Decks</h1>

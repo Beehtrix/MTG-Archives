@@ -137,6 +137,8 @@ enum NotificationDeliveryAttemptStatus {
 
 model User {
   storageMoveUndo StorageMoveUndo?
+  deletedDeckReceipt DeckListUndo? @relation("DeckUndoActor")
+  deletedDecksAsOwner DeckListUndo[] @relation("DeckUndoOwner")
   scanConnectorGrants          ScanConnectorGrant[]
   scannerAgents                ScannerAgent[]
   scannerPairings              ScannerPairing[]
@@ -617,6 +619,22 @@ model Deck {
   @@index([format])
   @@index([bracket])
   @@index([folderId])
+}
+
+model DeckListUndo {
+  actorId   String @id
+  actor     User @relation("DeckUndoActor", fields: [actorId], references: [id], onDelete: Cascade)
+  ownerId   String
+  owner     User @relation("DeckUndoOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  token     String @unique
+  name      String
+  expiresAt DateTime
+  deck      Json
+  cards     Json
+  tags      Json
+  bundles   Json
+
+  @@index([ownerId])
 }
 
 model DeckTag {

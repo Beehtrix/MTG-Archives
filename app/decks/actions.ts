@@ -2,6 +2,7 @@
 import { bulkReservations } from "@/lib/bulk-cleanup-service";
 import { selectedDeckStock } from "@/lib/deck-committed-printings";
 
+import { captureDeckList, DeckUndoConflict, restoreDeckList } from "@/lib/deck-list-undo";
 import { addDeckPrinting } from "@/lib/deck-add-printing";
 
 import { commitInventoryToDeckRow, deckMoveAuditMetadata, rejectLeagueInventoryCommitment } from "@/lib/deck-commit-row";
@@ -448,8 +449,9 @@ export async function deleteDeck(fd: FormData) {
   if (adminMode && deck.ownerUserId !== user.id) {
     console.info("admin_delete_deck", { deckId, changedByUserId: user.id });
   }
-  await prisma.$transaction(async (tx) => {
+  const undoToken = await prisma.$transaction(async (tx) => {
     await lockWritableDeck(tx, deckId, deck.ownerUserId);
+    const token = await captureDeckList(tx, deckId, user.id);
     if (committed.committedQuantity > 0) {
       await returnCommittedInventoryFromDeckTx(tx, {
         actorUserId: user.id,
@@ -478,6 +480,7 @@ export async function deleteDeck(fd: FormData) {
       await tx.inventoryLocation.delete({ where: { id: deckLocation.id } });
     }
     await tx.deck.delete({ where: { id: deckId } });
+    return token;
   });
   revalidatePath("/decks");
   const league = deck.commanderLeagueDeck?.league;
@@ -485,7 +488,26 @@ export async function deleteDeck(fd: FormData) {
     revalidatePath(`/league/${league.id}/decks`);
     redirect(`/league/${league.id}/decks`);
   }
-  redirect("/decks");
+  redirect(undoToken ? '/decks?deletedDeck=' + encodeURIComponent(undoToken) : '/decks');
+}
+
+export async function undoDeckDeletion(fd: FormData) {
+  const user = await requireLogin();
+  const scope = await getAccessScope(user);
+  let deckId: string;
+  try {
+    deckId = await prisma.$transaction(tx => restoreDeckList(tx, user.id, formString(fd, "token"), scope?.mode === "admin"));
+  } catch (error) {
+    // Missing catalog rows and reused IDs are conflicts. The transaction rolls
+    // back the entire restore, including its receipt, on either condition.
+    const constraint = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010"
+      && ["23503", "23505"].includes(String(error.meta?.code));
+    if (error instanceof DeckUndoConflict || constraint) redirect("/decks?deckUndo=unavailable");
+    throw error;
+  }
+  revalidatePath("/decks");
+  revalidatePath('/decks/' + deckId);
+  redirect('/decks/' + deckId);
 }
 
 export async function returnAllCommittedDeckInventory(fd: FormData) {
