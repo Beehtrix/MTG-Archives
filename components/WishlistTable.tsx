@@ -139,9 +139,9 @@ function RowActionMenu({
         {firstManual ? (
           <form action={removeManualWishlistItem}>
             <input type="hidden" name="wishlistItemId" value={firstManual.id} />
-            <button className="block w-full rounded px-3 py-2 text-left text-sm text-red-200 hover:bg-red-950/40">
+            <SubmitButton pendingLabel="Removing..." confirmMessage={`Remove the manual wish for ${row.card.name}?`} className="block w-full rounded px-3 py-2 text-left text-sm text-red-200 hover:bg-red-950/40">
               Remove manual wishlist entry
-            </button>
+            </SubmitButton>
           </form>
         ) : null}
         {firstDeckNeed ? (
@@ -384,6 +384,7 @@ function WishlistDetailDrawer({
                 </SubmitButton>
                 <SubmitButton
                   formAction={removeManualWishlistItem}
+                    confirmMessage={`Remove the manual wish for ${row.card.name}?`}
                   pendingLabel="Removing…"
                   className="rounded border border-red-800 px-3 py-2 text-red-200"
                 >

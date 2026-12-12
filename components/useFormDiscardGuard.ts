@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "./feedback/confirmAction";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 function formValues(node: HTMLElement | null) {
@@ -30,7 +31,7 @@ export function useFormDiscardGuard(
     return (
       saved.current === null ||
       saved.current === formValues(ref.current) ||
-      window.confirm("Discard unsaved card changes?")
+      confirmAction("Discard unsaved card changes?")
     );
   }
   function afterReset() {

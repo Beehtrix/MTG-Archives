@@ -4,6 +4,7 @@ import { useViewPreference } from "./AccountViewPreferences";
 import { useWorkflowDefaults } from "./WorkflowDefaults";
 import { defaultDeckView } from "@/lib/view-preferences";
 
+import { confirmAction } from "./feedback/confirmAction";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { PersonalCardDetail } from "./PersonalCardDetail";
@@ -761,7 +762,7 @@ export function DeckListEditor({
     const rowIds = [...selected];
     if (!rowIds.length || !canEdit) return;
     if (
-      !window.confirm(
+      !confirmAction(
         `Remove ${rowIds.length} deck entries (${selectedQuantity} total cards) from this deck?${selectedCommittedQuantity ? " Committed copies will return to the selected storage destination." : ""}`,
       )
     )

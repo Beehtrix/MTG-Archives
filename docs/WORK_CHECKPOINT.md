@@ -1,3 +1,7 @@
+## Current - Shared destructive confirmation, December 11, 2026
+
+Laptop branch `feature/1167-shared-confirmations` owns the confirmation portion of #1167. The existing native confirmation behavior is shared across server actions, deck editing, playtest and storage changes. Removing one manual Wishlist entry names the card before submission. The parent remains open for time-limited, conflict-safe undo. PR #1187 covers bulk Wishlist removal and undo. Qualification and individual merge approval are tracked in the issue-linked PR.
+
 ## Current - PostgreSQL recovery CI setup, December 11, 2026
 
 Laptop branch `fix/1210-ci-postgres-client` owns #1210. Two #1208 recovery-job attempts failed before the drill on an unrelated APT index. The recovery and import jobs check all three PostgreSQL 16 client binaries before installing and use the signed Ubuntu archive when installation is necessary. The issue-linked PR records exact-head recovery runs and package setup evidence.

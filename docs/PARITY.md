@@ -20,7 +20,7 @@ public wishlist, deck editor, Card Hunt, Pull, Collector and Trades.
 | Saved per-account display choices | `AccountViewPreferences` and `WorkflowDefaultsProvider` | Columns, card size, layouts, default views | Inventory and Wishlist columns and card sizes, Hunt layout and deck view follow the signed-in viewer. Settings can import previous browser choices. |
 | Finish / foil display | `InventoryBrowser` | Every card surface | Wishlist ignores finish |
 | Price formatting | `money()` in `lib/pricing-analytics.ts` | Everywhere a price shows | Local copies in Wishlist; about 19 inline `toFixed(2)` |
-| Confirm before destructive actions | `SubmitButton` `confirmMessage` | Every delete or irreversible action | `window.confirm` in `DeckWorkspace`, `PlaytestSandbox`, `StorageLayoutFields`; Wishlist remove has no confirm |
+| Confirm before destructive actions | `confirmAction` and `SubmitButton` | Deletes, irreversible changes and discarding edits | Deck, playtest, storage layout and owner Wishlist removal use shared browser confirmation. The conflict-safe undo work remains in #1167. |
 | Undo after a change | in-place undo in `AcquisitionCapture` | Moves and deletes in Inventory, decks, Wishlist, Locations | Only scanning has undo |
 | Loading states | `feedback/BrowseLoading`, `SubmitButton` and `BrowseSubmitButton` | Long-running pages, lookups and actions | Wishlist, public Wishlist, Trades, Locations, Imports, Card Hunt, Collector and Notifications share route loading feedback. Native GET searches and server actions use their corresponding submit controls. |
 | CSV export | `InventoryExportForm`, `/api/inventory/export` | Inventory, Wishlist, trade history, Locations | Only Inventory and decks |

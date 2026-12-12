@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "./feedback/confirmAction";
 import Link from "next/link";
 import {
   type DragEvent,
@@ -394,7 +395,7 @@ export function DeckWorkspace({
     return (
       !editForm.current ||
       editFields() === savedEditFields.current ||
-      window.confirm("Discard unsaved deck changes?")
+      confirmAction("Discard unsaved deck changes?")
     );
   }
   function closeEditor() {

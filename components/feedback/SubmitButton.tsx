@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
+import { confirmAction } from "./confirmAction";
 import { LoadingSpinner } from "./LoadingSpinner";
 
 type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & {
@@ -30,27 +31,14 @@ export function SubmitButton({
       aria-disabled={disabled || pending}
       className={`${minWidthClassName} ${className} disabled:cursor-not-allowed disabled:opacity-60`}
       onClick={(event) => {
-        let resolvedConfirmMessage = confirmMessage;
-        if (resolvedConfirmMessage && confirmSelectionName) {
-          const selection = event.currentTarget.form?.elements.namedItem(
-            confirmSelectionName,
-          );
-          if (selection instanceof HTMLSelectElement) {
-            const selectedLabel = selection.selectedOptions[0]?.text.trim();
-            if (selectedLabel) {
-              resolvedConfirmMessage = resolvedConfirmMessage.replace(
-                "{selection}",
-                selectedLabel,
-              );
-            }
+        if (confirmMessage) {
+          const selection = confirmSelectionName
+            ? event.currentTarget.form?.elements.namedItem(confirmSelectionName) : null;
+          const label = selection instanceof HTMLSelectElement ? selection.selectedOptions[0]?.text.trim() : undefined;
+          if (!confirmAction(confirmMessage, label)) {
+            event.preventDefault();
+            return;
           }
-        }
-        if (
-          resolvedConfirmMessage &&
-          !window.confirm(resolvedConfirmMessage)
-        ) {
-          event.preventDefault();
-          return;
         }
         onClick?.(event);
       }}
