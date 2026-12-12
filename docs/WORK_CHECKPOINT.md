@@ -1,6 +1,6 @@
 ## Current - Pasted Card Hunt face names, December 12, 2026
 
-Sole laptop worker on `fix/1171-hunt-face-names` from `2c596fcc` for #1171. Deck import and Card Hunt share face-name matching for catalog discovery, allocation and confirmation. Validation covers complete names, both faces, identifiers, quantities and owner visibility. Local review and current-head CI are pending. Individual merge approval is required.
+Sole laptop worker on `fix/1171-hunt-face-names` from `2c596fcc` for #1171. Deck import and Card Hunt share face-name matching for catalog discovery, allocation and confirmation. Validation covers complete names, both faces, identifiers, quantities and owner visibility. PR #1245 product 9d6132f5 passed all ten hosted checks. Local PostgreSQL verified both faces and complete rollback across 108 tables. On cumulative b570d662 at widths 1366 and 390, each face and the full name found both copies, asking for both faces left two short, and a partial name found none. The fixture was isolated from the review database. The final PR head requires hosted CI and individual merge approval.
 
 ## Current - Commander League 2027, December 10, 2026
 
