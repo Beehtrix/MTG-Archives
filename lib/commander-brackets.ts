@@ -1,3 +1,4 @@
+import { scryfallCardIdentity } from "./scryfall-card-identity";
 import { prisma } from "./prisma";
 import {
   formatScryfallError,
@@ -121,9 +122,10 @@ function sourceMetadataFromJson(json: unknown, sourceUrl: string) {
 function entryFromScryfallCard(
   card: ScryfallCard,
 ): CommanderBracketSourceEntry {
+  const identity = scryfallCardIdentity(card);
   return {
-    cardName: card.name,
-    oracleId: card.oracle_id ?? null,
+    cardName: identity.name,
+    oracleId: identity.oracleId,
     scryfallId: card.id,
   };
 }

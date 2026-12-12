@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "./feedback/confirmAction";
 import {
   useMemo,
   useReducer,
@@ -785,7 +786,7 @@ export function PlaytestSandbox({
               className={filterButtonClass}
               onClick={() => {
                 if (
-                  window.confirm("Clear this saved playtest and start fresh?")
+                  confirmAction("Clear this saved playtest and start fresh?")
                 )
                   clearSession();
               }}
@@ -798,7 +799,7 @@ export function PlaytestSandbox({
                 className={filterButtonClass}
                 onClick={() => {
                   if (
-                    window.confirm(
+                    confirmAction(
                       "Replace any existing device save with the current playtest?",
                     )
                   ) {

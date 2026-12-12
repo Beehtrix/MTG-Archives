@@ -1,12 +1,9 @@
+import { hasBrowserOrigin } from "./browser-request";
 import { getCurrentUser, isAdminModeEnabled } from "./auth";
 import { isRetryableAcquisitionConflict } from "./acquisition-upload";
 export async function acquisitionActor(request?: Request) {
-  if (request && !["GET", "HEAD"].includes(request.method)) {
-    const origin = request.headers.get("origin");
-    const host = request.headers.get("host");
-    if (!origin || new URL(origin).host !== host)
-      throw new Error("Request origin unavailable");
-  }
+  if (request && !["GET", "HEAD"].includes(request.method) && !hasBrowserOrigin(request))
+    throw new Error("Request origin unavailable");
   const user = await getCurrentUser();
   if (!user) throw new Error("Login required");
   return { userId: user.id, adminMode: await isAdminModeEnabled(user) };

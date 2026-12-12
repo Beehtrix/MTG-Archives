@@ -86,6 +86,4 @@ export function compareTradeValues(
   };
 }
 
-export function formatTradeMoney(value: number) {
-  return `$${value.toFixed(2)}`;
-}
+export { formatMoney as formatTradeMoney } from "./format-money";

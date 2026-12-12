@@ -1,5 +1,6 @@
 import { normalizeInventoryLanguage } from "./inventory-language";
 import { Prisma, PrismaClient } from "@prisma/client";
+import { bulkReservations } from "./bulk-cleanup-service";
 import { importTransaction } from "./import-commit";
 import { recordInventoryAudit } from "./inventory-audit";
 
@@ -10,11 +11,23 @@ export async function undoInventoryImport(
   actingUserId: string,
 ) {
   return importTransaction(db, async (tx) => {
+    // Serialize undos of the same batch. Lock its receipts before reading them.
+    await tx.$queryRaw`SELECT id FROM "ImportBatch" WHERE id = ${batchId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "ImportBatchItem" WHERE "importBatchId" = ${batchId}
+      AND status = 'imported' ORDER BY id FOR UPDATE`;
     const batch = await tx.importBatch.findUnique({
       where: { id: batchId },
       include: { items: { orderBy: { rowNumber: "desc" } } },
     });
     if (!batch) throw new Error("Import batch not found.");
+    // Trade proposals lock these same lots in ID order. Read their holds in a
+    // fresh statement snapshot after the locks are ours, including proposals
+    // that committed while we waited. Keep the locks through the undo writes.
+    const lots = await tx.$queryRaw<{id: string}[]>`SELECT lot.id FROM "InventoryItem" lot
+      WHERE EXISTS (SELECT 1 FROM "ImportBatchItem" i WHERE i."importBatchId" = ${batchId}
+        AND i.status = 'imported' AND i."inventoryItemId" = lot.id)
+      ORDER BY lot.id FOR UPDATE OF lot`;
+    const reserved = await bulkReservations(tx, lots.map(lot => lot.id));
     // Rows can be resolved and committed in separate passes. Undo newest
     // receipts first, with reverse CSV order within a single commit.
     const receipts = await tx.inventoryAuditLog.findMany({
@@ -93,7 +106,10 @@ export async function undoInventoryImport(
             "notes",
             "sourceType",
           ] as const).some((key) => inventory[key] !== receiptAfter[key]));
+      const held = item.inventoryItemId ? reserved.get(item.inventoryItemId) ?? 0 : 0;
+      const wouldConsumeHold = item.beforeQuantity != null && item.beforeQuantity < held;
       if (
+        wouldConsumeHold ||
         !inventory ||
         item.pullId ||
         !item.quantityImported ||
@@ -109,8 +125,9 @@ export async function undoInventoryImport(
           where: { id: item.id },
           data: {
             status: "cannot_undo",
-            message:
-              "Cannot undo safely: inventory changed, is missing, or requires legacy source review. No inventory effects were reversed for this row.",
+            message: wouldConsumeHold
+              ? `Cannot undo this row: active trades hold ${held} ${held === 1 ? "copy" : "copies"} and undo would leave ${item.beforeQuantity}.`
+              : "Cannot undo safely: inventory changed, is missing, or requires legacy source review. No inventory effects were reversed for this row.",
           },
         });
         continue;
@@ -153,5 +170,5 @@ export async function undoInventoryImport(
       data: { status: blocked ? "PARTIALLY_UNDONE" : "UNDONE" },
     });
     return { blocked };
-  });
+  }, Prisma.TransactionIsolationLevel.ReadCommitted);
 }

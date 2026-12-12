@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { ManaCost } from "@/components/mtg/ManaCost";
 import { SetSymbol } from "@/components/mtg/CardSymbols";
+import { ManaCost } from "@/components/mtg/ManaCost";
+import { PrintingPicker } from "./PrintingPicker";
 import {
   cn,
   filterPrimaryButtonClass,
@@ -37,6 +38,7 @@ export function DeckPrintingChooser({
   );
   const [loading, setLoading] = useState(false);
   const requestId = useRef(0);
+  const leagueId = new URL(cardSearchEndpoint, "http://localhost").searchParams.get("leagueId");
   const setOptions = useMemo(
     () => getPrintingSetOptions(results, cardName),
     [cardName, results],
@@ -129,44 +131,14 @@ export function DeckPrintingChooser({
           </select>
         </label>
       ) : null}
-      <div className="max-h-56 space-y-2 overflow-auto">
-        {visibleResults.map((result) => (
-          <button
-            key={result.cardId}
-            type="button"
-            onClick={() => onSelect(result)}
-            className={`w-full rounded border p-2 text-left text-sm ${
-              selectedCardId === result.cardId
-                ? "border-sky-500 bg-sky-950/30"
-                : showOwnership && result.ownedExactQuantity > 0
-                  ? "border-emerald-800 bg-emerald-950/20"
-                  : "border-zinc-800"
-            }`}
-          >
-            <span className="flex flex-wrap items-center gap-2">
-              <strong>{result.name}</strong>
-              <ManaCost value={result.manaCost} />
-              <SetSymbol
-                setCode={result.setCode}
-                setName={result.setName}
-                rarity={result.rarity}
-              />
-            </span>
-            <span className="block text-xs text-zinc-400">
-              {result.typeLine} · {result.setName} ·{" "}
-              {result.setCode.toUpperCase()} #{result.collectorNumber} ·{" "}
-              {result.rarity} · {result.priceLabel}
-            </span>
-            {showOwnership ? (
-              <span className="block text-xs text-zinc-300">
-                Owned exact {result.ownedExactQuantity} · Owned other printing{" "}
-                {result.ownedOtherPrintingQuantity}
-                {result.locationSummary ? ` · ${result.locationSummary}` : ""}
-              </span>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      <PrintingPicker label="Deck printings" selectedKey={selectedCardId} onChoose={onSelect} filterSets={false}
+        stock={leagueId ? { scope: "pool", leagueId } : { scope: "personal" }}
+        options={visibleResults.map(result => ({
+          key: result.cardId, cardId: result.cardId, item: result, name: result.name,
+          setCode: result.setCode, number: result.collectorNumber, image: result.imageUri,
+          details: <><ManaCost value={result.manaCost} /> <SetSymbol setCode={result.setCode} setName={result.setName} rarity={result.rarity} /> {result.typeLine} · {result.setName} · {result.rarity} · {result.priceLabel}
+            {showOwnership && <> · {result.ownedOtherPrintingQuantity} owned in other printings {result.locationSummary}</>}</>,
+        }))} />
     </div>
   );
 }

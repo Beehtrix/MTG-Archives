@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { SubmitButton } from "./feedback/SubmitButton";
 import { useRouter } from "next/navigation";
 import { filterPrimaryButtonClass, filterSelectClass } from "./filterStyles";
 
@@ -9,7 +10,7 @@ export function ZeroQuantityCleanupForm({ action, disabled }: {
   disabled: boolean;
 }) {
   const router = useRouter();
-  const [result, submit, pending] = useActionState(async (_previous: string, form: FormData) => {
+  const [result, submit] = useActionState(async (_previous: string, form: FormData) => {
     try {
       const removed = await action(form);
       return `Removed ${removed} zero-quantity ${removed === 1 ? "row" : "rows"}.`;
@@ -24,9 +25,9 @@ export function ZeroQuantityCleanupForm({ action, disabled }: {
       <input name="reason" defaultValue="Admin cleanup of zero-quantity inventory items."
         className={`${filterSelectClass} mt-1 w-full`} />
     </label>
-    <button type="submit" className={filterPrimaryButtonClass} disabled={disabled || pending}>
-      {pending ? "Cleaning up…" : "Clean up zero-quantity inventory items"}
-    </button>
+    <SubmitButton pendingLabel="Cleaning up…" className={filterPrimaryButtonClass} disabled={disabled}>
+      Clean up zero-quantity inventory items
+    </SubmitButton>
     {result && <p role="status" className="w-full text-sm">{result}</p>}
   </form>;
 }

@@ -44,13 +44,13 @@ for (const width of [1366, 390, 320]) {
       await page
         .getByText("Add a manual wishlist card", { exact: true })
         .click();
-      const search = page.getByRole("textbox", {
+      const search = page.getByRole("combobox", {
         name: "Card search",
         exact: true,
       });
       let requests = 0;
       page.on("request", (request) => {
-        if (request.url().includes("/api/decks/card-search?")) requests++;
+        if (request.url().includes("/api/cards/search?")) requests++;
       });
       await search.fill(tag);
       await search.press("Enter");
@@ -64,14 +64,14 @@ for (const width of [1366, 390, 320]) {
         .click();
       await expect.poll(() => requests).toBe(2);
       await expect(search).toBeEditable();
-      await page.route("**/api/decks/card-search?**", (route) =>
+      await page.route("**/api/cards/search?**", (route) =>
         route.fulfill({ status: 503, json: { error: "Unavailable" } }),
       );
-      await search.press("Enter");
+      await page.getByRole("button", { name: "Search local", exact: true }).click();
       await expect(
         page
           .getByRole("status")
-          .filter({ hasText: "Search unavailable. Please try again." }),
+          .filter({ hasText: "Card search unavailable. Try again." }),
       ).toBeVisible();
       await expect(search).toBeEditable();
 

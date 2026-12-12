@@ -138,11 +138,12 @@ export async function getUnreadNotificationCount(recipientUserId: string) {
   });
 }
 
-export async function listNotifications(recipientUserId: string, limit = 100) {
+export async function listNotifications(recipientUserId: string, limit = 100, skip = 0) {
   return prisma.notification.findMany({
     where: { recipientUserId },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: Math.min(Math.max(limit, 1), 100),
+    skip,
     include: {
       actorUser: {
         select: { id: true, displayName: true, username: true },

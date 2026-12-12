@@ -1,17 +1,15 @@
+import { readInventoryGroupPage } from "@/lib/read-inventory-group-page";
 import type { InventoryRow } from "@/components/InventoryBrowser";
 import { inventoryRowFacts } from "@/lib/inventory-row-facts";
-import { enrichInventoryGroupsForFactSort } from "@/lib/inventory-sort-enrichment";
 import { selectInventoryCardPrice } from "@/lib/inventory-price";
-import { inventorySortMetadataSelect } from "@/lib/inventory-sort-metadata";
-import { inventoryPageScopeWhere, prepareInventoryPageGroups } from "@/lib/inventory-page-groups";
+import { inventoryPageScopeWhere } from "@/lib/inventory-page-groups";
 import type { LeagueInventoryScope } from "./league-inventory-scope";
-import { DefaultCollectionVisibility, type Prisma } from "@prisma/client";
+import { DefaultCollectionVisibility } from "@prisma/client";
 import type { CurrentUser } from "./auth";
 import { prisma } from "@/lib/prisma";
 import {
   getInventoryExactPrintings,
   getInventoryGroupedByCard,
-  rollupInventoryPrintingGroups,
   orderInventoryItemsByPageGroups,
 } from "@/lib/inventory-locations";
 import { getManaFacesForDto } from "@/lib/mtg/mana-display";
@@ -24,10 +22,6 @@ import {
   parseInventoryFilters,
 } from "@/lib/inventory-filters";
 import { constrainInventoryWhereToScryfallQuery } from "@/lib/inventory-scryfall-query";
-import {
-  enrichInventoryGroupsForLocationSort,
-  isInventoryLocationSort,
-} from "@/lib/inventory-sort";
 import {
   buildRelatedCardMetadataByScryfallId,
   enrichAllPartsWithLocalCardMetadata,
@@ -77,6 +71,7 @@ function rowsFromDisplayItems({
         locationBreakdown: i.locationBreakdown ?? [
           {
             inventoryItemId: i.id,
+            updatedAt: i.updatedAt ? new Date(i.updatedAt).toISOString() : undefined,
             locationId: i.locationId ?? null,
             name: i.location?.name ?? "Unassigned",
             section: i.locationSection ?? null,
@@ -219,73 +214,18 @@ export async function readInventoryList(params: URLSearchParams, user: CurrentUs
   const where = season ? { AND: [season.where, scryfallConstraint.where] } : scryfallConstraint.where;
 
   const rollupPrinting = displayMode === "exact" && !adminModeActive && !season;
-  const exactGroupBy = {
-    by: [
-      "currentOwnerId",
-      "cardId",
-      "foilStatus",
-      "condition",
-      "language",
-    ],
-    where,
-    _sum: { quantity: true as const },
-    _count: { _all: true as const },
-    orderBy: [
-      { cardId: "asc" },
-      { currentOwnerId: "asc" },
-      { foilStatus: "asc" },
-      { condition: "asc" },
-      { language: "asc" },
-    ],
-  } satisfies Prisma.InventoryItemGroupByArgs;
-  const groupedGroupBy = {
-    by: ["cardId", "foilStatus"],
-    where,
-    _sum: { quantity: true as const },
-    _count: { _all: true as const },
-    orderBy: [{ cardId: "asc" }],
-  } satisfies Prisma.InventoryItemGroupByArgs;
-  const [allGroups, ownerUsers] = await Promise.all([
-    displayMode === "grouped" || rollupPrinting
-      ? prisma.inventoryItem.groupBy(groupedGroupBy)
-      : prisma.inventoryItem.groupBy(exactGroupBy),
+  const [pageData, ownerUsers] = await Promise.all([
+    readInventoryGroupPage(prisma, {
+      where, filters, displayMode,
+      grouping: rollupPrinting ? "printing" : "owner", sort: sortField, direction: sortDirection,
+      skip: (page - 1) * pageSize, take: pageSize, preferredProvider: user.preferredPriceProvider,
+    }),
     prisma.user.findMany({
       where: { isActive: true, ...(season ? { id: { in: season.members.map(m => m.userId) } } : {}) }, orderBy: { createdAt: "asc" },
       select: { playerId: true, inventoryDefaultVisibility: true },
     }),
   ]);
-  const inventoryGroupFields =
-    displayMode === "grouped" || rollupPrinting
-      ? ["cardId", "foilStatus"]
-      : ["currentOwnerId", "cardId", "foilStatus", "condition", "language"];
-  const printingGroups = rollupPrinting
-    ? rollupInventoryPrintingGroups(allGroups)
-    : allGroups;
-  const locationSortableGroups = isInventoryLocationSort(sortField)
-    ? await enrichInventoryGroupsForLocationSort(
-        prisma,
-        printingGroups,
-        where,
-        inventoryGroupFields,
-      )
-    : printingGroups;
-  const sortableGroups = await enrichInventoryGroupsForFactSort(prisma, locationSortableGroups, where, inventoryGroupFields, String(sortField));
-  const cardSortData = await prisma.card.findMany({
-    where: {
-      id: {
-        in: Array.from(new Set(sortableGroups.map((group) => group.cardId))),
-      },
-    },
-    select: inventorySortMetadataSelect(sortField, filters),
-  });
-  const cardSortById = new Map(cardSortData.map((card) => [card.id, card]));
-  const groupMatchesClientSafeFilters = (group: any) =>
-    inventoryCardMatchesPostFilters(cardSortById.get(group.cardId), filters, group.foilStatus);
-  const filteredPrintingGroups = sortableGroups.filter(
-    groupMatchesClientSafeFilters,
-  );
-  const { filteredGroups, sortedGroups } = prepareInventoryPageGroups(filteredPrintingGroups, cardSortById, displayMode, sortField, sortDirection, user.preferredPriceProvider);
-  const pageGroups = sortedGroups.slice((page - 1) * pageSize, page * pageSize);
+  const pageGroups = pageData.groups;
   const pageGroupWhere = { AND: [where, inventoryPageScopeWhere(pageGroups, displayMode, rollupPrinting)] };
 
   const items = pageGroups.length
@@ -319,7 +259,7 @@ export async function readInventoryList(params: URLSearchParams, user: CurrentUs
   const displayItems = displayMode === "grouped" ? groupedItems : exactItems;
   const relatedCardsByScryfallId =
     await buildRelatedCardMetadataByScryfallId(displayItems);
-  const totalMatchingCount = filteredGroups.length;
+  const totalMatchingCount = pageData.totalGroups;
   const totalPages = Math.max(1, Math.ceil(totalMatchingCount / pageSize));
   const rows = rowsFromDisplayItems({
       displayItems,
@@ -355,7 +295,7 @@ export async function readInventoryList(params: URLSearchParams, user: CurrentUs
       canWish: stock.some(item => item.currentOwnerId !== user.playerId) } };
   }) : rows;
   return {
-    rows: scopedRows, displayMode, sortField, sortDirection, totalMatchingCards: filteredPrintingGroups.reduce((sum, g) => sum + (g._sum?.quantity ?? 0), 0),
+    rows: scopedRows, displayMode, sortField, sortDirection, totalMatchingCards: pageData.totalCopies,
     page,
     pageSize,
     totalMatchingCount,

@@ -1,3 +1,6 @@
+import { BrowseSubmitButton } from "@/components/feedback/BrowseSubmitButton";
+import { listPageSize } from "@/lib/list-browse";
+import { formatMoney } from "@/lib/format-money";
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
@@ -5,11 +8,15 @@ import { Nav } from "@/components/Nav";
 import { MemberWishlist } from "@/components/MemberWishlist";
 import { SetCompletionWishlist } from "@/components/SetCompletionWishlist";
 import { WishlistSearchAdd } from "@/components/WishlistSearchAdd";
-import { WishlistTable } from "@/components/WishlistTable";
+import { WishlistCardSizeField, WishlistTable } from "@/components/WishlistTable";
 import { normalizeCollectionCardSize } from "@/components/cardGrid";
 import { requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getWishlistView, type WishlistGroup } from "@/lib/wishlist";
+import { listExportHref } from "@/lib/list-csv";
+import { filterWishlistGroups } from "@/lib/wishlist-filter";
+import { InventoryQuickCardNameSearch } from "@/components/InventoryQuickCardNameSearch";
+import { orderedWishes, ownerWishOrder, wishlistPagination } from "@/lib/owner-wishlist-sort";
+import { getWishlistView } from "@/lib/wishlist";
 import {
   cn,
   filterButtonClass,
@@ -19,26 +26,6 @@ import {
   filterSelectClass,
 } from "@/components/filterStyles";
 
-function money(value: number | null) {
-  return value === null ? "—" : `$${value.toFixed(2)}`;
-}
-
-function asNumber(value: string | undefined, fallback: number) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function textIncludes(value: unknown, query: string) {
-  return String(value || "")
-    .toLowerCase()
-    .includes(query);
-}
-
-function colorIdentityLabel(value: unknown) {
-  if (Array.isArray(value)) return value.join("").toLowerCase();
-  return String(value || "").toLowerCase();
-}
-
 const wishlistReasons = [
   { value: "combined", label: "Combined", href: "/wishlist" },
   { value: "decks", label: "Deck needs", href: "/wishlist?reason=decks" },
@@ -46,71 +33,6 @@ const wishlistReasons = [
   { value: "sets", label: "Set Completion", href: "/wishlist?reason=sets" },
   { value: "manual", label: "Manual wishes", href: "/wishlist?reason=manual" },
 ] as const;
-
-function sourceMatches(group: WishlistGroup, source: string) {
-  if (!source) return true;
-  return group.sourceLabel.toLowerCase() === source.toLowerCase();
-}
-
-function priorityMatches(group: WishlistGroup, priority: string) {
-  if (!priority) return true;
-  return group.sources.manual.some((item) =>
-    textIncludes(item.priority, priority.toLowerCase()),
-  );
-}
-
-function rangeMatches(
-  value: number | null | undefined,
-  min: string,
-  max: string,
-) {
-  const numeric = value ?? null;
-  if (numeric === null) return !min && !max;
-  if (min && numeric < Number(min)) return false;
-  if (max && numeric > Number(max)) return false;
-  return true;
-}
-
-function sortGroups(groups: WishlistGroup[], sort: string) {
-  return [...groups].sort((a, b) => {
-    switch (sort) {
-      case "name":
-        return a.card.name.localeCompare(b.card.name);
-      case "manual":
-        return b.manualQuantity - a.manualQuantity;
-      case "deck":
-        return b.deckQuantity - a.deckQuantity;
-      case "available":
-        return b.readyQuantity - a.readyQuantity;
-      case "missing":
-        return b.getQuantity - a.getQuantity;
-      case "price":
-        return (b.estimatedGetCost ?? -1) - (a.estimatedGetCost ?? -1);
-      case "priority":
-        return (a.sources.manual[0]?.priority || "zzz").localeCompare(
-          b.sources.manual[0]?.priority || "zzz",
-        );
-      case "source":
-        return a.sourceLabel.localeCompare(b.sourceLabel);
-      case "deckName":
-        return (a.sources.decks[0]?.deckName || "").localeCompare(
-          b.sources.decks[0]?.deckName || "",
-        );
-      case "rarity":
-        return a.card.rarity.localeCompare(b.card.rarity);
-      case "set":
-        return a.card.setCode.localeCompare(b.card.setCode);
-      case "mana":
-        return (a.card.manaValue ?? 0) - (b.card.manaValue ?? 0);
-      case "need":
-      default:
-        return (
-          b.needQuantity - a.needQuantity ||
-          a.card.name.localeCompare(b.card.name)
-        );
-    }
-  });
-}
 
 export default async function WishlistPage({
   searchParams,
@@ -157,82 +79,36 @@ export default async function WishlistPage({
       </section>
     </>
   );
+  const pageSize = listPageSize(params.pageSize, user.listPageSize ?? 25);
   if (reason === "members" || reason === "sets") {
     return (
       <main className="task-workspace space-y-6 p-4 sm:p-8">
         {heading}
         {reason === "members"
-          ? <MemberWishlist ownerUserId={user.id} viewerPlayerId={user.playerId} page={params.memberPage} />
-          : <SetCompletionWishlist ownerUserId={user.id} page={params.setPage} />}
+          ? <MemberWishlist ownerUserId={user.id} viewerPlayerId={user.playerId} page={params.memberPage} size={pageSize} />
+          : <SetCompletionWishlist ownerUserId={user.id} page={params.setPage} size={pageSize} />}
       </main>
     );
   }
-  const q = (params.q || "").trim().toLowerCase();
   const source = params.source || "";
-  const deck = (params.deck || "").trim().toLowerCase();
-  const priority = (params.priority || "").trim().toLowerCase();
-  const set = (params.set || "").trim().toLowerCase();
-  const rarity = (params.rarity || "").trim().toLowerCase();
-  const color = (params.color || "").trim().toLowerCase();
-  const type = (params.type || "").trim().toLowerCase();
-  const finish = (params.finish || "").trim().toLowerCase();
   const sort = params.sort || "need";
   const viewMode = params.viewMode;
   const cardSize = normalizeCollectionCardSize(params.cardSize);
-  const pageSize = Math.min(100, asNumber(params.pageSize, 25));
-  const page = Math.max(1, asNumber(params.page, 1));
-  const view = await getWishlistView(prisma, user.id, user.playerId, reason);
+  const { page } = wishlistPagination(params);
+  const [view, removal] = await Promise.all([
+    getWishlistView(prisma, user.id, user.playerId, reason),
+    prisma.$queryRaw<{ token: string; count: number; remainingMs: number }[]>`
+      SELECT token, jsonb_array_length(items) AS count,
+        (1000 * extract(epoch FROM ("expiresAt" - clock_timestamp())))::integer AS "remainingMs"
+      FROM "WishlistRemoval" WHERE "ownerUserId" = ${user.id} AND "expiresAt" > clock_timestamp()`,
+  ]);
 
-  let groups = view.groups.filter(
-    (group) =>
-      (availability !== "available" || group.readyQuantity > 0) &&
-      (availability !== "missing" || group.getQuantity > 0),
-  );
-  if (q) {
-    groups = groups.filter(
-      (group) =>
-        textIncludes(group.card.name, q) ||
-        textIncludes(group.card.typeLine, q) ||
-        textIncludes(group.card.oracleText, q) ||
-        textIncludes(group.card.setCode, q) ||
-        textIncludes(group.card.setName, q) ||
-        group.sources.decks.some((need) => textIncludes(need.deckName, q)) ||
-        group.sources.manual.some((item) => textIncludes(item.notes, q)),
-    );
-  }
-  groups = groups.filter(
-    (group) =>
-      sourceMatches(group, source) &&
-      (!deck ||
-        group.sources.decks.some((need) =>
-          textIncludes(need.deckName, deck),
-        )) &&
-      (!params.missingOnly || group.getQuantity > 0) &&
-      (!params.availableToCommit || group.readyQuantity > 0) &&
-      priorityMatches(group, priority) &&
-      (!set ||
-        textIncludes(group.card.setCode, set) ||
-        textIncludes(group.card.setName, set)) &&
-      (!rarity || textIncludes(group.card.rarity, rarity)) &&
-      (!color ||
-        colorIdentityLabel(group.card.colorIdentity).includes(color)) &&
-      (!type || textIncludes(group.card.typeLine, type)) &&
-      (!finish ||
-        group.sources.manual.some((item) =>
-          textIncludes(item.desiredFinish, finish),
-        )) &&
-      rangeMatches(
-        group.card.manaValue ?? null,
-        params.manaMin || "",
-        params.manaMax || "",
-      ) &&
-      rangeMatches(
-        group.estimatedPrice,
-        params.priceMin || "",
-        params.priceMax || "",
-      ),
-  );
-  groups = sortGroups(groups, sort);
+  // Reuse this request's owner-scoped projection for autocomplete. Keep the
+  // other filters active when replacing an existing card-name search.
+  const searchGroups = filterWishlistGroups(view.groups, { ...params, cardName: undefined });
+  const suggestionNames = [...new Set(searchGroups.map(group => group.card.name))].sort((a, b) => a.localeCompare(b));
+  const matching = params.cardName ? filterWishlistGroups(searchGroups, { cardName: params.cardName }) : searchGroups;
+  const groups = orderedWishes(matching, sort, params.sortDir);
   const totalRows = groups.length;
   const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -243,6 +119,9 @@ export default async function WishlistPage({
 
   return (
     <main className="space-y-6 p-4 sm:p-8">
+      {params.undo === "restored" && <p role="status">Wishlist removal undone.</p>}
+      {params.undo === "conflict" && <p role="alert">A removed printing was added again. Its current wish has been preserved.</p>}
+      {params.undo === "expired" && <p role="status">This removal is no longer available to undo.</p>}
       {heading}
       <h2 className="text-xl font-semibold">
         {reason === "combined" ? "Manual wishes and deck needs" : selectedReason.label}
@@ -280,11 +159,13 @@ export default async function WishlistPage({
             Estimated cost to get
           </div>
           <div className="text-2xl font-semibold text-emerald-100">
-            {money(view.summary.estimatedGetCost)}
+            {formatMoney(view.summary.estimatedGetCost)}
           </div>
         </div>
       </section>
 
+      <InventoryQuickCardNameSearch actionPath="/wishlist" params={params}
+        suggestionNames={suggestionNames} />
       <form className="space-y-3 rounded border border-zinc-800 p-4">
         <input type="hidden" name="reason" value={reason} />
         <div className="flex flex-wrap items-end gap-3">
@@ -299,8 +180,11 @@ export default async function WishlistPage({
           </label>
           <label className={filterFieldClass}>
             Availability
+            {params.cardName && <input type="hidden" name="cardName" value={params.cardName} />}
+            {params.browse && <input type="hidden" name="browse" value={params.browse} />}
+            {params.sortDir && <input type="hidden" name="sortDir" value={params.sortDir} />}
             {viewMode && <input type="hidden" name="viewMode" value={viewMode} />}
-            <input type="hidden" name="cardSize" value={cardSize} />
+            <WishlistCardSizeField />
             <select
               name="tab"
               defaultValue={availability}
@@ -315,39 +199,31 @@ export default async function WishlistPage({
             Sort
             <select
               name="sort"
-              defaultValue={sort}
+              defaultValue={ownerWishOrder(sort).field}
               className={cn(filterSelectClass, "mt-1 block")}
             >
-              <option value="need">Need quantity</option>
-              <option value="name">Card name</option>
-              <option value="manual">Manual quantity</option>
-              <option value="deck">Deck-needed quantity</option>
+              <option value="wantedQty">Need quantity</option>
+              <option value="cardName">Card name</option>
+              <option value="manualQty">Manual quantity</option>
+              <option value="deckNeededQty">Deck-needed quantity</option>
               <option value="available">Ready quantity</option>
               <option value="missing">Get quantity</option>
               <option value="price">Price</option>
               <option value="priority">Priority</option>
               <option value="source">Source</option>
-              <option value="deckName">Deck name</option>
+              <option value="decks">Deck name</option>
               <option value="rarity">Rarity</option>
               <option value="set">Set</option>
-              <option value="mana">Mana value</option>
+              <option value="manaCost">Mana value</option>
+              <option value="typeLine">Type line</option>
+              <option value="colorIdentity">Color identity</option>
+              <option value="notes">Notes</option>
             </select>
           </label>
-          <label className={filterFieldClass}>
-            Page size
-            <select
-              name="pageSize"
-              defaultValue={pageSize}
-              className={cn(filterSelectClass, "mt-1 block")}
-            >
-              <option value="10">10</option>
-              <option value="25">25</option>
-              <option value="50">50</option>
-              <option value="100">100</option>
-            </select>
-          </label>
+          <input type="hidden" name="pageSize" value={pageSize} />
           <input type="hidden" name="page" value="1" />
-          <button className={filterPrimaryButtonClass}>Apply</button>
+          <BrowseSubmitButton className={filterPrimaryButtonClass} pendingLabel="Applying filters...">Apply</BrowseSubmitButton>
+          <a download href={listExportHref("/api/wishlist/export", { ...params, reason, tab: availability })} className={filterButtonClass}>Export filtered CSV</a>
           <a href={selectedReason.href} className={filterButtonClass}>
             Clear Filters
           </a>
@@ -487,7 +363,11 @@ export default async function WishlistPage({
 
       <WishlistTable
         groups={pageGroups}
+        key={JSON.stringify([user.id, reason, availability, Object.entries(params).filter(([name]) =>
+          !["page", "pageSize", "sort", "sortDir", "browse", "cardSize", "viewMode", "reason", "tab"].includes(name)).sort()])}
+        lastRemoval={removal[0]}
         totalRows={totalRows}
+        totalCards={groups.reduce((sum, group) => sum + group.needQuantity, 0)}
         page={safePage}
         pageSize={pageSize}
         cardSize={cardSize}

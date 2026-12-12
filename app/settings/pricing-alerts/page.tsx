@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { ViewerTime } from "@/components/ViewerTime";
 import { AccountSettingsNav } from "@/components/AccountSettingsNav";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -127,6 +128,7 @@ export default async function PricingAlertsPage({
     }),
   ]);
   let sourceStatus: string | null = null;
+  let sourceUpdatedAt: Date | null = null;
   if (preference?.enabled) {
     try {
       const [source] = await queryPricingJson<{ latestEpoch: number | null; ageSeconds: number | null }>(
@@ -142,8 +144,10 @@ export default async function PricingAlertsPage({
       if (source?.latestEpoch == null) {
         sourceStatus = "No prices have arrived for the selected source and currency.";
       } else {
-        const latest = new Date(source.latestEpoch * 1000);
-        sourceStatus = `${(source.ageSeconds ?? 0) >= 72 * 60 * 60 ? "Selected price source is stale. Last update" : "Selected price source last updated"} ${latest.toLocaleString()}. A source outage does not create a movement alert.`;
+        sourceUpdatedAt = new Date(source.latestEpoch * 1000);
+        sourceStatus = (source.ageSeconds ?? 0) >= 72 * 60 * 60
+          ? "Selected price source is stale. Last update"
+          : "Selected price source last updated";
       }
     } catch {
       sourceStatus = "Selected price source status is unavailable. Check Pricing data status.";
@@ -156,7 +160,7 @@ export default async function PricingAlertsPage({
       <section className="space-y-2 rounded border border-zinc-800 bg-zinc-950/60 p-4">
         <h1 className="collection-heading">Price alerts</h1>
         <p className="text-sm text-zinc-400">
-          Get one in-app digest per UTC day when a printing you own crosses your price threshold.
+          The daily digest checks owned copies in one finish. Choose non-foil, foil or etched to get alerts when those copies cross your price threshold.
         </p>
         {saved === "1" ? (
           <p role="status" className="text-emerald-200">
@@ -165,7 +169,7 @@ export default async function PricingAlertsPage({
         ) : null}
         {preference?.lastSentAt ? (
           <p className="text-sm text-zinc-400">
-            Last digest sent {preference.lastSentAt.toLocaleString()}.
+            Last digest sent <ViewerTime value={preference.lastSentAt} />.
           </p>
         ) : null}
         {preference?.lastError ? (
@@ -175,7 +179,7 @@ export default async function PricingAlertsPage({
           </p>
         ) : null}
         {sourceStatus ? (
-          <p className="text-sm text-amber-200" role="status">{sourceStatus}</p>
+          <p className="text-sm text-amber-200" role="status">{sourceStatus}{sourceUpdatedAt && <> <ViewerTime value={sourceUpdatedAt} />. A source outage does not create a movement alert.</>}</p>
         ) : null}
       </section>
       <form
@@ -204,14 +208,16 @@ export default async function PricingAlertsPage({
           </select>
         </label>
         <label className="text-sm">
-          Finish
+          Finish to monitor
           <select
             name="finish"
             defaultValue={preference?.finish ?? "normal"}
             className="mt-1 block w-full rounded border border-zinc-700 bg-zinc-950 p-2"
           >
             {finishes.map((finish) => (
-              <option key={finish}>{finish}</option>
+              <option key={finish} value={finish}>
+                {{ normal: "Non-foil", foil: "Foil", etched: "Etched" }[finish]}
+              </option>
             ))}
           </select>
         </label>
@@ -297,7 +303,7 @@ export default async function PricingAlertsPage({
           recent.map((item) => (
             <p key={item.id} className="text-sm text-zinc-300">
               <span className="text-zinc-500">
-                {item.createdAt.toLocaleString()} ·{" "}
+                <ViewerTime value={item.createdAt} /> ·{" "}
               </span>
               {item.href ? (
                 <a href={item.href} className="text-sky-200 underline">

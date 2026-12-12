@@ -241,7 +241,7 @@ test("inventory release date is sortable and hidden by default", () => {
   for (const source of [inventoryPage, inventoryListRoute, publicCollection]) {
     assert.match(
       source,
-      /(?:publicInventorySortMetadataSelect|inventorySortMetadataSelect)\(/,
+      /readInventoryGroupPage\(/,
     );
     assert.match(
       source,

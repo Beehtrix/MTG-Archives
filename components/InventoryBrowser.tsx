@@ -1,4 +1,10 @@
 "use client";
+import { storageSectionKey } from "@/lib/storage-layout";
+
+import { CardDetailDrawer } from "./CardDetailDrawer";
+import { PersonalCardDetail } from "./PersonalCardDetail";
+import { CatalogCardNameInput } from "./CatalogCardNameInput";
+import { formatMoney } from "@/lib/format-money";
 
 import { LeagueStockActions, type LeagueStockActionsProps } from "./league/LeagueStockActions";
 
@@ -12,12 +18,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
+import { saveListPageSize } from "@/app/list-preferences/actions";
+import { listPageSizes } from "@/lib/list-browse";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CardHunt } from "./CardHunt";
 import { CardHandoffDialog } from "./CardHandoffDialog";
 import { INVENTORY_SORT_FIELDS } from "@/lib/inventory-sort";
 import { PUBLIC_WISHLIST_SORT_FIELDS } from "@/lib/public-wishlist-sort";
 import { inventorySortHref } from "./inventorySortNavigation";
+import { useViewPreference } from "./AccountViewPreferences";
 import { CardViewSwitch, useCardView, useWorkflowDefaults } from "./WorkflowDefaults";
 import { StorageDestinationPicker } from "./StorageDestinationPicker";
 import { InventoryMoveDialog } from "./InventoryMoveDialog";
@@ -26,7 +35,7 @@ import {
 } from "./InventoryWorkspace";
 import { selectInventoryRows } from "@/lib/inventory-selection";
 import type { StorageLocation } from "@/lib/storage-sections";
-import { isVault } from "@/lib/storage-sections";
+import { isVault, remainingDestinationSpace } from "@/lib/storage-sections";
 import { VaultSectionMap } from "./VaultSectionMap";
 import { DeckSection } from "@prisma/client";
 import { deckFormatLabel, deckSectionLabel } from "@/lib/decks";
@@ -58,9 +67,7 @@ import {
   SetSymbol,
 } from "./mtg/CardSymbols";
 import {
-  collectionCardGridClass,
-  normalizeCollectionCardSize,
-  type CollectionCardSize,
+  collectionCardGridClass, normalizeCollectionCardSize, type CollectionCardSize,
 } from "./cardGrid";
 import {
   cn,
@@ -118,6 +125,7 @@ function useInventoryModal(open: boolean, fallbackCardName?: string) {
 }
 
 type InventoryLocationStack = {
+  updatedAt?: string;
   inventoryItemId?: string;
   locationId: string | null;
   name: string;
@@ -164,7 +172,19 @@ type InventoryRelatedPart = {
   collectorNumber?: string | null;
 };
 
+type OwnerWishlistControls = {
+  columns: ColumnDef<InventoryRow>[];
+  defaults: VisibilityState;
+  phoneDefaults: VisibilityState;
+  initialSize: CollectionCardSize;
+  toolbar: React.ReactNode;
+  binderActions: (row: InventoryRow) => React.ReactNode;
+  showDetails: (row: InventoryRow) => void;
+  sortFields: readonly string[];
+};
+
 export type InventoryRow = {
+  ownerWish?: import("@/lib/owner-wishlist-row").OwnerWish;
   leagueStock?: LeagueStockActionsProps["stock"];
   pull?: {quantity:number;location?:string;destination?:string};
   wishlist?: { category: string; categoryLabel: string; printing: string; finish: string };
@@ -445,6 +465,11 @@ function inventoryRowControlName(row: InventoryRow) {
     row.language,
     row.currentOwner,
   ].filter(Boolean).join(", ");
+}
+
+function skippedProtectedMessage(count = 0) {
+  if (!count) return "";
+  return ` Skipped ${count} deck-committed or trade-reserved ${count === 1 ? "stack" : "stacks"}.`;
 }
 
 function selectionEntryLabel(count: number) {
@@ -914,16 +939,6 @@ function priceHistoryFinish(foilStatus?: string) {
   return "normal";
 }
 
-function formatHistoryMoney(
-  value: number | null | undefined,
-  currency = "USD",
-) {
-  if (value === null || value === undefined || !Number.isFinite(value))
-    return "-";
-  const prefix = currency === "USD" ? "$" : `${currency} `;
-  return `${prefix}${value.toFixed(2)}`;
-}
-
 function formatHistoryChange(
   change: CardPriceHistoryResponse["change"],
   currency: string,
@@ -932,7 +947,7 @@ function formatHistoryChange(
   const sign = change.absolute > 0 ? "+" : "";
   const percent =
     change.percent === null ? "" : ` (${sign}${change.percent.toFixed(1)}%)`;
-  return `${sign}${formatHistoryMoney(change.absolute, currency)}${percent}`;
+  return `${sign}${formatMoney(change.absolute, currency)}${percent}`;
 }
 
 function CardPriceHistoryPanel({
@@ -1040,7 +1055,7 @@ function CardPriceHistoryPanel({
                 <div className="rounded border border-[var(--app-border)] bg-[var(--app-surface-2)] p-2">
                   <div className="text-xs uppercase app-muted">Current</div>
                   <div className="font-semibold">
-                    {formatHistoryMoney(
+                    {formatMoney(
                       history.change.current,
                       history.currency,
                     )}
@@ -1049,7 +1064,7 @@ function CardPriceHistoryPanel({
                 <div className="rounded border border-[var(--app-border)] bg-[var(--app-surface-2)] p-2">
                   <div className="text-xs uppercase app-muted">Start</div>
                   <div className="font-semibold">
-                    {formatHistoryMoney(history.change.start, history.currency)}
+                    {formatMoney(history.change.start, history.currency)}
                   </div>
                 </div>
                 <div className="rounded border border-[var(--app-border)] bg-[var(--app-surface-2)] p-2">
@@ -1067,7 +1082,7 @@ function CardPriceHistoryPanel({
                   >
                     <span className="app-muted">{point.observedDate}</span>
                     <span className="font-medium">
-                      {formatHistoryMoney(point.price, history.currency)}
+                      {formatMoney(point.price, history.currency)}
                     </span>
                   </div>
                 ))}
@@ -1225,6 +1240,7 @@ function CardDetail({
   onGive,
   canHunt,
   showPricing,
+  personalDetails,
 }: {
   row: InventoryRow;
   onClose: () => void;
@@ -1239,8 +1255,8 @@ function CardDetail({
   onGive?: () => void;
   canHunt: boolean;
   showPricing: boolean;
+  personalDetails: boolean;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const huntButton = useRef<HTMLButtonElement>(null);
   const huntHeading = useRef<HTMLHeadingElement>(null);
   const [huntOpen, setHuntOpen] = useState(false);
@@ -1281,19 +1297,6 @@ function CardDetail({
       setWishlistError("Could not save your wishlist. Please try again.");
     }
   }
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const opener = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    dialog.showModal();
-    document.body.style.overflow = "hidden";
-    return () => {
-      dialog.close();
-      document.body.style.overflow = previousOverflow;
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
   const legalities = row.legalities || {};
   const cardFaces = normalizeCardFaces(row);
   const topLevelOracleParagraphs = oracleParagraphs(row.oracleText);
@@ -1308,7 +1311,7 @@ function CardDetail({
     : row.foilStatus || (row.foil ? "FOIL" : "NONFOIL"));
   const priceLabel = mixedFinishes
     ? "Varies by finish"
-    : row.preferredPriceLabel || row.priceUsd || row.priceUsdFoil || row.priceUsdEtched || "-";
+    : row.preferredPriceLabel || formatMoney(Number(row.priceUsd || row.priceUsdFoil || row.priceUsdEtched || NaN));
   const legalityFormats = [
     ["Standard", legalities.standard],
     ["Pioneer", legalities.pioneer],
@@ -1327,26 +1330,8 @@ function CardDetail({
     row.drawerLocationBreakdown ?? row.locationBreakdown ?? [];
   const tradeWishlistTargets = row.tradeWishlistTargets ?? [];
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={huntOpen ? huntTitleId : titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        closeView();
-      }}
-      onClick={(event) => {
-        if (event.target !== event.currentTarget) return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        if (
-          event.clientX < rect.left ||
-          event.clientX > rect.right ||
-          event.clientY < rect.top ||
-          event.clientY > rect.bottom
-        )
-          closeView();
-      }}
-      className="inventory-card-detail fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-2xl overflow-y-auto border-0 border-l border-[var(--app-border)] bg-[var(--app-bg)] p-4 text-[var(--app-text)] backdrop:bg-black/50"
-    >
+    <CardDetailDrawer label={huntOpen ? "Find available copies of " + row.cardName : row.cardName}
+      onClose={closeView} className="inventory-card-detail">
       {huntOpen && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1549,6 +1534,10 @@ function CardDetail({
       <div className="grid gap-4 md:grid-cols-[240px_1fr]">
         <aside className="space-y-3 text-sm">
           <CardImageFlipper row={row} />
+          {personalDetails && <PersonalCardDetail target={{
+            name: row.cardName, cardId: row.displayMode === "grouped" ? undefined : row.cardId,
+            finish: row.displayMode === "grouped" || mixedFinishes ? undefined : row.foilStatus,
+          }} />}
           <MeldPartnerLink row={row} />
           <InventoryDetailPanel
             row={row}
@@ -1695,12 +1684,12 @@ function CardDetail({
         </div>
       </div>
       </div>
-    </dialog>
+    </CardDetailDrawer>
   );
 }
 
 export function InventoryCardDetails({ row, onClose }: { row: InventoryRow; onClose: () => void }) {
-  return <CardDetail row={row} onClose={onClose} capabilities={READ_ONLY_CAPABILITIES} deckTargets={[]} canHunt={false} showPricing={false} />;
+  return <CardDetail row={row} onClose={onClose} capabilities={READ_ONLY_CAPABILITIES} deckTargets={[]} canHunt={false} showPricing={false} personalDetails />;
 }
 
 // Public browsing omits private storage. Keep that default stable so the
@@ -1747,8 +1736,10 @@ export function InventoryBrowser({
   huntOwnerId,
   handoffActorUserId,
   collectionKind = "inventory",
+  ownerWishlist,
 }: {
   collectionKind?: "inventory" | "wishlist";
+  ownerWishlist?: OwnerWishlistControls;
   rows: InventoryRow[];
   storageLocations?: StorageLocation[];
   players: PickRef[];
@@ -1780,6 +1771,8 @@ export function InventoryBrowser({
         movedEntries: number;
         movedCards: number;
         skippedEntries: number;
+        protectedEntries?: number;
+        skippedOwnerCopies?: number;
         destinationLocationName: string;
         sourceLocationName?: string;
         refreshedLocations?: StorageLocation[];
@@ -1790,7 +1783,9 @@ export function InventoryBrowser({
     | {
         success: true;
         deletedEntries: number;
+        protectedEntries?: number;
         deletedCards: number;
+        undoAvailable?: boolean;
         scope: "selected" | "matching" | "location";
         locationName?: string;
       }
@@ -1806,8 +1801,8 @@ export function InventoryBrowser({
       }
     | { success: false; message: string }
   >;
-  onSplitInventoryStack?: (formData: FormData) => Promise<void>;
-  onSaveEdit?: (formData: FormData) => Promise<void>;
+  onSplitInventoryStack?: (formData: FormData) => Promise<void | { error: string }>;
+  onSaveEdit?: (formData: FormData) => Promise<void | { error: string }>;
   onSearchPrintings?: (formData: FormData) => Promise<ScryfallResult[]>;
   onDeleteInventoryItem?: (formData: FormData) => Promise<void>;
   onAddTradeWishlist?: (formData: FormData) => Promise<void>;
@@ -1818,7 +1813,10 @@ export function InventoryBrowser({
   handoffActorUserId?: string;
 }) {
   const wishlistMode = collectionKind === "wishlist";
-  const sortableFields: readonly string[] = wishlistMode ? PUBLIC_WISHLIST_SORT_FIELDS : INVENTORY_SORT_FIELDS;
+  const wishEditor = wishlistMode && uiMode === "owner-editable" ? ownerWishlist : undefined;
+  const sizeStorageKey = wishEditor ? "wishlistCardSize" : "inventoryCardSize";
+  const columnsStorageKey = wishEditor ? "wishlistColumns" : "inventoryColumns";
+  const sortableFields: readonly string[] = wishEditor?.sortFields ?? (wishlistMode ? PUBLIC_WISHLIST_SORT_FIELDS : INVENTORY_SORT_FIELDS);
   const router = useRouter();
   const [sorting, setSorting] = useState<SortingState>(
     initialSortField
@@ -1846,35 +1844,36 @@ export function InventoryBrowser({
   const [auditError, setAuditError] = useState("");
   // The server and first client render must agree. Restore browser preferences
   // after hydration so a saved binder/column layout cannot rebuild the page.
-  const [viewMode, setViewMode] = useCardView("inventoryViewMode");
+  const [viewMode, setViewMode] = useCardView(wishEditor ? "wishlistViewMode" : "inventoryViewMode");
   const { moveOnlyWithSpace } = useWorkflowDefaults();
-  const [cardSize, setCardSize] = useState<CollectionCardSize>("medium");
-  const initialColumns = wishlistMode ? wishlistDefaults : collectionPilot ? collectionDefaults : defaults;
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(initialColumns);
-  useEffect(() => {
-    try {
-      setCardSize(normalizeCollectionCardSize(localStorage.getItem("inventoryCardSize")));
-      const narrow = window.matchMedia("(max-width: 899px)");
-      const phoneDefaults = wishlistMode ? phoneWishlistDefaults : {
-        ...(uiMode === "public-readonly" ? phonePublicDefaults : phoneCollectionDefaults),
-        locationSummary: viewMode === "compact",
-      };
-      const restoreColumns = () => {
-        try {
-          const saved = localStorage.getItem("inventoryColumns");
-          setColumnVisibility(saved ? { ...defaults, ...JSON.parse(saved) }
-            : collectionPilot && narrow.matches ? phoneDefaults : initialColumns);
-        } catch {
-          setColumnVisibility(initialColumns);
-        }
-      };
-      restoreColumns();
-      narrow.addEventListener("change", restoreColumns);
-      return () => narrow.removeEventListener("change", restoreColumns);
-    } catch {
-      setColumnVisibility(initialColumns);
+  const [savedSize, saveCardSize] = useViewPreference(sizeStorageKey);
+  const sizeParam = useSearchParams().get("cardSize");
+  const explicitSize = wishEditor && sizeParam;
+  function setCardSize(value: CollectionCardSize) {
+    saveCardSize(value);
+    if (explicitSize) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("cardSize", value);
+      window.history.replaceState(null, "", url);
     }
-  }, [wishlistMode, initialColumns, collectionPilot, uiMode, viewMode]);
+  }
+  const cardSize = explicitSize ? normalizeCollectionCardSize(explicitSize) : savedSize ?? wishEditor?.initialSize ?? "medium";
+  const [savedColumns, setColumnVisibility] = useViewPreference(columnsStorageKey);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 899px)");
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  const initialColumns = wishEditor?.defaults ?? (wishlistMode ? wishlistDefaults : collectionPilot ? collectionDefaults : defaults);
+  const phoneDefaults = wishlistMode ? wishEditor?.phoneDefaults ?? phoneWishlistDefaults : {
+    ...(uiMode === "public-readonly" ? phonePublicDefaults : phoneCollectionDefaults),
+    locationSummary: viewMode === "compact",
+  };
+  const columnVisibility = savedColumns ? { ...(wishEditor?.defaults ?? defaults), ...savedColumns }
+    : collectionPilot && narrow ? phoneDefaults : initialColumns;
   const [message, setMessage] = useState<string>("");
   const [editingStackId, setEditingStackId] = useState("");
   const [splittingStackId, setSplittingStackId] = useState("");
@@ -1890,17 +1889,18 @@ export function InventoryBrowser({
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveError, setMoveError] = useState("");
   const selectionAnchor = useRef<string | null>(null);
-  const [deleteReview, setDeleteReview] = useState<{ subject: string; typed: boolean } | null>(null);
+  const [deleteReview, setDeleteReview] = useState<{ subject: string; typed: boolean; canUndo: boolean } | null>(null);
   const [deletePhrase, setDeletePhrase] = useState("");
   const deleteDecision = useRef<((confirmed: boolean) => void) | null>(null);
   const deleteDialog = useInventoryModal(Boolean(deleteReview));
+  const confirmedDeleteForm = useRef<HTMLFormElement | null>(null);
   useEffect(() => () => deleteDecision.current?.(false), []);
-  const confirmRemoval = useCallback((subject: string, typed = false) => {
+  const confirmRemoval = useCallback((subject: string, typed = false, canUndo = false) => {
     if (deleteDecision.current) return Promise.resolve(false);
     return new Promise<boolean>(resolve => {
       deleteDecision.current = resolve;
       setDeletePhrase("");
-      setDeleteReview({ subject, typed });
+      setDeleteReview({ subject, typed, canUndo });
     });
   }, []);
   function finishRemovalReview(confirmed: boolean) {
@@ -2061,29 +2061,12 @@ export function InventoryBrowser({
     return sum + Math.min(selectedRowQuantities[row.id] ?? row.quantity, available);
   }, 0);
   const alreadyInDestination = selectedCardsCount - movableSelectedCopies;
-  const destinationRoom = liveStorageLocations
-    .find((l) => l.id === bulkDestinationLocationId)
-    ?.sections.find((s) => s.name === bulkSection)?.capacity;
-  const currentOccupancy =
-    liveStorageLocations
-      .find((l) => l.id === bulkDestinationLocationId)
-      ?.sections.find((s) => s.name === bulkSection)?.quantity ?? 0;
-  const moveDestination = liveStorageLocations.find(
-    (location) => location.id === bulkDestinationLocationId,
-  );
-  const locationRoom =
-    moveDestination?.capacity == null
-      ? null
-      : Math.max(0, moveDestination.capacity - (moveDestination.quantity ?? 0));
-  const fillAvailable =
-    destinationRoom == null
-      ? locationRoom
-      : locationRoom === null
-        ? Math.max(0, destinationRoom - currentOccupancy)
-        : Math.min(
-            locationRoom,
-            Math.max(0, destinationRoom - currentOccupancy),
-          );
+  const moveDestination = liveStorageLocations.find(location => location.id === bulkDestinationLocationId);
+  const moveSection = moveDestination?.sections.find(section => storageSectionKey(section.name) === storageSectionKey(bulkSection));
+  const destinationRoom = moveSection?.capacity;
+  const currentOccupancy = moveSection?.quantity ?? 0;
+  const heldInSection = moveSection?.pendingQuantity ?? 0;
+  const fillAvailable = moveDestination ? remainingDestinationSpace(moveDestination, moveSection) : null;
 
   const effectiveMoveLimit =
     quantityMode === "all"
@@ -2247,7 +2230,8 @@ export function InventoryBrowser({
         : selectionMode === "all"
           ? `${entriesCount} matching inventory entries containing ${cardsCount} total cards`
           : `${entriesCount} selected inventory entries containing ${cardsCount} total cards`;
-      if (!(await confirmRemoval(subject, entriesCount >= 100 || selectionMode === "all"))) {
+      const singleStack = selectionMode === "selected" && itemIds.length === 1;
+      if (!(await confirmRemoval(subject, entriesCount >= 100 || selectionMode === "all", singleStack))) {
         setMessage("Deletion cancelled.");
         return;
       }
@@ -2276,11 +2260,17 @@ export function InventoryBrowser({
           return;
         }
         setMessage(
-          `Deleted ${result.deletedCards} cards across ${result.deletedEntries} inventory entries.`,
+          `Deleted ${result.deletedCards} cards across ${result.deletedEntries} inventory entries.${skippedProtectedMessage(result.protectedEntries)}`,
         );
         clearSelection();
         if (input?.itemIds) setSelected(null);
-        router.refresh();
+        if (result.undoAvailable) {
+          const saved = new URL(window.location.href);
+          saved.searchParams.set("stockUndo", "deleted");
+          window.location.replace(saved);
+        } else {
+          router.refresh();
+        }
       } catch {
         setMessage("Could not verify the deletion. Refresh Inventory to check the remaining cards.");
       } finally {
@@ -2698,14 +2688,13 @@ export function InventoryBrowser({
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table manages its own stable table instance API.
   const table = useReactTable({
     data: renderedRows,
-    columns: cols,
+    columns: wishEditor?.columns ?? cols,
     state: { sorting, columnVisibility, pagination: effectivePagination },
     manualSorting: true,
     onPaginationChange: setPagination,
     onColumnVisibilityChange: (v) => {
       const next = typeof v === "function" ? v(columnVisibility) : v;
       setColumnVisibility(next);
-      localStorage.setItem("inventoryColumns", JSON.stringify(next));
     },
     getCoreRowModel: getCoreRowModel(),
   });
@@ -2732,7 +2721,7 @@ export function InventoryBrowser({
                 checked={c.getIsVisible()}
                 onChange={c.getToggleVisibilityHandler()}
               />{" "}
-              {typeof c.columnDef.header === "string" ? c.columnDef.header : "Preferred Price"}
+              {c.id === "select" ? "Select" : typeof c.columnDef.header === "string" ? c.columnDef.header : "Preferred Price"}
             </label>
           ))}
       </div>
@@ -2745,7 +2734,7 @@ export function InventoryBrowser({
         <dialog ref={deleteDialog} aria-label="Review inventory deletion" className="action-review-dialog space-y-4"
           onCancel={event => { event.preventDefault(); finishRemovalReview(false); }}>
           <h2 className="text-xl font-semibold">Delete inventory?</h2>
-          <p>This permanently removes {deleteReview.subject}.</p>
+          <p>{deleteReview.canUndo ? `Remove ${deleteReview.subject}? You can undo your latest individual deletion for five minutes.` : `This permanently removes ${deleteReview.subject}.`}</p>
           {deleteReview.typed && <label className="block">Type DELETE to confirm
             <input className={cn(filterInputClass, "mt-1 block w-full")} value={deletePhrase} autoComplete="off"
               onChange={event => setDeletePhrase(event.target.value)} />
@@ -2762,6 +2751,7 @@ export function InventoryBrowser({
           <option key={section} value={section} />
         ))}
       </datalist>
+      {wishEditor?.toolbar}
       {message ? (
         <div
           className="border border-emerald-700 bg-emerald-950 text-emerald-300 p-2 text-sm"
@@ -2841,10 +2831,7 @@ export function InventoryBrowser({
                   "px-2 py-1",
                   cardSize === "small" && "!bg-[var(--app-accent-soft)]",
                 )}
-                onClick={() => {
-                  setCardSize("small");
-                  localStorage.setItem("inventoryCardSize", "small");
-                }}
+                onClick={() => setCardSize("small")}
               >
                 Small
               </button>
@@ -2854,10 +2841,7 @@ export function InventoryBrowser({
                   "px-2 py-1",
                   cardSize === "medium" && "!bg-[var(--app-accent-soft)]",
                 )}
-                onClick={() => {
-                  setCardSize("medium");
-                  localStorage.setItem("inventoryCardSize", "medium");
-                }}
+                onClick={() => setCardSize("medium")}
               >
                 Medium
               </button>
@@ -2867,10 +2851,7 @@ export function InventoryBrowser({
                   "px-2 py-1",
                   cardSize === "large" && "!bg-[var(--app-accent-soft)]",
                 )}
-                onClick={() => {
-                  setCardSize("large");
-                  localStorage.setItem("inventoryCardSize", "large");
-                }}
+                onClick={() => setCardSize("large")}
               >
                 Large
               </button>
@@ -2881,8 +2862,12 @@ export function InventoryBrowser({
             <select
               aria-label={wishlistMode ? "Wishlist page size" : "Inventory page size"}
               value={pageSize}
-              onChange={(event) => {
+              onChange={async (event) => {
                 const next = Number(event.target.value);
+                if (wishEditor) {
+                  try { await saveListPageSize(next); }
+                  catch { setMessage("Could not save the page size. Try again."); return; }
+                }
                 setPageSize(next);
                 setPagination({ pageIndex: 0, pageSize: next });
                 setLoadedRows(rows);
@@ -2890,7 +2875,7 @@ export function InventoryBrowser({
               }}
               className={filterSelectClass}
             >
-              {[10, 25, 50, 100, 250].map((size) => (
+              {(wishEditor ? listPageSizes : [10, 25, 50, 100, 250]).map((size) => (
                 <option key={size} value={size}>
                   {size}
                 </option>
@@ -3101,7 +3086,7 @@ export function InventoryBrowser({
                       return;
                     }
                     setMessage(
-                      `Moved ${result.movedCards} ${movedCardLabel(result.movedCards)} across ${result.movedEntries} ${selectionEntryLabel(result.movedEntries)} to ${result.destinationLocationName}${bulkSection ? ` / ${bulkSection}` : " (no section)"}.`,
+                      `Moved ${result.movedCards} ${movedCardLabel(result.movedCards)} across ${result.movedEntries} ${selectionEntryLabel(result.movedEntries)} to ${result.destinationLocationName}${bulkSection ? ` / ${bulkSection}` : " (no section)"}.${skippedProtectedMessage(result.protectedEntries)}${result.skippedOwnerCopies ? ` Skipped ${result.skippedOwnerCopies} ${movedCardLabel(result.skippedOwnerCopies)} belonging to other owners.` : ""}`,
                     );
                     if (result.refreshedLocations?.length) {
                       setLiveStorageLocations((current) => {
@@ -3141,6 +3126,11 @@ export function InventoryBrowser({
                   type="hidden"
                   name="sourceLocationId"
                   value={currentLocationId || ""}
+                />
+                <input
+                  type="hidden"
+                  name="fillRemaining"
+                  value={allMatchingSelected && quantityMode === "fill" ? "1" : ""}
                 />
                 <input
                   type="hidden"
@@ -3325,15 +3315,15 @@ export function InventoryBrowser({
                         <p
                           className={cn(
                             "text-xs",
-                            currentOccupancy + plannedCopies > destinationRoom
+                            plannedCopies > (fillAvailable ?? Infinity)
                               ? "text-amber-500"
                               : "text-[var(--app-muted)]",
                           )}
                         >
-                          {currentOccupancy + plannedCopies} / {destinationRoom}{" "}
-                          after move
-                          {currentOccupancy + plannedCopies > destinationRoom
-                            ? ` · ${currentOccupancy + plannedCopies - destinationRoom} over capacity — may not fit`
+                          {currentOccupancy + plannedCopies} / {destinationRoom} after move
+                          {heldInSection > 0 && ` · ${heldInSection} held by batches`}
+                          {plannedCopies > (fillAvailable ?? Infinity)
+                            ? ` · ${plannedCopies - (fillAvailable ?? 0)} over available space — may not fit`
                             : ""}
                         </p>
                       )}
@@ -3521,6 +3511,7 @@ export function InventoryBrowser({
                       (event.shiftKey || event.ctrlKey || event.metaKey)
                     )
                       selectRow(row, event);
+                    else if (wishEditor) wishEditor.showDetails(row);
                     else setSelected(row);
                   }}
                   className={cn(
@@ -3576,7 +3567,7 @@ export function InventoryBrowser({
                   {row.wishlist ? <div className="mt-1 space-y-1 text-xs text-zinc-400">
                     <p>{row.wishlist.categoryLabel}</p><p>{row.wishlist.printing}</p><p>{row.wishlist.finish}</p>
                   </div> : null}
-                  {showPricing ? <div className="mt-1 text-sm">{row.preferredPriceLabel || "--"}</div> : null}
+                  {showPricing ? <div className="mt-1 text-sm">{row.preferredPriceLabel || formatMoney(null)}</div> : null}
                   {row.manaCost ||
                   row.manaFaces?.length ||
                   row.colorIdentity ? (
@@ -3623,6 +3614,7 @@ export function InventoryBrowser({
                     ) : null}
                   </div>
                 </button>
+                {wishEditor?.binderActions(row)}
               </div>
             );
           })}
@@ -3684,6 +3676,7 @@ export function InventoryBrowser({
       {selected ? (
         <CardDetail
           showPricing={showPricing}
+          personalDetails={uiMode !== "public-readonly" && !wishlistMode}
           key={selected.id}
           row={renderedRows.find((row) => row.id === selected.id) ?? selected}
           onClose={() => setSelected(null)}
@@ -3816,7 +3809,7 @@ export function InventoryBrowser({
                     {editing.collectorNumber || "-"}
                   </div>
                   <div className="flex gap-2">
-                    <input
+                    <CatalogCardNameInput
                       id="stackPrintingQuery"
                       name="stackPrintingQuery"
                       className={cn(filterInputClass, "flex-1")}
@@ -3892,6 +3885,7 @@ export function InventoryBrowser({
                   : [
                       {
                         inventoryItemId: editing.id,
+                        updatedAt: undefined,
                         locationId: editing.locationId || null,
                         name: editing.locationName || "Unassigned",
                         section: editing.locationSection || null,
@@ -3936,6 +3930,8 @@ export function InventoryBrowser({
                         name="inventoryItemId"
                         value={stackId}
                       />
+                      <input type="hidden" name="expectedQuantity" value={stack.quantity} />
+                      <input type="hidden" name="expectedUpdatedAt" value={stack.updatedAt ?? ""} />
                       <input
                         type="hidden"
                         name="existingCardId"
@@ -4013,7 +4009,13 @@ export function InventoryBrowser({
                                   "Editing is unavailable in read-only mode.",
                                 );
                               }
-                              await onSaveEdit(fd);
+                              const result = await onSaveEdit(fd);
+                              if (result?.error) {
+                                setMessage(result.error);
+                                setEditing(null);
+                                router.refresh();
+                                return;
+                              }
                               setMessage("Inventory stack updated.");
                               setEditing(null);
                               setEditingStackId("");
@@ -4159,7 +4161,13 @@ export function InventoryBrowser({
                                   "Splitting is unavailable in read-only mode.",
                                 );
                               }
-                              await onSplitInventoryStack(fd);
+                              const result = await onSplitInventoryStack(fd);
+                              if (result?.error) {
+                                setMessage(result.error);
+                                setEditing(null);
+                                router.refresh();
+                                return;
+                              }
                               setMessage("Inventory stack split.");
                               setEditing(null);
                               setSplittingStackId("");
@@ -4465,7 +4473,7 @@ export function InventoryBrowser({
                         Change Printing
                       </div>
                       <div className="flex gap-2">
-                        <input
+                        <CatalogCardNameInput
                           id="printingQuery"
                           name="printingQuery"
                           className={cn(filterInputClass, "flex-1")}
@@ -4574,13 +4582,27 @@ export function InventoryBrowser({
                     <div>Condition: {editing.condition || "-"}</div>
                   </div>
                   <form
+                    onSubmit={async event => {
+                      const form = event.currentTarget;
+                      if (confirmedDeleteForm.current === form) {
+                        confirmedDeleteForm.current = null;
+                        return;
+                      }
+                      // Open the review before starting the form action. Its transition
+                      // cannot wait on a dialog that is itself part of that transition.
+                      event.preventDefault();
+                      if (await confirmRemoval(`${editing.cardName} from inventory`, false, true) && form.isConnected) {
+                        confirmedDeleteForm.current = form;
+                        form.requestSubmit();
+                      }
+                    }}
                     action={async (fd) => {
                       try {
-                        if (!(await confirmRemoval(`${editing.cardName} from inventory`))) return;
                         await onDeleteInventoryItem(fd);
-                        setMessage("Inventory item deleted.");
                         setEditing(null);
-                        router.refresh();
+                        const result = new URL(window.location.href);
+                        result.searchParams.set("stockUndo", "deleted");
+                        window.location.replace(result);
                       } catch (e: any) {
                         setMessage(
                           e?.message || "Failed to delete inventory item.",

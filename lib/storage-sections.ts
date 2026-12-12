@@ -1,3 +1,5 @@
+import { readStorageLayout, storageSectionKey, storageSectionName } from "./storage-layout";
+
 export const VAULT_SECTION_CAPACITY = 85;
 export const VAULT_SECTIONS = Array.from({ length: 6 }, (_, i) => `Sect ${i}`);
 
@@ -31,23 +33,31 @@ export function storageSections(
   layoutValue?: unknown,
 ): StorageSection[] {
   const layout = readStorageLayout(layoutValue, type);
-  const counts = new Map<string, number>(
-    layout.sections.map((section) => [section.name, 0]),
-  );
-  for (const row of rows)
-    counts.set(row.name, (counts.get(row.name) ?? 0) + row.quantity);
-  return [...counts]
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
-    .map(([name, quantity]) => ({
-      name,
-      quantity,
-      capacity:
-        layout.sections.find((section) => section.name === name)?.capacity ??
-        null,
-    }));
+  const sections = new Map(layout.sections.map(section => [
+    storageSectionKey(section.name), { ...section, quantity: 0 } as StorageSection,
+  ]));
+  for (const row of rows) {
+    const key = storageSectionKey(row.name);
+    const section = sections.get(key);
+    if (section) section.quantity += row.quantity;
+    else sections.set(key, { name: storageSectionName(row.name), quantity: row.quantity, capacity: null });
+  }
+  return [...sections.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
-export function sectionRoom(section: StorageSection, parentRoom?: number | null) {
+type Occupancy = { capacity?: number | null; quantity?: number; pendingQuantity?: number };
+
+export function locationRoom(location: Occupancy) {
+  return location.capacity == null ? null : location.capacity - (location.quantity ?? 0) - (location.pendingQuantity ?? 0);
+}
+
+export function remainingDestinationSpace(location: Occupancy, section?: Pick<StorageSection, "capacity" | "quantity" | "pendingQuantity">) {
+  const parentRoom = locationRoom(location);
+  const room = section ? sectionRoom(section, parentRoom) : parentRoom;
+  return room === null ? null : Math.max(0, room);
+}
+
+export function sectionRoom<T extends Pick<StorageSection, "capacity" | "quantity" | "pendingQuantity">>(section: T, parentRoom?: number | null) {
   const own = section.capacity === null ? null : section.capacity - section.quantity - (section.pendingQuantity ?? 0);
   return own === null ? parentRoom ?? null : parentRoom == null ? own : Math.min(own, parentRoom);
 }
@@ -66,4 +76,3 @@ export function projectedSectionQuantity(
 ) {
   return current + Math.max(0, incoming - alreadyThere);
 }
-import { readStorageLayout } from "./storage-layout";

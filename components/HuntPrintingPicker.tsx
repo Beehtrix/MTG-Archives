@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { PrintingPicker } from "./PrintingPicker";
 import { replacementRequestId } from "@/lib/hunt-replacements";
 import type { CardHuntInput, buildCardHunt } from "@/lib/card-hunt-service";
 import { filterButtonClass, filterInputClass } from "./filterStyles";
@@ -113,44 +114,15 @@ export function HuntPrintingPicker({
           <option value="UNASSIGNED">Unassigned inventory</option>
         </select>
       </label>}
-      <ul className="divide-y divide-[var(--app-border)]">
-        {options
-          .filter(option => !current || option.cardId !== current.cardId || option.finish !== (current.finish ?? "NONFOIL"))
-          .filter((option) =>
-            `${option.setCode} ${option.collectorNumber} ${option.finish}`
-              .toLowerCase()
-              .includes(query.toLowerCase()),
-          )
-          .map((option) => (
-            <li
-              key={`${option.cardId}:${option.finish}`}
-              className="flex flex-wrap items-center gap-3 py-3"
-            >
-              {option.card?.imageUri && (
-                <img
-                  src={option.card.imageUri}
-                  alt={`${name} ${option.setCode} ${option.collectorNumber}`}
-                  width={63}
-                  height={88}
-                  className="h-24 w-auto rounded"
-                />
-              )}
-              <span className="flex-1 text-sm">
-                {option.setCode.toUpperCase()} #{option.collectorNumber} ·{" "}
-                {option.finish}
-                <br />
-                {option.available} available
-              </span>
-              <button
-                type="button"
-                className={filterButtonClass}
-                onClick={() => onChoose(option, returnTo)}
-              >
-                Use this printing
-              </button>
-            </li>
-          ))}
-      </ul>
+      <PrintingPicker label="Hunt printings" onChoose={option => onChoose(option, returnTo)}
+        options={options.filter(option => !current || option.cardId !== current.cardId || option.finish !== (current.finish ?? "NONFOIL"))
+          .filter(option => [option.setCode, option.collectorNumber, option.finish].join(" ").toLowerCase().includes(query.toLowerCase()))
+          .map(option => ({
+            key: JSON.stringify([option.cardId, option.finish]), cardId: option.cardId,
+            item: option, name, setCode: option.setCode, number: option.collectorNumber,
+            image: option.card?.imageUri, finish: option.finish,
+            counts: { owned: option.owned, available: option.available },
+          }))} />
       {!loading && !options.length && (
         <p>No available owned printings in the current location scope.</p>
       )}

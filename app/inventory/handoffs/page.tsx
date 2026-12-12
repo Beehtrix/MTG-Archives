@@ -1,3 +1,4 @@
+import { ViewerTime } from "@/components/ViewerTime";
 import Link from "next/link";
 import { requireLogin, getAccessScope } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -169,17 +170,7 @@ export default async function HandoffHistory({
                 {row.facts.card.collectorNumber} · {row.facts.lot.foilStatus} ·{" "}
                 {row.facts.lot.condition} · {row.facts.lot.language}
               </p>
-              <time className="text-sm" dateTime={row.at}>
-                {new Date(row.at).toLocaleString("en-US", {
-                  timeZone: "UTC",
-                  year: "numeric",
-                  month: "short",
-                  day: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}{" "}
-                UTC
-              </time>
+              <ViewerTime className="text-sm" value={row.at} />
               {row.incoming && (
                 <p className="text-sm">Delivered to your Unassigned location</p>
               )}

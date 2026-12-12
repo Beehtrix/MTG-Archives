@@ -1,3 +1,5 @@
+import { ServerListPagination } from "./ServerListPagination";
+import { listPage, listPageInfo } from "@/lib/list-browse";
 import Link from "next/link";
 import { removeSetCompletionWish, updateSetCompletionPreferences } from "@/app/wishlist/set-completion-actions";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
@@ -11,23 +13,21 @@ export async function SetCompletionWishlist({
   ownerUserId,
   page,
   preview = false,
+  size = 25,
 }: {
   ownerUserId: string;
   page?: string;
   preview?: boolean;
+  size?: number;
 }) {
-  const pageSize = preview ? 5 : 25;
+  const pageSize = preview ? 5 : size;
   const where = {ownerUserId};
   const total = preview ? 0 : await prisma.collectorWishlistItem.count({where});
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const requestedPage = Number(page);
-  const currentPage = Number.isSafeInteger(requestedPage)
-    ? Math.min(pages, Math.max(1, requestedPage))
-    : 1;
+  const paging = listPageInfo(total, listPage(page), size);
   const wishes = await prisma.collectorWishlistItem.findMany({
     where,
     orderBy: [{createdAt: "desc"}, {id: "desc"}],
-    skip: (currentPage - 1) * pageSize,
+    skip: (paging.page - 1) * pageSize,
     take: pageSize,
   });
   return (
@@ -95,17 +95,8 @@ export async function SetCompletionWishlist({
           })}
         </ul>
       )}
-      {pages > 1 && (
-        <nav aria-label="Set Completion wish pages" className="flex flex-wrap items-center gap-3">
-          {currentPage > 1 && (
-            <Link href={`${setCompletionHref}&setPage=${currentPage - 1}`} className={filterButtonClass}>Previous</Link>
-          )}
-          <span className="text-sm">Page {currentPage} of {pages}</span>
-          {currentPage < pages && (
-            <Link href={`${setCompletionHref}&setPage=${currentPage + 1}`} className={filterButtonClass}>Next</Link>
-          )}
-        </nav>
-      )}
+      {!preview && <ServerListPagination label="Set Completion wish pages" ariaLabel="Set Completion wish pages" path="/wishlist"
+        query={{ reason: "sets", pageSize: String(size) }} pageKey="setPage" page={paging} rememberSize />}
     </section>
   );
 }

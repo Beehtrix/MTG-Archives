@@ -1,3 +1,4 @@
+import { cardNameContains } from "./card-name-search";
 import type { Prisma } from "@prisma/client";
 import type { LeagueInventoryScope } from "./league-inventory-scope";
 import { toTradeBuilderItem } from "./trade-builder-item";
@@ -16,7 +17,7 @@ export async function leagueTradeStock(
     "query" in filter
       ? {
           OR: [
-            { name: { contains: filter.query, mode: "insensitive" } },
+            cardNameContains(filter.query),
             { setCode: { equals: filter.query, mode: "insensitive" } },
             { collectorNumber: filter.query },
           ],

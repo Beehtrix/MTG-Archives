@@ -1,3 +1,4 @@
+import { cardNameContains } from "@/lib/card-name-search";
 import { ordinaryTradeStock } from "@/lib/trade-inventory";
 import { NextResponse } from "next/server";
 import { InventoryLocationKind, TradeStatus } from "@prisma/client";
@@ -70,7 +71,7 @@ export async function GET(request: Request) {
       ],
       card: {
         OR: [
-          { name: { contains: query, mode: "insensitive" } },
+          cardNameContains(query),
           { setCode: { contains: query.toLowerCase() } },
           { setName: { contains: query, mode: "insensitive" } },
           { collectorNumber: { contains: query, mode: "insensitive" } },

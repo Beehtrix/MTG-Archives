@@ -134,3 +134,15 @@ test("browse links encode search text, preserve context and clear the editor", (
   assert.equal(url.searchParams.has("edit"), false);
   assert.equal(url.hash, "#normal-locations");
 });
+
+test("location results and tree pages use the selected size and clamp independently", () => {
+  const rows = Array.from({ length: 32 }, (_, index) => ({
+    id: String(index), name: "Box " + index, path: "Box " + index,
+  }));
+  const result = browseLocations(rows, { page: "4", treePage: "2", pageSize: "10" });
+  assert.equal(result.items.length, 2);
+  assert.equal(result.treeItems.length, 10);
+  assert.equal(result.list.from, 31);
+  assert.equal(result.tree.from, 11);
+  assert.match(locationBrowseHref({ pageSize: "10", treePage: "2" }), /pageSize=10/);
+});

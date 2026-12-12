@@ -49,7 +49,7 @@ test("sorting is global, deterministic across pages and page hydration stays bou
 test("price labels and sorting use the desired finish including real zero and unknown", async () => {
   const { db, cards } = fixture({ count: 3 });cards[1].prices = { usd: "100", usd_foil: "9" };cards[2].prices = { usd: "", usd_foil: "" };
   const view = (await getPublicWishlistBrowse(db, "shared", { sort: "preferredPriceLabel", sortDir: "desc" }))!;
-  assert.deepEqual(view.rows.map(row => row.preferredPriceLabel), ["$9.00", "From $0.00", "--"]);
+  assert.deepEqual(view.rows.map(row => row.preferredPriceLabel), ["$9.00", "From $0.00", "\u2014"]);
   assert.equal(view.rows[1].foilStatus, undefined);assert.equal(view.rows[1].wishlist?.finish, "Any finish");
 });
 

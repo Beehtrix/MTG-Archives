@@ -1,0 +1,9 @@
+CREATE TABLE "UnusedLocationUndo" (
+  "actorId" TEXT PRIMARY KEY REFERENCES "User"(id) ON DELETE CASCADE,
+  token TEXT NOT NULL,
+  "ownerId" TEXT NOT NULL REFERENCES "Player"(id) ON DELETE CASCADE,
+  location JSONB NOT NULL,
+  links JSONB NOT NULL,
+  leagues JSONB NOT NULL,
+  "expiresAt" TIMESTAMPTZ NOT NULL
+);

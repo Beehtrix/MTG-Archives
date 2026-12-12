@@ -1,3 +1,4 @@
+import { matchesCardOrFaceName } from "./card-face-name";
 import type { HuntAdjustments } from "./pull-scope";
 import { pullExcluded } from "./pull-scope";
 export type HuntFinish = "ANY" | "NONFOIL" | "FOIL" | "ETCHED";
@@ -125,6 +126,7 @@ export type HuntPlan = {
       setCode: string;
       collectorNumber: string;
       finish: string;
+      owned: number;
       available: number;
       card?: HuntCard;
     }>;
@@ -135,14 +137,12 @@ export type HuntPlan = {
   shortage: number;
 };
 
-const nameKey = (name: string) =>
-  name.trim().replace(/\s+/g, " ").toLowerCase();
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export function huntMatches(request: HuntRequest, stock: HuntStock) {
   if (request.cardId === stock.cardId) return true;
   if (request.oracleId) return request.oracleId === stock.oracleId;
-  return nameKey(request.name) === nameKey(stock.name);
+  return matchesCardOrFaceName(stock.name, request.name);
 }
 
 export function huntPrintingMatches(request: HuntRequest, stock: HuntStock) {
@@ -195,7 +195,8 @@ export function planCardHunt(input: {
     ids.add(request.id);
   }
   const stockIds = new Set<string>();
-  const stock = input.stock
+  const scope = input.adjustments;
+  const pullable = input.stock
     .filter((item) => {
       if (stockIds.has(item.id)) throw new Error("Duplicate storage identity.");
       stockIds.add(item.id);
@@ -205,29 +206,24 @@ export function planCardHunt(input: {
         item.reserved < 0
       )
         throw new Error("Invalid storage quantities.");
-      return (
-        isPullableHuntStock(item, input.ownerId) &&
-        item.quantity > item.reserved
-      );
+      return isPullableHuntStock(item, input.ownerId);
     })
     .sort((a, b) => compare(a.id, b.id));
-  const scope = input.adjustments;
+  const eligible = pullable.filter(item =>
+    !pullExcluded(scope, item.id, item.location?.id, item.location?.section ?? null, input.locationParents) &&
+    (scope?.includeBulk !== false || !item.isBulk));
+  const ownedByPrinting = new Map<string, number>();
+  for (const item of eligible) {
+    const key = JSON.stringify([item.cardId, item.finish]);
+    ownedByPrinting.set(key, (ownedByPrinting.get(key) ?? 0) + item.quantity);
+  }
+  const stock = pullable.filter(item => item.quantity > item.reserved);
+  const availableStock = eligible.filter(item => item.quantity > item.reserved);
   const remaining = new Map(
     stock.map((item) => [item.id, item.quantity - item.reserved]),
   );
   const lines = input.requests.map((request) => {
-    const candidates = stock.filter(
-      (item) =>
-        huntMatches(request, item) &&
-        !pullExcluded(
-          scope,
-          item.id,
-          item.location?.id,
-          item.location?.section ?? null,
-          input.locationParents,
-        ) &&
-        (scope?.includeBulk !== false || !item.isBulk),
-    );
+    const candidates = availableStock.filter(item => huntMatches(request, item));
     const choice = scope?.printings?.find(
       (row) => row.requestId === request.id,
     );
@@ -238,6 +234,7 @@ export function planCardHunt(input: {
         setCode: string;
         collectorNumber: string;
         finish: string;
+        owned: number;
         available: number;
         card?: HuntCard;
       }
@@ -245,13 +242,15 @@ export function planCardHunt(input: {
     for (const item of candidates) {
       const key = JSON.stringify([item.cardId, item.finish]);
       const prior = options.get(key);
-      if (prior) prior.available += remaining.get(item.id)!;
-      else
+      if (prior) {
+        prior.available += remaining.get(item.id)!;
+      } else
         options.set(key, {
           cardId: item.cardId,
           setCode: item.setCode,
           collectorNumber: item.collectorNumber,
           finish: item.finish,
+          owned: ownedByPrinting.get(key)!,
           available: remaining.get(item.id)!,
           card: item.card,
         });
@@ -264,8 +263,9 @@ export function planCardHunt(input: {
       if (huntPrintingMatches(request, item)) continue;
       const key = `${item.cardId}:${item.finish}`;
       const prior = alternatives.get(key);
-      if (prior) prior.available += remaining.get(item.id)!;
-      else
+      if (prior) {
+        prior.available += remaining.get(item.id)!;
+      } else
         alternatives.set(key, {
           cardId: item.cardId,
           setCode: item.setCode,

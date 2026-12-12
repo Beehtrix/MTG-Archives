@@ -45,7 +45,14 @@ function fixture(side = "proposer", overrides: Record<string, unknown> = {}, con
   ];
   const updates: any[] = [], events: any[] = [], completions: any[] = [], queries: any[] = [];
   let transactions = 0;
-  const tx = { trade: { updateMany: async (query: any) => { updates.push(query); return { count: confirmationCount }; } } };
+  const tx = { $queryRaw: async () => [],
+    inventoryLocation: { findFirst: async ({ where }: any) => {
+        queries.push(where);
+        return locations.find((location) => Object.entries(where).every(
+          ([key, value]) => location[key as keyof typeof location] === value,
+        )) ?? null;
+      } },
+    trade: { updateMany: async (query: any) => { updates.push(query); return { count: confirmationCount }; } } };
   const context = vm.createContext({
     FormData, Date, TradeStatus, InventoryLocationKind,
     physicalStatuses: [TradeStatus.ACCEPTED_PENDING_EXCHANGE, TradeStatus.PARTIALLY_COMMITTED],
@@ -53,16 +60,10 @@ function fixture(side = "proposer", overrides: Record<string, unknown> = {}, con
     getAccessScope: async () => ({ mode: side === "admin" ? "admin" : "owner" }),
     loadTradeForAction: async () => trade,
     prisma: {
-      inventoryLocation: { findFirst: async ({ where }: any) => {
-        queries.push(where);
-        return locations.find((location) => Object.entries(where).every(
-          ([key, value]) => location[key as keyof typeof location] === value,
-        )) ?? null;
-      } },
       $transaction: async (callback: (db: unknown) => Promise<unknown>) => { transactions++; return callback(tx); },
     },
     recordTradeEvent: async (_tx: unknown, event: unknown) => { events.push(event); },
-    completeTradeIfReady: async (...args: unknown[]) => { completions.push(args); },
+    completeTradeInTransaction: async (_tx: unknown, ...args: unknown[]) => { completions.push(args); },
     revalidatePath: () => {},
   });
   vm.runInContext(code, context);
@@ -84,7 +85,6 @@ for (const side of ["proposer", "receiver"]) {
     test(`${side} rejects destination ${JSON.stringify(destination)} before confirmation or completion`, async () => {
       const f = fixture(side, { [side === "proposer" ? "receiverCommittedAt" : "proposerCommittedAt"]: new Date() });
       await assert.rejects(f.submit(destination), /Choose (a destination|an active normal) location/);
-      assert.equal(f.transactions, 0);
       assert.equal(f.updates.length, 0);
       assert.equal(f.events.length, 0);
       assert.equal(f.completions.length, 0);
@@ -110,7 +110,7 @@ for (const side of ["proposer", "receiver"]) {
   test(`${side} cannot repeat physical confirmation`, async () => {
     const f = fixture(side, { [`${side}CommittedAt`]: new Date() });
     await assert.rejects(f.submit("chosen"), /already confirmed/);
-    assert.equal(f.transactions, 0);
+    assert.equal(f.updates.length, 0);
     assert.equal(f.completions.length, 0);
   });
   test(`${side} rejects a stale confirmation without an event or completion`, async () => {
@@ -124,13 +124,13 @@ for (const side of ["proposer", "receiver"]) {
 test("nonparticipant cannot confirm even with an explicit location", async () => {
   const f = fixture("observer");
   await assert.rejects(f.submit("chosen"), /Only trade participants/);
-  assert.equal(f.transactions, 0);
+  assert.equal(f.updates.length, 0);
 });
 
 test("completed trade cannot be confirmed", async () => {
   const f = fixture("proposer", { status: TradeStatus.COMPLETED });
   await assert.rejects(f.submit("chosen"), /not awaiting physical confirmation/);
-  assert.equal(f.transactions, 0);
+  assert.equal(f.updates.length, 0);
 });
 
 test("explicit reasoned admin force-complete retains its separate authorization path", async () => {

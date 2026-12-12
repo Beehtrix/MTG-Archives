@@ -1,4 +1,5 @@
 "use client";
+import { ViewerTime } from "@/components/ViewerTime";
 import { useEffect, useState } from "react";
 import { filterPanelClass as panel, filterButtonClass as button } from "./filterStyles";
 import type { getCorrectionReviewHistory } from "@/lib/acquisition-correction-history";
@@ -43,7 +44,7 @@ export function CorrectionReviewHistory({ owner, exampleId }: { owner: string; e
     {data?.entries.length === 0 && <p>No recorded scan reviews are available for this example.</p>}
     <ol className="space-y-3">{data?.entries.map(entry => <li key={entry.id} className={panel}>
       <p className="font-semibold">{entry.kind}</p>
-      <p className="text-sm">{new Date(entry.savedAt).toLocaleString()} · {entry.origin} · {entry.verification === "UNVERIFIED" ? "Unverified" : "Verification not recorded"}</p>
+      <p className="text-sm"><ViewerTime value={entry.savedAt} /> · {entry.origin} · {entry.verification === "UNVERIFIED" ? "Unverified" : "Verification not recorded"}</p>
       <dl className="grid min-w-0 gap-2 mt-2 sm:grid-cols-3">
         <div className="min-w-0 break-words"><dt className="text-sm font-semibold">Suggestion at this review</dt><dd>{entry.suggestion.state === "RECORDED" && entry.suggestion.printing
           ? `${entry.suggestion.printing.name} · ${entry.suggestion.printing.setCode} ${entry.suggestion.printing.collectorNumber}`
