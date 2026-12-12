@@ -208,3 +208,19 @@ test("the printed back face can confirm the exact set and number", async () => {
   assert.equal(match.card?.id, actual.id);
   assert.equal(match.status, "matched");
 });
+
+test("Arena metadata, companion and Moxfield finishes survive parsing", () => {
+  const result = parseDecklistText([
+    "About", "Name Field notes", "", "Companion", "1 Kaheera, the Orphanguard",
+    "Deck", "1 Sol Ring (C21) 263 *E*", "2 Forest (UST) 216 *F*", "1 Plains", "Name Sticker Goblin",
+  ].join("\n"));
+  assert.deepEqual(result.lines.map(line => [line.parsedName, line.section, line.physicalFoilStatus]), [
+    ["Kaheera, the Orphanguard", "SIDEBOARD", "NONFOIL"],
+    ["Sol Ring", "MAINBOARD", "ETCHED"], ["Forest", "MAINBOARD", "FOIL"],
+    ["Plains", "MAINBOARD", "NONFOIL"], ["Name Sticker Goblin", "MAINBOARD", "NONFOIL"],
+  ]);
+  assert.deepEqual(result.skippedLines.map(line => line.lineNumber), [1, 2, 4, 6]);
+  assert.equal(result.lines[1].parsedSetCode, "c21");
+  assert.equal(result.lines[1].parsedCollectorNumber, "263");
+  assert.equal(result.lines[1].foil, true);
+});
