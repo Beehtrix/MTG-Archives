@@ -1,5 +1,7 @@
 "use client";
 
+import { CardDetailDrawer } from "./CardDetailDrawer";
+import { PersonalCardDetail } from "./PersonalCardDetail";
 import { LeagueStockActions, type LeagueStockActionsProps } from "./league/LeagueStockActions";
 
 import { TradeWishlistOwnership } from "./TradeWishlistOwnership";
@@ -1225,6 +1227,7 @@ function CardDetail({
   onGive,
   canHunt,
   showPricing,
+  personalDetails,
 }: {
   row: InventoryRow;
   onClose: () => void;
@@ -1239,8 +1242,8 @@ function CardDetail({
   onGive?: () => void;
   canHunt: boolean;
   showPricing: boolean;
+  personalDetails: boolean;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const huntButton = useRef<HTMLButtonElement>(null);
   const huntHeading = useRef<HTMLHeadingElement>(null);
   const [huntOpen, setHuntOpen] = useState(false);
@@ -1281,19 +1284,6 @@ function CardDetail({
       setWishlistError("Could not save your wishlist. Please try again.");
     }
   }
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const opener = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    dialog.showModal();
-    document.body.style.overflow = "hidden";
-    return () => {
-      dialog.close();
-      document.body.style.overflow = previousOverflow;
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
   const legalities = row.legalities || {};
   const cardFaces = normalizeCardFaces(row);
   const topLevelOracleParagraphs = oracleParagraphs(row.oracleText);
@@ -1327,26 +1317,8 @@ function CardDetail({
     row.drawerLocationBreakdown ?? row.locationBreakdown ?? [];
   const tradeWishlistTargets = row.tradeWishlistTargets ?? [];
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={huntOpen ? huntTitleId : titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        closeView();
-      }}
-      onClick={(event) => {
-        if (event.target !== event.currentTarget) return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        if (
-          event.clientX < rect.left ||
-          event.clientX > rect.right ||
-          event.clientY < rect.top ||
-          event.clientY > rect.bottom
-        )
-          closeView();
-      }}
-      className="inventory-card-detail fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-2xl overflow-y-auto border-0 border-l border-[var(--app-border)] bg-[var(--app-bg)] p-4 text-[var(--app-text)] backdrop:bg-black/50"
-    >
+    <CardDetailDrawer label={huntOpen ? "Find available copies of " + row.cardName : row.cardName}
+      onClose={closeView} className="inventory-card-detail">
       {huntOpen && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1549,6 +1521,10 @@ function CardDetail({
       <div className="grid gap-4 md:grid-cols-[240px_1fr]">
         <aside className="space-y-3 text-sm">
           <CardImageFlipper row={row} />
+          {personalDetails && <PersonalCardDetail target={{
+            name: row.cardName, cardId: row.displayMode === "grouped" ? undefined : row.cardId,
+            finish: row.displayMode === "grouped" || mixedFinishes ? undefined : row.foilStatus,
+          }} />}
           <MeldPartnerLink row={row} />
           <InventoryDetailPanel
             row={row}
@@ -1695,12 +1671,12 @@ function CardDetail({
         </div>
       </div>
       </div>
-    </dialog>
+    </CardDetailDrawer>
   );
 }
 
 export function InventoryCardDetails({ row, onClose }: { row: InventoryRow; onClose: () => void }) {
-  return <CardDetail row={row} onClose={onClose} capabilities={READ_ONLY_CAPABILITIES} deckTargets={[]} canHunt={false} showPricing={false} />;
+  return <CardDetail row={row} onClose={onClose} capabilities={READ_ONLY_CAPABILITIES} deckTargets={[]} canHunt={false} showPricing={false} personalDetails />;
 }
 
 // Public browsing omits private storage. Keep that default stable so the
@@ -3684,6 +3660,7 @@ export function InventoryBrowser({
       {selected ? (
         <CardDetail
           showPricing={showPricing}
+          personalDetails={uiMode !== "public-readonly" && !wishlistMode}
           key={selected.id}
           row={renderedRows.find((row) => row.id === selected.id) ?? selected}
           onClose={() => setSelected(null)}

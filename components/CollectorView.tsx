@@ -1,4 +1,6 @@
 "use client";
+
+import { CardDetailButton } from "./PersonalCardDetail";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -153,7 +155,11 @@ function CollectorSetDetail({code, name, initialMode}: {code: string; name?: str
       {value.matches ? <ul className="mt-4 divide-y divide-[var(--app-border)] rounded-lg border border-[var(--app-border)]">
         {value.rows.map(row => <li key={row.id} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2">
           <div className="min-w-0 break-words">
-            <p className="font-medium">{row.name}</p>
+            <p className="font-medium"><CardDetailButton target={{
+              name: row.name, scryfallId: row.scryfallId,
+              oracleId: mode === "grouped" && !row.id.startsWith("name:") ? row.id : undefined,
+              finish: row.finish === "foil" ? "FOIL" : row.finish === "etched" ? "ETCHED" : row.finish === "nonfoil" ? "NONFOIL" : undefined,
+            }} catalogPrintings={row.catalogPrintings} /></p>
             {row.finish && <p className="text-sm text-[var(--app-muted)]">
               {row.collectorNumber ? `#${row.collectorNumber} · ` : ""}{collectorFinishLabels[row.finish]}
             </p>}

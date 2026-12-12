@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { PersonalCardDetail } from "./PersonalCardDetail";
+import { CardDetailDrawer } from "./CardDetailDrawer";
 import { DeckWorkspaceDialog } from "./DeckWorkspaceDialog";
 import { DeckStorageDestination } from "./DeckStorageDestination";
 import type { StorageLocation } from "@/lib/storage-sections";
@@ -1825,11 +1827,11 @@ function DeckEntryDrawer({
   ] as const;
 
   return (
-    <DeckWorkspaceDialog
-      title={row.cardName}
-      onClose={closeDrawer}
-      closeOnBackdrop
-    >
+    <CardDetailDrawer label={row.cardName} onClose={closeDrawer} className="deck-task-dialog">
+      <header className="mb-4 flex items-start justify-between gap-3">
+        <h2 className="text-lg font-semibold">{row.cardName}</h2>
+        <button type="button" autoFocus className="deck-workspace-button" onClick={closeDrawer}>Close</button>
+      </header>
       <div ref={drawerRef} onResetCapture={afterReset}>
         <div className="border-b border-zinc-800 pb-3">
           <div>
@@ -1880,6 +1882,8 @@ function DeckEntryDrawer({
           </div>
         </div>
         <div className="space-y-3 pt-4">
+          {activeTab === "overview" && !row.leaguePoolStatus && showPrivateInventory &&
+            <PersonalCardDetail target={{ name: row.cardName, cardId: row.card?.id }} />}
           <RowEditor
             deckId={deckId}
             row={row}
@@ -1894,7 +1898,7 @@ function DeckEntryDrawer({
           />
         </div>
       </div>
-    </DeckWorkspaceDialog>
+    </CardDetailDrawer>
   );
 }
 
