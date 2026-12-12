@@ -1,3 +1,7 @@
+## Current - Grouped Inventory paging, December 12, 2026
+
+The sole laptop worker resumed #1111 from 9f303336 on perf/1111-inventory-grouped-pages. The shared reader now groups printings by Oracle identity or normalized name and finish before paging in PostgreSQL. The expanded comparison covers printing membership and order for the owner, admin and public paths. Hosted checks and the design-size benchmark are pending. Price sorting and the cost of cold loads and totals remain on the issue.
+
 ## Current - Approved remaining PR integration, December 12, 2026
 
 Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.

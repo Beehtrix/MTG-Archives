@@ -16,7 +16,7 @@ async function compare(options: Options) {
   const bounded = await readInventorySqlPage(db, options);
   assert.ok(bounded, "Expected a SQL page");
   const legacy = await readInventoryGroupPageInApplication(db, options);
-  const keys = (page: typeof legacy) => page.groups.map(g => [g.cardId, g.foilStatus, g.currentOwnerId, g.condition, g.language, g._sum.quantity, g._count._all]);
+  const keys = (page: typeof legacy) => page.groups.map(g => [g.cardId, g.cardIds, g.foilStatus, g.currentOwnerId, g.condition, g.language, g._sum.quantity, g._count._all]);
   assert.deepEqual(keys(bounded), keys(legacy));
   assert.deepEqual([bounded.totalGroups, bounded.totalCopies, bounded.firstName], [legacy.totalGroups, legacy.totalCopies, legacy.firstName]);
   return bounded;
@@ -28,9 +28,10 @@ async function main() {
     await db.user.create({ data: { id, username: id, displayName: id, playerId: id, passwordHash: "fixture",
       isActive: i !== 2, inventoryDefaultVisibility: i === 0 ? "PUBLIC" : "PRIVATE", deckDefaultVisibility: "PUBLIC" } });
   }
-  const names = ["Land 20", "Land 2", "?lan", "elan", "A % _", "Private only"];
+  const names = ["Land 20", "Land 2", "?lan", "elan", "A % _", "Private only", "Land  20", "Land\u00a020", "Oracle A", "Different Name"];
   const cards = await Promise.all(names.map((name, i) => db.card.create({ data: { id: prefix + i,
-    name, setCode: i % 2 ? "bb" : "aa", collectorNumber: String(i), rarity: "common", typeLine: "Land" } })));
+    name, oracleId: i === 8 || i === 9 ? prefix + "shared" : null,
+    releasedAt: i > 5 ? new Date(Date.UTC(2020, i, 1)) : null, setCode: i % 2 ? "bb" : "aa", collectorNumber: String(i), rarity: "common", typeLine: "Land" } })));
   const add = async (player: string, card: number, n: number, visibility: "PUBLIC" | "PRIVATE" | "INHERIT", active = true, deck = false) => {
     const storage = deck ? await db.deck.create({ data: { ownerUserId: player, name: prefix, visibility: "INHERIT" } }) : null;
     const tag = randomUUID();
@@ -48,6 +49,7 @@ async function main() {
   await add(players[1], 5, 10, "INHERIT");
   await add(players[1], 2, 3, "PUBLIC");
   await add(players[2], 5, 10, "PUBLIC");
+  for (const i of [6, 7, 8, 9]) await add(players[0], i, i % 2 ? 3 : 5, "INHERIT");
   let compared = 0;
   for (const grouping of ["owner", "printing", "public"] as const) {
     for (const search of ["", "land", "?lan", "absent-name"]) {
@@ -58,9 +60,13 @@ async function main() {
       for (const sort of ["cardName", "quantity", "setCode", "releasedAt"]) {
         for (const direction of ["asc", "desc"] as const) {
           for (const skip of [0, 2, 100]) {
-            const result = await compare({ where: scope, filters, grouping, displayMode: "exact", sort, direction, skip, take: 2 });
-            if (grouping === "public") assert.ok(result.groups.every(g => g.cardId !== cards[5].id));
-            compared++;
+            for (const displayMode of ["exact", "grouped"] as const) {
+              const result = await compare({ where: scope, filters, grouping, displayMode, sort, direction, skip, take: 2 });
+              if (grouping === "public") {
+                assert.ok(result.groups.every(g => !(g.cardIds ?? [g.cardId]).includes(cards[5].id)));
+              }
+              compared++;
+            }
           }
         }
       }
@@ -68,7 +74,7 @@ async function main() {
   }
   const options: Options = { where: {}, filters: parseInventoryFilters({}), grouping: "owner", displayMode: "exact", sort: "cardName", direction: "asc", skip: 0, take: 10 };
   assert.equal(await readInventorySqlPage(db, { ...options, where: { AND: [{ seasonCopy: { is: null } }] } }), null);
-  assert.equal(await readInventorySqlPage(db, { ...options, displayMode: "grouped" }), null);
+  assert.equal(await readInventorySqlPage(db, { ...options, displayMode: "grouped", sort: "priceUsd" }), null);
   assert.equal(await readInventorySqlPage(db, { ...options, filters: parseInventoryFilters({ priceMin: "3" }) }), null);
   console.log(`${compared} SQL pages matched the established results, copy totals and ordering under owner, admin and public scopes.`);
 }
