@@ -376,6 +376,8 @@ jobs:
           npx tsx scripts/verify-marked-pulls-scan-bulk.ts --run
       - name: Archive-aware Pricing refresh and full rebuild
         run: npx tsx scripts/verify-pricing-archive-aware-refresh.ts
+      - name: Recover a stopped pricing worker and retry its daily refresh
+        run: npx tsx scripts/verify-pricing-worker-restart.ts
       - name: Interrupted pricing source recovery preserves jobs and all summary tiers
         run: npx tsx scripts/verify-pricing-interrupted-import.ts
       - name: Interrupted app-price publication and explicit catch-up preserve source and history

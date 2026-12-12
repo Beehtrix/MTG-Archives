@@ -146,7 +146,7 @@ test("pricing worker auto-schedules daily mapping and refresh jobs", () => {
   assert.match(envExample, /PRICING_DAILY_IDENTIFIER_MAPPING_ENABLED=true/);
   assert.match(
     worker,
-    /ON CONFLICT \(schedule_key, scheduled_for\) DO NOTHING/,
+    /ON CONFLICT \(schedule_key, scheduled_for\) DO UPDATE[\s\S]*interrupted_job\.interrupted/,
   );
   assert.match(worker, /requested_by[\s\S]*pricing-worker/);
   assert.match(worker, /source: "scheduler"/);
