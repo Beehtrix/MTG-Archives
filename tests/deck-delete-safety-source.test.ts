@@ -9,9 +9,9 @@ const inventoryMove = readFileSync("lib/inventory-move.ts", "utf8");
 test("deleteDeck requires DELETE confirmation for any committed inventory", () => {
   assert.match(
     actions,
-    /committed\.committedQuantity > 0 && strongConfirmation !== "DELETE"/,
+    /committedQuantity > 0 && strongConfirmation !== "DELETE"/,
   );
-  assert.doesNotMatch(actions, /committed\.committedQuantity >= 20/);
+  assert.doesNotMatch(actions, /committedQuantity >= 20/);
   assert.match(actions, /returnCommittedInventoryFromDeckTx\(tx, \{/);
   assert.match(
     actions,
