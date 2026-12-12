@@ -112,11 +112,11 @@ export default async function AdminBackupsPage({
       )}
       {guards && guards.length > 0 && (
         <section aria-labelledby="backup-guards-title" className="space-y-3 rounded border border-amber-800 p-4">
-          <h2 id="backup-guards-title" className="text-xl font-semibold">Correction processing paused for backup</h2>
+          <h2 id="backup-guards-title" className="text-xl font-semibold">Correction cleanup paused for backup</h2>
           <p className="text-sm">
-            Each guard protects a backup while it copies scan corrections. If a backup was interrupted,
+            Each guard keeps scan-correction files available while a backup copies them. If a backup was interrupted,
             verify that its process has stopped before running its release command inside the web container.
-            Correction processing resumes when every guard has been released.
+            Cleanup can resume after every guard has been released.
           </p>
           <ul className="space-y-3">
             {guards.map(({ id, createdAt }) => (
