@@ -1,6 +1,6 @@
 ## Current - Collection pricing totals, December 12, 2026
 
-Sole laptop worker on fix/1112-price-owned-collections-in-sql from 2c596fcc for #1112 and #1113. Scope covers owner-scoped SQL totals and exact-finish USD estimates, plus grouped holdings for historical prices. Local scale and workflow qualification, hosted CI and individual merge approval are pending.
+Sole laptop worker on fix/1112-price-owned-collections-in-sql from 2c596fcc for #1112 and #1113. Scope covers owner-scoped SQL totals and exact-finish USD estimates, plus grouped holdings for historical prices. Product efdd6ae3 passed all ten hosted checks and 22 focused tests. The cumulative 2c29e90f image was exercised at 1366px and 390px with 100,000 owned lots, 150,000 copies, 5,000 printings, 100 locations and a separate 1,500-copy collection. Both layouts displayed $525,008 and 49,999 unpriced copies, all 100 location rows, filtered owned historical gains and the data-status tab. Five desktop loads took 405–776 ms, five phone loads 395–784 ms. The fixture measures a synthetic local collection. Individual merge approval is pending. See PR #1251 for current-head checks.
 
 ## Current - Commander League 2027, December 10, 2026
 
