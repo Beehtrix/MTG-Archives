@@ -153,6 +153,36 @@ async function main() {
   const unreserved = await fixture("PROPOSED", 0, false);
   await context.run(unreserved.users[1], () => actions.cleanupZeroQuantityInventory());
   assert.equal(await db.inventoryItem.findUnique({ where: { id: unreserved.items[1].id } }), null);
+  const scale = await fixture("COMPLETED");
+  const reason = `batch cleanup ${scale.cards[0]}`;
+  for (let page = 0; page < 5; page++) {
+    await db.inventoryItem.createMany({ data: Array.from({ length: 1000 }, (_, i) => ({
+      cardId: scale.cards[0], currentOwnerId: scale.players[0], quantity: 0,
+      condition: "NM", notes: `retained snapshot ${page * 1000 + i}`,
+    })) });
+  }
+  const form = new FormData();
+  form.set("reason", reason);
+  await context.run(scale.users[1], () => actions.cleanupZeroQuantityInventory(form));
+  assert.equal(await db.inventoryItem.count({ where: { cardId: scale.cards[0] } }), 3);
+  const audits = await db.inventoryAuditLog.findMany({
+    where: { reason, changedByUserId: scale.users[1].id }, select: { beforeJson: true, afterJson: true },
+  });
+  assert.equal(audits.length, 5000);
+  const originals = new Set<string>();
+  for (const audit of audits) {
+    const before = audit.beforeJson as { id: string; quantity: number; notes: string; card: { id: string }; currentOwner: { id: string } };
+    assert.equal(before.quantity, 0);
+    assert.equal(before.card.id, scale.cards[0]);
+    assert.equal(before.currentOwner.id, scale.players[0]);
+    assert.ok(before.notes.startsWith("retained snapshot "));
+    assert.deepEqual(audit.afterJson, { ...before, deleted: true });
+    originals.add(before.id);
+  }
+  assert.equal(originals.size, 5000);
+  await context.run(scale.users[1], () => actions.cleanupZeroQuantityInventory(form));
+  assert.equal(await db.inventoryAuditLog.count({ where: { reason } }), 5000);
+  console.log("PASS: 5000 zero lots removed, one full audit per original, three positive lots retained and retry adds no audits");
   const races = [];
   for (const kind of ["delete", "cleanup"] as const) {
     const f = await fixture("CANCELLED", kind === "delete" ? 2 : 0, false), barrier = pause();

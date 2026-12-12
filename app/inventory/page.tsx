@@ -31,14 +31,9 @@ import {
 import { formatScryfallError, getCardByScryfallIdResult } from "@/lib/scryfall";
 import { revalidatePath } from "next/cache";
 import { cleanupZeroQuantityInventory, deleteInventoryItem } from "./actions";
-import { SubmitButton } from "@/components/feedback/SubmitButton";
+import { ZeroQuantityCleanupForm } from "@/components/ZeroQuantityCleanupForm";
 import { InventoryAdvancedSearch } from "@/components/InventoryAdvancedSearch";
 import { InventoryQuickCardNameSearch } from "@/components/InventoryQuickCardNameSearch";
-import {
-  cn,
-  filterPrimaryButtonClass,
-  filterSelectClass,
-} from "@/components/filterStyles";
 import {
   ensureDefaultLocation,
   getInventoryExactPrintings,
@@ -1095,26 +1090,7 @@ export default async function InventoryPage({
             Zero-quantity rows are hidden from inventory. Current zero-quantity
             rows: {zeroQuantityCount}.
           </p>
-          <form
-            action={cleanupZeroQuantityInventory}
-            className="flex flex-wrap gap-2 items-end"
-          >
-            <label className="text-sm flex-1 min-w-64">
-              Cleanup reason
-              <input
-                name="reason"
-                defaultValue="Admin cleanup of zero-quantity inventory items."
-                className={cn(filterSelectClass, "mt-1 w-full")}
-              />
-            </label>
-            <SubmitButton
-              pendingLabel="Cleaning up…"
-              className={filterPrimaryButtonClass}
-              disabled={zeroQuantityCount === 0}
-            >
-              Clean up zero-quantity inventory items
-            </SubmitButton>
-          </form>
+          <ZeroQuantityCleanupForm action={cleanupZeroQuantityInventory} disabled={zeroQuantityCount === 0} />
         </details>
       ) : null}
       <InventoryWorkspace

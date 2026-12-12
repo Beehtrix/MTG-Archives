@@ -2,16 +2,10 @@
 
 import { getAccessScope, requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { Prisma, TradeStatus } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { deleteInventoryStack } from "@/lib/inventory-delete";
 import { lockInventoryDeckSources, activeDeckTradeStatuses } from "@/lib/deck-write-fence";
-
-const activeTradeStatuses: TradeStatus[] = [
-  TradeStatus.PROPOSED,
-  TradeStatus.ACCEPTED_PENDING_EXCHANGE,
-  TradeStatus.PARTIALLY_COMMITTED,
-];
 
 export async function deleteInventoryItem(fd: FormData) {
   const actionUser = await requireLogin();
@@ -36,63 +30,55 @@ export async function cleanupZeroQuantityInventory(fd?: FormData) {
   const reason = String(
     fd?.get("reason") || "Admin cleanup of zero-quantity inventory items.",
   );
-  const candidates = await prisma.inventoryItem.findMany({
-    where: { quantity: { lte: 0 } }, select: { id: true },
+  const last = await prisma.inventoryItem.findFirst({
+    where: { quantity: { lte: 0 } }, orderBy: { id: "desc" }, select: { id: true },
   });
-  const candidateIds = candidates.map(item => item.id).sort();
-  await prisma.$transaction(async (tx) => {
-    if (!candidateIds.length) return;
-    const lockedDeckIds = await lockInventoryDeckSources(tx, candidateIds);
-    for (let offset = 0; offset < candidateIds.length; offset += 500) {
-      const ids = candidateIds.slice(offset, offset + 500);
+  if (!last) return 0;
+  let cursor: string | undefined;
+  let removed = 0;
+  while (true) {
+    const candidates: { id: string }[] = await prisma.inventoryItem.findMany({
+      where: { quantity: { lte: 0 }, id: { gt: cursor, lte: last.id } },
+      orderBy: { id: "asc" }, take: 250, select: { id: true },
+    });
+    if (!candidates.length) break;
+    const ids = candidates.map(item => item.id);
+    removed += await prisma.$transaction(async tx => {
+      const lockedDeckIds = await lockInventoryDeckSources(tx, ids);
       await tx.$queryRaw`SELECT "id" FROM "InventoryItem"
         WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`;
-    }
-    const activeTrades = await tx.trade.findMany({
-      where: { status: { in: activeTradeStatuses } },
-      select: {
-        offeredInventoryItemId: true,
-        requestedInventoryItemId: true,
-        lines: { select: { inventoryItemId: true } },
-      },
-    });
-    const reserved = new Set(
-      activeTrades
-        .flatMap((trade) => [
-          trade.offeredInventoryItemId,
-          trade.requestedInventoryItemId,
-          ...trade.lines.map((line) => line.inventoryItemId),
-        ])
-        .filter((id): id is string => Boolean(id)),
-    );
-    const reservedDecks = await tx.tradeDeckBundle.findMany({ where: {
-      deckId: { in: [...lockedDeckIds] }, trade: { status: { in: activeDeckTradeStatuses } },
-    }, select: { deckId: true } });
-    const reservedDeckIds = new Set(reservedDecks.map(bundle => bundle.deckId));
-    const writableDeckIds = [...lockedDeckIds].filter(id => !reservedDeckIds.has(id));
-    const zeroItems = await tx.inventoryItem.findMany({
-      where: { quantity: { lte: 0 }, id: { in: candidateIds, notIn: [...reserved] }, OR: [
-        { locationId: null }, { location: { deckId: null } }, { location: { deckId: { in: writableDeckIds } } },
-      ] },
-      include: {
-        card: true,
-        currentOwner: true,
-      },
-    });
-    for (const item of zeroItems) {
-      const beforeJson = { ...item } as any;
-      await tx.inventoryAuditLog.create({
-        data: {
-          inventoryItemId: item.id,
-          changedByUserId: admin.id,
-          changeType: "admin_cleanup_zero_quantity",
-          reason,
-          beforeJson,
-          afterJson: { ...beforeJson, deleted: true },
+      const reservedDecks = await tx.tradeDeckBundle.findMany({ where: {
+        deckId: { in: [...lockedDeckIds] }, trade: { status: { in: activeDeckTradeStatuses } },
+      }, select: { deckId: true } });
+      for (const bundle of reservedDecks) lockedDeckIds.delete(bundle.deckId);
+      const activeTrade = { status: { in: activeDeckTradeStatuses } };
+      const items = await tx.inventoryItem.findMany({
+        where: {
+          id: { in: ids }, quantity: { lte: 0 },
+          offeredTrades: { none: activeTrade }, requestedTrades: { none: activeTrade },
+          tradeLines: { none: { trade: activeTrade } },
+          OR: [
+            { locationId: null }, { location: { deckId: null } },
+            { location: { deckId: { in: [...lockedDeckIds] } } },
+          ],
         },
+        include: { card: true, currentOwner: true },
       });
-      await tx.inventoryItem.delete({ where: { id: item.id } });
-    }
-  });
+      if (!items.length) return 0;
+      await tx.inventoryAuditLog.createMany({ data: items.map(item => {
+        const beforeJson: Prisma.InputJsonObject = JSON.parse(JSON.stringify(item));
+        return {
+          inventoryItemId: item.id, changedByUserId: admin.id,
+          changeType: "admin_cleanup_zero_quantity", reason, beforeJson,
+          afterJson: { ...beforeJson, deleted: true },
+        };
+      }) });
+      const deleted = await tx.inventoryItem.deleteMany({ where: { id: { in: items.map(item => item.id) }, quantity: { lte: 0 } } });
+      if (deleted.count !== items.length) throw new Error("The inventory changed during cleanup.");
+      return deleted.count;
+    }, { timeout: 30_000 });
+    cursor = ids[ids.length - 1];
+  }
   revalidatePath("/inventory");
+  return removed;
 }
