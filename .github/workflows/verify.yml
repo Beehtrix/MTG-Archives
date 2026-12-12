@@ -428,6 +428,8 @@ jobs:
         run: npx tsx scripts/ci/storage-move-undo.ts
       - name: Deck folder undo, membership and reservations
         run: npx tsx scripts/ci/deck-folder-undo.ts
+      - name: Single-stack deletion undo and reference conservation
+        run: npx tsx scripts/ci/inventory-delete-undo.ts
       - name: Deck commits respect active trade reservations and concurrent commits
         run: npx tsx scripts/ci/deck-commit-reservations.ts
       - name: Immediate card handoff ownership, stock, replay and rollback

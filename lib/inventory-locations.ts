@@ -1395,6 +1395,7 @@ export type BulkMoveInventoryResult = {
 };
 
 export type BulkDeleteInventoryResult = {
+  undoAvailable?: boolean;
   deletedEntries: number;
   deletedCards: number;
   inventoryEntriesTouched: number;
@@ -1916,6 +1917,7 @@ export async function bulkDeleteInventoryItems(
     reason?: string;
     scope?: "selected" | "matching" | "location";
     allowSystemManagedSource?: boolean;
+    prepareSelectedStackUndo?: (tx: Prisma.TransactionClient, actorId: string, lot: InventoryItem, cardName: string) => Promise<() => Promise<void>>;
   },
 ): Promise<BulkDeleteInventoryResult> {
   if (!input.itemIds?.length && !input.where)
@@ -2125,6 +2127,17 @@ export async function bulkDeleteInventoryItems(
       }
       markBulkMoveTiming(transactionTiming, "delete insert audit logs");
 
+      const prepareUndo = scope === "selected" && distinctItemIds?.length === 1
+        ? input.prepareSelectedStackUndo : undefined;
+      let saveUndo: (() => Promise<void>) | undefined;
+      if (prepareUndo) {
+        // The row is locked and every deletion audit is now present. Capture the
+        // complete lot and links before PostgreSQL detaches them on delete.
+        const { card, ...lot } = await tx.inventoryItem.findUniqueOrThrow({
+          where: { id: rowIds[0] }, include: { card: { select: { name: true } } },
+        });
+        saveUndo = await prepareUndo(tx, input.actorUserId, lot, card.name);
+      }
       let deletedCount = 0;
       for (const ids of chunkArray(rowIds, 1000)) {
         const deleted = await tx.inventoryItem.deleteMany({ where: { id: { in: ids } } });
@@ -2135,6 +2148,7 @@ export async function bulkDeleteInventoryItems(
           "Some inventory changed before deletion. Refresh and try again.",
         );
       }
+      await saveUndo?.();
       markBulkMoveTiming(transactionTiming, "delete inventory rows");
       logBulkMoveTiming("delete transaction complete", transactionTiming, {
         scope,
@@ -2151,6 +2165,7 @@ export async function bulkDeleteInventoryItems(
         locationQuantityRowsDeleted: deletedCount,
         parentInventoryRowsDeleted: deletedCount,
         physicalQuantityDeleted: deletedCards,
+        ...(saveUndo ? { undoAvailable: true } : {}),
         scope,
         locationName: sourceLocation?.name,
       };
