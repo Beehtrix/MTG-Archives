@@ -1,6 +1,6 @@
 ## Current - Deck rows and committed stock, December 12, 2026
 
-Sole laptop worker on fix/1140-deck-row-commitments from 2c596fcc for #1140 and #1141. Bulk commitment preserves uncommitted printing requests and checks source revisions and storage ownership. Reducing listed quantity below committed cards requires returning them first. Current-head CI and PostgreSQL plus desktop/phone verification are pending.
+Sole laptop worker on fix/1140-deck-row-commitments from 2c596fcc for #1140, #1141 and #1144. The editor restores its previously unmounted preview, and the batch reads deck rows and committed stock once. Bulk commitment preserves uncommitted printing requests and checks source revisions and storage ownership. Reducing listed quantity below committed cards requires returning them first. Current-head CI and PostgreSQL plus desktop/phone verification are pending.
 
 ## Current - Commander League 2027, December 10, 2026
 

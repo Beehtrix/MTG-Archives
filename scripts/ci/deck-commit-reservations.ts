@@ -191,6 +191,30 @@ async function main() {
     console.log("PASS: alternate bulk commit preserves remaining printing, source checks and committed row minimum");
   }
 
+  {
+    const f = await fixture({ lotQuantity: 1, reserved: 0 });
+    const { deck, row } = f.decks[0];
+    const additional = Array.from({ length: 99 }, () => randomUUID());
+    f.fixtureCardIds.push(...additional);
+    await db.card.createMany({ data: additional.map((id, index) => ({
+      id, name: `Scale card ${index}`, setCode: "tst", collectorNumber: String(index + 2), typeLine: "Artifact", rarity: "common",
+    })) });
+    await db.inventoryItem.createMany({ data: additional.map(id => ({
+      id, cardId: id, currentOwnerId: f.owner.id, quantity: 1, condition: "NM", language: "EN",
+    })) });
+    await db.deckCard.createMany({ data: additional.map((id, index) => ({
+      id, deckId: deck.id, cardId: id, cardName: `Scale card ${index}`, quantity: 1,
+    })) });
+    const moves = [{ deckCardId: row.id, inventoryItemId: f.lot.id, quantity: 1 },
+      ...additional.map(id => ({ deckCardId: id, inventoryItemId: id, quantity: 1 }))];
+    const started = Date.now();
+    await context.run(f.user, () => actions.bulkCommitDeckCardsToDeck(form({ deckId: deck.id, movesJson: JSON.stringify(moves) })));
+    const elapsed = Date.now() - started;
+    assert.equal((await db.inventoryItem.aggregate({ where: { location: { deckId: deck.id } }, _sum: { quantity: true } }))._sum.quantity, 100);
+    assert.equal(await db.inventoryAuditLog.count({ where: { changedByUserId: f.user.id, changeType: "bulk_committed_to_deck" } }), 100);
+    console.log(`PASS: 100-row bulk commit completed in ${elapsed} ms with 100 conserved physical copies and 100 audits`);
+  }
+
   // 5. Two decks bulk-committing the same free copies at once end up with them exactly once.
   {
     const f = await fixture({ lotQuantity: 2, reserved: 0, decks: 2 });

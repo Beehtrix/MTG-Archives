@@ -53,7 +53,7 @@ import {
   requireLeaguePrinting,
 } from "@/lib/commander-league-inventory";
 
-import { getDeckRowCommittedQuantity, syncCommittedDeckPrintings } from "@/lib/deck-committed-printings";
+import { getDeckRowCommittedQuantity, planCommittedDeckPrintings, readDeckPrintingState, syncCommittedDeckPrintings } from "@/lib/deck-committed-printings";
 
 export async function matchCommittedDeckPrintings(fd: FormData) {
   const deckId = formString(fd, "deckId");
@@ -1006,22 +1006,23 @@ export async function bulkCommitDeckCardsToDeck(fd: FormData) {
         throw new Error("A selected copy or its storage section changed. Refresh the deck and review the proposed moves again.");
     }
     const changedRows = new Set<string>();
-    const reservedBySource = await bulkReservations(tx, sourceIds);
+    const ownerPlayerId = deck.ownerUser.playerId!;
+    const [state, sources, reservedBySource] = await Promise.all([
+      readDeckPrintingState(tx, deckId, ownerPlayerId),
+      tx.inventoryItem.findMany({
+        where: { id: { in: sourceIds }, currentOwnerId: ownerPlayerId, quantity: { gt: 0 } },
+        include: { card: true, location: true },
+      }),
+      bulkReservations(tx, sourceIds),
+    ]);
+    const rowsById = new Map(state.rows.map(row => [row.id, row]));
+    const sourcesById = new Map(sources.map(source => [source.id, source]));
+    const stockById = new Map(state.stock.map(item => [item.id, item]));
+    const committedByRow = new Map(planCommittedDeckPrintings(state.rows, state.stock).map(plan => [plan.rowId, plan.committed]));
     for (const moveInput of validMoves) {
       const quantity = Math.min(999, Number(moveInput.quantity));
-      const [deckCard, source] = await Promise.all([
-        tx.deckCard.findFirst({
-          where: { id: moveInput.deckCardId!, deckId },
-        }),
-        tx.inventoryItem.findFirst({
-          where: {
-            id: moveInput.inventoryItemId!,
-            currentOwnerId: deck.ownerUser.playerId!,
-            quantity: { gt: 0 },
-          },
-          include: { card: true, location: true },
-        }),
-      ]);
+      const deckCard = rowsById.get(moveInput.deckCardId!);
+      const source = sourcesById.get(moveInput.inventoryItemId!);
       if (!deckCard || !source) continue;
       if (source.location && (!source.location.active || source.location.ownerPlayerId !== deck.ownerUser.playerId))
         throw new Error("This storage location is unavailable.");
@@ -1034,17 +1035,7 @@ export async function bulkCommitDeckCardsToDeck(fd: FormData) {
         location: source.location,
       });
       if (!matchType) continue;
-      const committedItems = await tx.inventoryItem.findMany({
-        where: {
-          currentOwnerId: deck.ownerUser.playerId!,
-          quantity: { gt: 0 },
-          locationId: deckLocation.id,
-        },
-        include: { card: true, location: true },
-      });
-      const committed = await getDeckRowCommittedQuantity(
-        tx, deck.id, deckCard.id, committedItems,
-      );
+      const committed = committedByRow.get(deckCard.id) ?? 0;
       const quantityToMove = Math.min(
         quantity,
         source.quantity - (reservedBySource.get(source.id) ?? 0),
@@ -1086,11 +1077,18 @@ export async function bulkCommitDeckCardsToDeck(fd: FormData) {
         ),
         reason: `Bulk committed ${quantityToMove} ${source.card.name} to ${deck.name}.`,
       });
+      committedByRow.set(deckCard.id, committed + quantityToMove);
+      source.quantity = move.sourceAfterQuantity;
+      stockById.set(move.destinationInventoryItemId, {
+        id: move.destinationInventoryItemId, cardId: source.cardId, card: source.card, quantity: move.destinationAfterQuantity,
+      });
     }
-    if (changedRows.size)
-      await syncCommittedDeckPrintings(tx, deckId, deck.ownerUser.playerId!, [...changedRows]);
+    if (changedRows.size) {
+      const stock = [...stockById.values()].sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+      await syncCommittedDeckPrintings(tx, deckId, ownerPlayerId, [...changedRows], { rows: state.rows, stock });
+    }
     await recordInventoryAuditMany({ tx, entries: auditLogs });
-  });
+  }, { timeout: 30_000, maxWait: 10_000 });
   revalidatePath(`/decks/${deckId}`);
   revalidatePath("/inventory");
   revalidatePath("/locations");
