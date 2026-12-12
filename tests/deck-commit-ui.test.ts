@@ -64,7 +64,8 @@ test("basic-land rows render as covered without disabling physical commit contro
 });
 
 test("deck health cards distinguish effective coverage from physical inventory", () => {
-  assert.match(deckPage, /summarizeEffectiveDeckCoverage\(editorRows\)/);
+  assert.match(deckPage, /editorRows\.filter\(row => isDeckTotalSection\(row\.section\)\)/);
+  assert.match(deckPage, /summarizeEffectiveDeckCoverage\(countedRows\)/);
   assert.match(deckPage, /label="Effective commitment"/);
   assert.match(deckPage, /basic lands assumed/);
   assert.match(deckPage, /coverageTotals\.physicallyCommitted/);

@@ -61,3 +61,11 @@ test("deck color identity is WUBRG sorted and uses commander cards when present"
     "",
   );
 });
+
+test("reserve sections do not supply colors to a deck without a commander", () => {
+  assert.equal(calculateDeckColorIdentity([
+    { section: DeckSection.MAINBOARD, card: { colorIdentity: ["G"] } },
+    { section: DeckSection.SIDEBOARD, card: { colorIdentity: ["R"] } },
+    { section: DeckSection.MAYBEBOARD, card: { colorIdentity: ["B"] } },
+  ]), "G");
+});

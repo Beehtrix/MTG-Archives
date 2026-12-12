@@ -30,6 +30,7 @@ import {
   deckSections,
   deckSectionQuantityTotals,
   deckTotalQuantity,
+  isDeckTotalSection,
   summarizeDeckCardOwnership,
   summarizeEffectiveDeckCoverage,
 } from "@/lib/decks";
@@ -158,7 +159,7 @@ function DeckHealthCard({
   label: string;
   value: string;
   detail: string;
-  percent: number;
+  percent?: number;
   tone: "emerald" | "amber" | "cyan";
 }) {
   const bar =
@@ -178,12 +179,12 @@ function DeckHealthCard({
         </div>
         <p className="text-xl font-semibold">{value}</p>
       </div>
-      <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#070b09]">
+      {percent !== undefined && <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#070b09]">
         <div
           className={cn("h-full rounded-full", bar)}
           style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
         />
-      </div>
+      </div>}
     </div>
   );
 }
@@ -343,7 +344,7 @@ export default async function DeckDetailPage({
     ? await scannerCapacityDestinations(prisma, await getStorageLocations(prisma,
         (await getLocationsForOwner(prisma, deck.ownerUser.playerId)).filter(isNormalInventoryLocation)))
     : [];
-  const committedSummary = inventoryCommitmentEnabled && deck.ownerUser.playerId
+  const committedSummary = inventoryCommitmentEnabled && canEdit && deck.ownerUser.playerId
     ? await getDeckCommittedSummary(prisma, {
         deckId: deck.id,
         ownerPlayerId: deck.ownerUser.playerId,
@@ -356,7 +357,7 @@ export default async function DeckDetailPage({
       };
   const sectionTotals = deckSectionQuantityTotals(deck.cards);
   const pricedCards = deck.cards
-    .filter((deckCard) => deckCard.section !== DeckSection.MAYBEBOARD)
+    .filter((deckCard) => isDeckTotalSection(deckCard.section))
     .map((deckCard) => {
       const price = cardPriceNumber(deckCard.card?.prices);
       return price == null ? null : price * deckCard.quantity;
@@ -367,7 +368,7 @@ export default async function DeckDetailPage({
     : null;
   const manaValueCards = deck.cards.filter(
     (deckCard) =>
-      deckCard.section !== DeckSection.MAYBEBOARD &&
+      isDeckTotalSection(deckCard.section) &&
       typeof deckCard.card?.manaValue === "number",
   );
   const averageManaValue = manaValueCards.length
@@ -492,13 +493,14 @@ export default async function DeckDetailPage({
         : null,
     };
   });
-  const coverageTotals = summarizeEffectiveDeckCoverage(editorRows);
+  const countedRows = editorRows.filter(row => isDeckTotalSection(row.section));
+  const coverageTotals = summarizeEffectiveDeckCoverage(countedRows);
 
-  const deckWishlistMissing = editorRows.reduce(
+  const deckWishlistMissing = countedRows.reduce(
     (total, row) => total + row.missing,
     0,
   );
-  const deckWishlistAvailable = editorRows.reduce(
+  const deckWishlistAvailable = countedRows.reduce(
     (total, row) => total + Math.min(row.missing, row.available),
     0,
   );
@@ -564,11 +566,10 @@ export default async function DeckDetailPage({
             {effectiveVisibility.toLowerCase()}
           </p>
           <p className="text-sm">
-            {coverageTotals.totalQuantity} cards · {coverageTotals.missing}{" "}
-            missing
-            {inventoryCommitmentEnabled
-              ? ` · ${coverageTotals.physicallyCommitted} physically committed`
-              : " · League decklist"}
+            {coverageTotals.totalQuantity} cards
+            {inventoryOwnerId && ` · ${coverageTotals.missing} missing`}
+            {inventoryCommitmentEnabled && inventoryOwnerId && ` · ${coverageTotals.physicallyCommitted} physically committed`}
+            {!inventoryCommitmentEnabled && " · League decklist"}
           </p>
         </header>
         <details className="border-t border-[var(--app-border)]">
@@ -639,14 +640,14 @@ export default async function DeckDetailPage({
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 p-3 lg:grid-cols-[1.2fr_1fr_1fr]">
-            <DeckHealthCard
+            {inventoryOwnerId && <DeckHealthCard
               label={memberLeague ? "League inventory coverage" : "Owned coverage"}
               value={`${ownedCoveragePercent}%`}
               detail={`${coverageTotals.exactOwned} exact, ${coverageTotals.otherOwned} other, ${coverageTotals.assumedBasicLandOwned} basic lands assumed, ${coverageTotals.missing} missing`}
               percent={ownedCoveragePercent}
               tone="emerald"
-            />
-            {inventoryCommitmentEnabled ? (
+            />}
+            {inventoryCommitmentEnabled && inventoryOwnerId ? (
               <DeckHealthCard
                 label="Effective commitment"
                 value={`${committedCoveragePercent}%`}
@@ -654,7 +655,7 @@ export default async function DeckDetailPage({
                 percent={committedCoveragePercent}
                 tone="amber"
               />
-            ) : (
+            ) : !inventoryCommitmentEnabled ? (
               <DeckHealthCard
                 label="League decklist"
                 value={`${coverageTotals.totalQuantity} cards`}
@@ -666,18 +667,18 @@ export default async function DeckDetailPage({
                 percent={leagueLocked ? 100 : 0}
                 tone="amber"
               />
-            )}
+            ) : null}
             <DeckHealthCard
               label="Estimated value"
               value={
                 estimatedPrice == null ? "--" : `$${estimatedPrice.toFixed(2)}`
               }
               detail={
-                inventoryCommitmentEnabled
+                inventoryCommitmentEnabled && inventoryOwnerId
                   ? `${deckWishlistAvailable} missing cards available to commit`
-                  : "Public League deck value"
+                  : "Estimated value of listed cards"
               }
-              percent={Math.min(100, ownedCoveragePercent)}
+              percent={inventoryOwnerId ? Math.min(100, ownedCoveragePercent) : undefined}
               tone="cyan"
             />
           </div>
@@ -748,6 +749,7 @@ export default async function DeckDetailPage({
         defaultGroupMode={
           deck.format === DeckFormat.COMMANDER ? "type" : "section"
         }
+        showOwnership={Boolean(inventoryOwnerId)}
         showPrivateInventory={canEdit && inventoryCommitmentEnabled}
         returnLocations={
           inventoryCommitmentEnabled ? normalReturnLocations : []
