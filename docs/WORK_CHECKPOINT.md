@@ -1,6 +1,6 @@
 ## Current - Inventory query cost, December 12, 2026
 
-Sole laptop worker for #1192 on fix/1192-bound-inventory-query-cost from 2c596fcc. Owner and public Inventory share indexed text predicates and a bounded compiled-query cache. Regular expressions use RE2 matching with a 128-character limit. Qualification includes migration, legacy face metadata, ownership and timed ordinary local searches at 150,000 copies. Current-head CI and individual merge approval are pending.
+Sole laptop worker for #1192 on fix/1192-bound-inventory-query-cost from 2c596fcc. Owner and public Inventory share indexed text predicates and a bounded compiled-query cache. Regular expressions use RE2 matching with a 128-character limit. Qualification includes migration, legacy face metadata, ownership and timed ordinary local searches at 150,000 copies. Product f87b8a43 passed all ten checks. Local cumulative faad6cac backfilled 25,000 printings (75,000 indexed values) on 100,000 lots / 150,000 copies. The anonymous API returned 1,250 printings in each benign query. Seven warm requests had medians of 265 ms for o:flying, 241 ms for o:/flying/ and 265 ms for t:dragon. Two earlier o:flying requests exceeded 2 s (2.73 and 4.07 s). The repeated run ranged from 245 to 368 ms warm for that query. Its timing does not explain the earlier outliers. Desktop and phone checks passed for both public and signed-in pages. PR #1248 tracks exact-head CI and individual approval.
 
 ## Current - Commander League 2027, December 10, 2026
 
