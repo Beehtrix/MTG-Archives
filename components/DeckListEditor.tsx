@@ -522,6 +522,7 @@ export function DeckListEditor({
   const [moving, setMoving] = useState<string | null>(null);
   const moveRow = rows.find(row => row.id === moving);
   const [moveNotice, setMoveNotice] = useState("");
+  const [bulkCommitOpen, setBulkCommitOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [preview, setPreview] = useState<DeckOptimizationPreview | null>(null);
   const [included, setIncluded] = useState<Set<string>>(new Set());
@@ -595,15 +596,19 @@ export function DeckListEditor({
   const otherOwnedIds = rows
     .filter((row) => row.exactOwned < row.quantity && row.otherOwned > 0)
     .map((row) => row.id);
+  const plannedByLot = new Map<string, number>();
   const bulkCommitMoves = rows
     .map((row) => {
       const option = [...row.commitOptions].sort((left, right) => {
         if (left.matchType !== right.matchType)
           return left.matchType === "exact" ? -1 : 1;
         return left.locationName.localeCompare(right.locationName);
-      })[0];
-      const quantity = Math.min(row.commitmentMissing, option?.quantity ?? 0);
-      if (!option || quantity <= 0) return null;
+      }).find(source => source.quantity > (plannedByLot.get(source.inventoryItemId) ?? 0));
+      if (!option) return null;
+      const alreadyPlanned = plannedByLot.get(option.inventoryItemId) ?? 0;
+      const quantity = Math.min(row.commitmentMissing, option.quantity - alreadyPlanned);
+      if (quantity <= 0) return null;
+      plannedByLot.set(option.inventoryItemId, alreadyPlanned + quantity);
       return {
         deckCardId: row.id,
         inventoryItemId: option.inventoryItemId,
@@ -619,7 +624,7 @@ export function DeckListEditor({
         warning:
           option.matchType === "exact"
             ? ""
-            : "Uses another owned printing and updates this deck row.",
+            : "Only the committed copies will use this printing.",
       };
     })
     .filter((move): move is NonNullable<typeof move> => Boolean(move));
@@ -830,6 +835,10 @@ export function DeckListEditor({
   }
   return (
     <section className="space-y-4" id="deck-workspace">
+      {canEdit && showPrivateInventory && (bulkCommitOpen
+        ? <BulkCommitPreview deckId={deckId} moves={bulkCommitMoves} cancel={() => setBulkCommitOpen(false)} />
+        : bulkCommitMoves.length > 0 && <button type="button" className={filterButtonClass}
+            onClick={() => setBulkCommitOpen(true)}>Preview available copies for this deck</button>)}
       {moveNotice && <p role="status" className="app-panel p-3">{moveNotice}</p>}
       <form
         aria-label="Filter deck cards"
@@ -2699,7 +2708,7 @@ function BulkCommitPreview({
     <section className="rounded border border-emerald-800 bg-emerald-950/10 p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-emerald-100">
-          Preview commit all available cards
+          Preview available copies for this deck
         </h3>
         <button
           type="button"
@@ -2746,7 +2755,7 @@ function BulkCommitPreview({
         </table>
       </div>
       <form
-        action={bulkCommitDeckCardsToDeck}
+        action={async fd => { await bulkCommitDeckCardsToDeck(fd); cancel(); }}
         className="mt-3 flex flex-wrap items-center gap-3"
       >
         <input type="hidden" name="deckId" value={deckId} />
