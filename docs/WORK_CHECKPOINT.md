@@ -1,6 +1,6 @@
 ## Current - Mixed Inventory bulk selections, December 12, 2026
 
-Sole laptop worker on fix/1191-skip-protected-bulk-stacks from 2c596fcc for #1191. Bulk Move and Delete keep deck and trade-reserved stacks in place, act on the eligible selection and report the protected count. The hosted database fixture covers a partial grouped move, all-protected delete and matching delete. Local UI, current-head CI and individual merge approval are pending.
+Sole laptop worker on fix/1191-skip-protected-bulk-stacks from 2c596fcc for #1191. Bulk Move and Delete keep deck and trade-reserved stacks in place, act on the eligible selection and report the protected count. The hosted database fixture covers a partial grouped move, all-protected delete and matching delete. The first Core run exposed a test delegate that returned ordinary rows for every reservation lookup. After modeling its empty trade relations, 36 focused tests and all ten hosted checks passed at efb2197c. Cumulative build 767b9180 moved two copies, deleted four eligible copies and reported two protected stacks at both 1366px and 390px. PostgreSQL retained the deck copy, both reserved copies and the proposal reference. With #1220 applied, single-stack undo must require one actual deletion. The PR tracks final CI and individual merge approval.
 
 ## Current - Commander League 2027, December 10, 2026
 
