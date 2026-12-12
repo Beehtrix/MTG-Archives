@@ -90,7 +90,7 @@ removal intent for forward migration. Removed bytes can still exist inside old
 archives until the existing `BACKUP_RETENTION_COUNT` / `BACKUP_RETENTION_DAYS`
 policy removes those archives; removal does not edit an already-created archive.
 
-A killed backup leaves its guard active intentionally. `npm run
+Admin → Backups shows each active guard, its start time in UTC and its exact recovery command. A killed backup leaves its guard active intentionally. `npm run
 backup:corrections:guards` lists guard IDs/times. Only after the operator verifies
 the corresponding backup has stopped, run that command with
 `-- --release=<guard UUID> --confirm-backup-stopped`. There is no age-based
