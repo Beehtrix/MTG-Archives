@@ -794,6 +794,12 @@ async function main() {
       0,
     );
     await db.$executeRawUnsafe(
+      `CREATE OR REPLACE FUNCTION public.hunt_actions_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."inventoryItemId"='${f.token.id}' THEN RAISE EXCEPTION 'Owned stock constraint fixture' USING ERRCODE='23514'; END IF; RETURN NEW; END $$`,
+    );
+    const refused = { ...retry, requestId: randomUUID() };
+    assert.equal((await performHuntAction(db, f.owner, refused)).status, "REJECTED");
+    assert.equal((await performHuntAction(db, f.owner, refused)).replay, true);
+    await db.$executeRawUnsafe(
       `DROP TRIGGER hunt_actions_fail_audit ON "InventoryAuditLog"`,
     );
     await db.$executeRawUnsafe(

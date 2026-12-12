@@ -1,3 +1,6 @@
+import { LocationValidationError } from "./location-validation";
+import { storageSectionName, storageSectionKey } from "./storage-layout";
+import { reservedInventoryStackIds } from "./inventory-reserved-stacks";
 import {
   FoilStatus,
   InventoryItem,
@@ -6,12 +9,12 @@ import {
   Visibility,
   Prisma,
   PrismaClient,
-  TradeStatus,
 } from "@prisma/client";
 import {
   equivalentInventoryConditions,
   normalizeInventoryCondition,
 } from "./inventory-condition";
+import { bulkReservations } from "./inventory-reservations";
 import { mergeInventoryFacts, inventoryFactLabels, type InventorySortFacts } from "./inventory-row-facts";
 import { validateStorageLayout, type StorageLayout } from "./storage-layout";
 
@@ -86,12 +89,16 @@ export function buildLocationTree<T extends LocationPathNode>(locations: T[]) {
 
 export function assertValidLocationName(name: string) {
   const trimmed = name.trim();
-  if (!trimmed) throw new Error("Location name is required.");
+  if (!trimmed) throw new LocationValidationError("Location name is required.");
   if (!/^[\p{L}\p{N} _-]+$/u.test(trimmed))
-    throw new Error(
+    throw new LocationValidationError(
       "Location names may contain letters, numbers, spaces, hyphens, and underscores.",
     );
   return trimmed.replace(/\s+/g, " ");
+}
+
+export function isDefaultInventoryLocation(location: { normalizedName: string; parentLocationId: string | null }) {
+  return location.parentLocationId === null && location.normalizedName === "unassigned";
 }
 
 export async function ensureDefaultLocation(
@@ -132,7 +139,9 @@ export async function getLocationsForOwner(
   return withLocationPaths(locations);
 }
 
-async function assertValidLocationParent(
+export class LocationParentValidationError extends Error {}
+
+export async function assertValidLocationParent(
   prisma: PrismaClient | Prisma.TransactionClient,
   input: {
     ownerPlayerId: string;
@@ -144,7 +153,7 @@ async function assertValidLocationParent(
   const parentLocationId = input.parentLocationId || null;
   if (!parentLocationId) return null;
   if (parentLocationId === input.locationId)
-    throw new Error("A location cannot be its own parent.");
+    throw new LocationParentValidationError("A location cannot be its own parent.");
 
   const ownerLocations = await prisma.inventoryLocation.findMany({
     where: { ownerPlayerId: input.ownerPlayerId },
@@ -161,26 +170,26 @@ async function assertValidLocationParent(
     ownerLocations.map((location) => [location.id, location]),
   );
   const parent = byId.get(parentLocationId);
-  if (!parent) throw new Error("Parent location not found for this owner.");
+  if (!parent) throw new LocationParentValidationError("Parent location not found for this owner.");
   if (
     parent.kind !== InventoryLocationKind.NORMAL ||
     parent.systemManaged ||
     parent.normalizedName === "unassigned"
   ) {
-    throw new Error("Choose an ordinary inventory location as the parent.");
+    throw new LocationParentValidationError("Choose an ordinary inventory location as the parent.");
   }
   if (!parent.active && parent.id !== input.preservedInactiveParentId)
-    throw new Error("An inactive location cannot be a parent.");
+    throw new LocationParentValidationError("An inactive location cannot be a parent.");
 
   const visited = new Set<string>();
   let current: typeof parent | undefined = parent;
   while (current) {
     if (current.id === input.locationId)
-      throw new Error(
+      throw new LocationParentValidationError(
         "A location cannot be moved beneath one of its descendants.",
       );
     if (visited.has(current.id))
-      throw new Error("The location hierarchy contains a cycle.");
+      throw new LocationParentValidationError("The location hierarchy contains a cycle.");
     visited.add(current.id);
     current = current.parentLocationId
       ? byId.get(current.parentLocationId)
@@ -204,7 +213,7 @@ export async function createLocation(
 ) {
   const name = assertValidLocationName(input.name);
   if (name.toLowerCase().startsWith("deck:")) {
-    throw new Error(
+    throw new LocationValidationError(
       "Deck locations are system-managed. Commit cards from a deck page instead.",
     );
   }
@@ -218,7 +227,7 @@ export async function createLocation(
     },
   });
   if (duplicate)
-    throw new Error(`Location “${name}” already exists at this level.`);
+    throw new LocationValidationError(`Location “${name}” already exists at this level.`);
   return prisma.inventoryLocation.create({
     data: {
       ownerPlayerId: input.ownerPlayerId,
@@ -238,7 +247,7 @@ export async function createLocation(
 }
 
 export async function updateLocation(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   input: {
     id: string;
     ownerPlayerId: string;
@@ -256,18 +265,22 @@ export async function updateLocation(
   const existing = await prisma.inventoryLocation.findFirst({
     where: { id: input.id, ownerPlayerId: input.ownerPlayerId },
   });
-  if (!existing) throw new Error("Location not found.");
+  if (!existing) throw new LocationValidationError("Location not found.");
   if (existing.systemManaged || existing.kind === InventoryLocationKind.DECK) {
-    throw new Error(
+    throw new LocationValidationError(
       "Deck locations are system-managed and cannot be edited here.",
     );
+  }
+  if (isDefaultInventoryLocation(existing)) {
+    if (name !== existing.name) throw new Error("The default Unassigned location cannot be renamed.");
+    if (input.active === false) throw new Error("The default Unassigned location must remain active.");
   }
   if (input.active === false) {
     const activeChildCount = await prisma.inventoryLocation.count({
       where: { parentLocationId: input.id, active: true },
     });
     if (activeChildCount > 0)
-      throw new Error(
+      throw new LocationValidationError(
         "Move or deactivate this location's active sub-locations first.",
       );
   }
@@ -297,7 +310,7 @@ export async function updateLocation(
     },
   });
   if (duplicate)
-    throw new Error(`Location “${name}” already exists at this level.`);
+    throw new LocationValidationError(`Location “${name}” already exists at this level.`);
   return prisma.inventoryLocation.update({
     where: { id: input.id },
     data: {
@@ -316,7 +329,7 @@ export async function updateLocation(
 }
 
 export async function deleteUnusedLocation(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   locationId: string,
 ) {
   const location = await prisma.inventoryLocation.findUnique({
@@ -365,6 +378,7 @@ type InventoryWithCardLocation = InventoryItem & {
 };
 
 export type InventoryLocationBreakdownEntry = {
+  updatedAt?: string;
   inventoryItemId?: string;
   locationId: string | null;
   name: string;
@@ -395,9 +409,7 @@ export function locationSummary(
 }
 
 export function normalizeLocationSection(value: unknown) {
-  const section = String(value ?? "")
-    .trim()
-    .replace(/\s+/g, " ");
+  const section = storageSectionName(String(value ?? ""));
   if (section.length > 100) {
     throw new Error("Section must be 100 characters or fewer.");
   }
@@ -500,6 +512,7 @@ export function getInventoryExactPrintings<T extends InventoryWithCardLocation>(
       item.language,
     ].join("|");
     const loc = {
+      updatedAt: item.updatedAt ? new Date(item.updatedAt).toISOString() : undefined,
       inventoryItemId: item.id,
       locationId: item.locationId ?? null,
       name: item.location?.name ?? "Unassigned",
@@ -730,7 +743,7 @@ export async function moveInventoryQuantity(
         },
         language: source.language,
         locationId: input.toLocationId,
-        locationSection: toLocationSection,
+        locationSectionKey: storageSectionKey(toLocationSection) || null,
         quantity: { gt: 0 },
       },
     });
@@ -825,9 +838,36 @@ function stackMergeWhere(
     },
     language: target.language,
     locationId: target.locationId,
-    locationSection: normalizeLocationSection(target.locationSection),
+    locationSectionKey: storageSectionKey(target.locationSection) || null,
     quantity: { gt: 0 },
   };
+}
+
+export class InventoryStackConflict extends Error {}
+
+type StackObservation = { expectedQuantity: number; expectedUpdatedAt: Date };
+
+async function lockStackForChange(tx: Prisma.TransactionClient, id: string, observation: StackObservation) {
+  await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id=${id} FOR UPDATE`;
+  const source = await tx.inventoryItem.findUnique({
+    where: { id },
+    include: { location: { select: { id: true, name: true, ownerPlayerId: true, active: true, kind: true, systemManaged: true } } },
+  });
+  if (!source || source.quantity !== observation.expectedQuantity ||
+      source.updatedAt.getTime() !== observation.expectedUpdatedAt.getTime()) {
+    throw new InventoryStackConflict("This stack changed. Refresh Inventory and reopen the stack before saving.");
+  }
+  return source;
+}
+
+async function lockMatchingStack(tx: Prisma.TransactionClient, source: InventoryItem, target: InventoryStackMutationTarget) {
+  const where = stackMergeWhere(source, target, source.id);
+  const candidate = await tx.inventoryItem.findFirst({ where, select: { id: true }, orderBy: { id: "asc" } });
+  if (!candidate) return null;
+  // A reciprocal edit may already own this row. Avoid waiting on its source lock.
+  const acquired = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "InventoryItem" WHERE id=${candidate.id} FOR UPDATE SKIP LOCKED`;
+  if (!acquired.length) throw new InventoryStackConflict("The matching stack is changing. Refresh Inventory and try again.");
+  return tx.inventoryItem.findFirst({ where: { ...where, id: candidate.id } });
 }
 
 async function validateStackMutationTarget(
@@ -898,7 +938,7 @@ async function validateStackMutationTarget(
 
 export async function updateInventoryStack(
   prisma: PrismaClient,
-  input: {
+  input: StackObservation & {
     inventoryItemId: string;
     actorUserId: string;
     allowedOwnerId?: string;
@@ -908,22 +948,7 @@ export async function updateInventoryStack(
 ) {
   if (!input.inventoryItemId) throw new Error("Inventory item not found.");
   return prisma.$transaction(async (tx) => {
-    const source = await tx.inventoryItem.findUnique({
-      where: { id: input.inventoryItemId },
-      include: {
-        location: {
-          select: {
-            id: true,
-            name: true,
-            ownerPlayerId: true,
-            active: true,
-            kind: true,
-            systemManaged: true,
-          },
-        },
-      },
-    });
-    if (!source) throw new Error("Inventory item not found.");
+    const source = await lockStackForChange(tx, input.inventoryItemId, input);
     await validateStackMutationTarget(tx, source, {
       allowedOwnerId: input.allowedOwnerId,
       targetOwnerId: source.currentOwnerId,
@@ -931,9 +956,15 @@ export async function updateInventoryStack(
       quantity: input.target.quantity,
     });
 
-    const matching = await tx.inventoryItem.findFirst({
-      where: stackMergeWhere(source, input.target, source.id),
-    });
+    const reserved = (await bulkReservations(tx, [source.id])).get(source.id) ?? 0;
+    if (reserved && (input.target.quantity < reserved || input.target.cardId !== source.cardId ||
+        input.target.foilStatus !== source.foilStatus || input.target.language !== source.language ||
+        normalizeInventoryCondition(input.target.condition) !== normalizeInventoryCondition(source.condition) ||
+        input.target.locationId !== source.locationId ||
+        normalizeLocationSection(input.target.locationSection) !== normalizeLocationSection(source.locationSection))) {
+      throw new InventoryStackConflict("This stack has copies reserved in an active trade. Keep their printing, finish, condition, language, location and quantity available.");
+    }
+    const matching = reserved ? null : await lockMatchingStack(tx, source, input.target);
     const normalizedCondition = normalizeInventoryCondition(
       input.target.condition,
     );
@@ -999,7 +1030,7 @@ export async function updateInventoryStack(
 
 export async function splitInventoryStack(
   prisma: PrismaClient,
-  input: {
+  input: StackObservation & {
     inventoryItemId: string;
     actorUserId: string;
     allowedOwnerId?: string;
@@ -1009,22 +1040,7 @@ export async function splitInventoryStack(
 ) {
   if (!input.inventoryItemId) throw new Error("Inventory item not found.");
   return prisma.$transaction(async (tx) => {
-    const source = await tx.inventoryItem.findUnique({
-      where: { id: input.inventoryItemId },
-      include: {
-        location: {
-          select: {
-            id: true,
-            name: true,
-            ownerPlayerId: true,
-            active: true,
-            kind: true,
-            systemManaged: true,
-          },
-        },
-      },
-    });
-    if (!source) throw new Error("Inventory item not found.");
+    const source = await lockStackForChange(tx, input.inventoryItemId, input);
     await validateStackMutationTarget(tx, source, {
       allowedOwnerId: input.allowedOwnerId,
       targetOwnerId: source.currentOwnerId,
@@ -1035,9 +1051,11 @@ export async function splitInventoryStack(
       throw new Error("Split quantity must be less than the source stack.");
     }
 
-    const matching = await tx.inventoryItem.findFirst({
-      where: stackMergeWhere(source, input.target, source.id),
-    });
+    const reserved = (await bulkReservations(tx, [source.id])).get(source.id) ?? 0;
+    if (source.quantity - input.target.quantity < reserved) {
+      throw new InventoryStackConflict("The split would use copies reserved in an active trade. Choose a smaller quantity.");
+    }
+    const matching = await lockMatchingStack(tx, source, input.target);
     const normalizedCondition = normalizeInventoryCondition(
       input.target.condition,
     );
@@ -1172,8 +1190,8 @@ export async function moveInventoryQuantityBetweenLocations(
     );
     if (
       source.locationId === input.destinationLocationId &&
-      normalizeLocationSection(source.locationSection) ===
-        destinationLocationSection
+      storageSectionKey(source.locationSection) ===
+        storageSectionKey(destinationLocationSection)
     ) {
       throw new Error("Cannot move cards to the same location and section.");
     }
@@ -1236,7 +1254,7 @@ export async function moveInventoryQuantityBetweenLocations(
         },
         language: source.language,
         locationId: destination.id,
-        locationSection: destinationLocationSection,
+        locationSectionKey: storageSectionKey(destinationLocationSection) || null,
         quantity: { gt: 0 },
       },
     });
@@ -1395,6 +1413,8 @@ export type BulkMoveInventoryResult = {
 };
 
 export type BulkDeleteInventoryResult = {
+  undoAvailable?: boolean;
+  protectedEntries: number;
   deletedEntries: number;
   deletedCards: number;
   inventoryEntriesTouched: number;
@@ -1404,12 +1424,6 @@ export type BulkDeleteInventoryResult = {
   scope: "selected" | "matching" | "location";
   locationName?: string;
 };
-
-const activeInventoryTradeStatuses: TradeStatus[] = [
-  TradeStatus.PROPOSED,
-  TradeStatus.ACCEPTED_PENDING_EXCHANGE,
-  TradeStatus.PARTIALLY_COMMITTED,
-];
 
 const AUDIT_LOG_CREATE_MANY_BATCH_SIZE = 500;
 const BULK_MOVE_TRANSACTION_TIMEOUT_MS = 30_000;
@@ -1683,8 +1697,8 @@ export async function bulkMoveInventoryToLocation(
           throw new Error("Inventory quantity must be positive.");
         if (
           item.locationId === destination.id &&
-          normalizeLocationSection(item.locationSection) ===
-            destinationLocationSection
+          storageSectionKey(item.locationSection) ===
+            storageSectionKey(destinationLocationSection)
         ) {
           skippedEntries += 1;
           return false;
@@ -1705,7 +1719,7 @@ export async function bulkMoveInventoryToLocation(
         where: {
           currentOwnerId: destination.ownerPlayerId,
           locationId: destination.id,
-          locationSection: destinationLocationSection,
+          locationSectionKey: storageSectionKey(destinationLocationSection) || null,
           quantity: { gt: 0 },
         },
         select: {
@@ -1916,6 +1930,8 @@ export async function bulkDeleteInventoryItems(
     reason?: string;
     scope?: "selected" | "matching" | "location";
     allowSystemManagedSource?: boolean;
+    prepareSelectedStackUndo?: (tx: Prisma.TransactionClient, actorId: string, lot: InventoryItem, cardName: string) => Promise<() => Promise<void>>;
+    skipProtectedStacks?: boolean;
   },
 ): Promise<BulkDeleteInventoryResult> {
   if (!input.itemIds?.length && !input.where)
@@ -1998,13 +2014,13 @@ export async function bulkDeleteInventoryItems(
       for (const batch of chunkArray(candidates.map(item => item.id), 500)) {
         await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id IN (${Prisma.join(batch)}) ORDER BY id FOR UPDATE`;
       }
-      const rowsToDelete = await tx.inventoryItem.findMany({
+      const selectedRows = await tx.inventoryItem.findMany({
         where: itemWhere,
         select: {
           id: true,
           currentOwnerId: true,
           updatedAt: true,
-          location: { select: { kind: true } },
+          location: { select: { kind: true, systemManaged: true } },
           originalOpenerId: true,
           cardId: true,
           foil: true,
@@ -2024,23 +2040,23 @@ export async function bulkDeleteInventoryItems(
       markBulkMoveTiming(transactionTiming, "delete load rows");
 
       if (
-        (distinctItemIds && rowsToDelete.length !== distinctItemIds.length) ||
-        rowsToDelete.length !== candidates.length ||
-        rowsToDelete.some((item, index) => item.id !== candidates[index].id ||
+        (distinctItemIds && selectedRows.length !== distinctItemIds.length) ||
+        selectedRows.length !== candidates.length ||
+        selectedRows.some((item, index) => item.id !== candidates[index].id ||
           item.updatedAt.getTime() !== candidates[index].updatedAt.getTime())
       ) {
         throw new Error(
           "Some inventory changed before deletion. Refresh and try again.",
         );
       }
-      if (!rowsToDelete.length) {
+      if (!selectedRows.length) {
         throw new Error(
           scope === "location"
             ? "This location has no inventory to delete."
             : "Choose inventory to delete.",
         );
       }
-      for (const item of rowsToDelete) {
+      for (const item of selectedRows) {
         if (
           input.allowedOwnerId &&
           item.currentOwnerId !== input.allowedOwnerId
@@ -2049,29 +2065,23 @@ export async function bulkDeleteInventoryItems(
             "You do not have permission to delete this inventory.",
           );
         }
-        if (!input.allowSystemManagedSource && item.location?.kind === InventoryLocationKind.DECK)
+        if (!input.skipProtectedStacks && !input.allowSystemManagedSource && item.location?.kind === InventoryLocationKind.DECK)
           throw new Error("Committed deck inventory cannot be deleted in bulk. Return it from the deck page first.");
         if (item.quantity <= 0)
           throw new Error("Inventory quantity must be positive.");
       }
 
-      const rowIds = rowsToDelete.map((item) => item.id);
-      for (const ids of chunkArray(rowIds, 500)) {
-        const reservation = await tx.trade.findFirst({
-          where: {
-            status: { in: activeInventoryTradeStatuses },
-            OR: [
-              { offeredInventoryItemId: { in: ids } },
-              { requestedInventoryItemId: { in: ids } },
-              { lines: { some: { inventoryItemId: { in: ids } } } },
-            ],
-          },
-          select: { id: true },
-        });
-        if (reservation) throw new Error(
-          "Some selected inventory is reserved in active trades and cannot be deleted.",
-        );
+      const protectedIds = await reservedInventoryStackIds(tx, selectedRows.map(item => item.id));
+      if (!input.skipProtectedStacks && protectedIds.size)
+        throw new Error("Some selected inventory is reserved in active trades and cannot be deleted.");
+      if (input.skipProtectedStacks) {
+        for (const item of selectedRows) {
+          if (item.location?.kind === InventoryLocationKind.DECK || item.location?.systemManaged)
+            protectedIds.add(item.id);
+        }
       }
+      const rowsToDelete = selectedRows.filter(item => !protectedIds.has(item.id));
+      const rowIds = rowsToDelete.map(item => item.id);
       markBulkMoveTiming(transactionTiming, "delete validate active trades");
 
       const reason = input.reason || "Inventory deleted.";
@@ -2125,6 +2135,17 @@ export async function bulkDeleteInventoryItems(
       }
       markBulkMoveTiming(transactionTiming, "delete insert audit logs");
 
+      const prepareUndo = scope === "selected" && distinctItemIds?.length === 1 && rowIds.length === 1
+        ? input.prepareSelectedStackUndo : undefined;
+      let saveUndo: (() => Promise<void>) | undefined;
+      if (prepareUndo) {
+        // The row is locked and every deletion audit is now present. Capture the
+        // complete lot and links before PostgreSQL detaches them on delete.
+        const { card, ...lot } = await tx.inventoryItem.findUniqueOrThrow({
+          where: { id: rowIds[0] }, include: { card: { select: { name: true } } },
+        });
+        saveUndo = await prepareUndo(tx, input.actorUserId, lot, card.name);
+      }
       let deletedCount = 0;
       for (const ids of chunkArray(rowIds, 1000)) {
         const deleted = await tx.inventoryItem.deleteMany({ where: { id: { in: ids } } });
@@ -2135,6 +2156,7 @@ export async function bulkDeleteInventoryItems(
           "Some inventory changed before deletion. Refresh and try again.",
         );
       }
+      await saveUndo?.();
       markBulkMoveTiming(transactionTiming, "delete inventory rows");
       logBulkMoveTiming("delete transaction complete", transactionTiming, {
         scope,
@@ -2145,12 +2167,14 @@ export async function bulkDeleteInventoryItems(
       });
 
       return {
+        protectedEntries: protectedIds.size,
         deletedEntries: rowsToDelete.length,
         deletedCards,
         inventoryEntriesTouched: rowsToDelete.length,
         locationQuantityRowsDeleted: deletedCount,
         parentInventoryRowsDeleted: deletedCount,
         physicalQuantityDeleted: deletedCards,
+        ...(saveUndo ? { undoAvailable: true } : {}),
         scope,
         locationName: sourceLocation?.name,
       };

@@ -1,3 +1,4 @@
+import { isDeckTotalSection } from "./decks";
 import { DeckFormat, DeckSection } from "@prisma/client";
 
 export const DECK_FOLDER_ROOT_VALUE = "__root__";
@@ -73,14 +74,15 @@ export function calculateDeckColorIdentity(
   cards: ColorCard[],
   format?: DeckFormat | string,
 ) {
-  const commanderCards = cards.filter(
+  const countedCards = cards.filter(card => !card.section || isDeckTotalSection(card.section));
+  const commanderCards = countedCards.filter(
     (card) => card.section === DeckSection.COMMANDER || card.isCommander,
   );
   const source =
     (format === DeckFormat.COMMANDER && commanderCards.length) ||
     commanderCards.length
       ? commanderCards
-      : cards;
+      : countedCards;
   const set = new Set<string>();
   for (const row of source) {
     for (const color of colorsFrom(row.card?.colorIdentity ?? row.card?.colors))
@@ -98,8 +100,10 @@ export function canMoveFolder(
   if (folderId === newParentId) return false;
   let cursor: string | null | undefined = newParentId;
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const visited = new Set<string>();
   while (cursor) {
-    if (cursor === folderId) return false;
+    if (cursor === folderId || visited.has(cursor)) return false;
+    visited.add(cursor);
     cursor = byId.get(cursor)?.parentId;
   }
   return true;

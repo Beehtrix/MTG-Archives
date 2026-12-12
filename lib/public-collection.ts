@@ -1,5 +1,6 @@
-import { enrichInventoryGroupsForFactSort } from "@/lib/inventory-sort-enrichment";
-import { inventoryPageScopeWhere, prepareInventoryPageGroups } from "./inventory-page-groups";
+import { cardNameContains } from "./card-name-search";
+import { readInventoryGroupPage } from "@/lib/read-inventory-group-page";
+import { inventoryPageScopeWhere } from "./inventory-page-groups";
 import { inventorySortMetadataSelect as publicInventorySortMetadataSelect } from "./inventory-sort-metadata";
 export { publicInventorySortMetadataSelect };
 import {
@@ -15,10 +16,6 @@ import {
   inventoryCardMatchesPostFilters,
   parseInventoryFilters,
 } from "@/lib/inventory-filters";
-import {
-  enrichInventoryGroupsForLocationSort,
-  isInventoryLocationSort,
-} from "@/lib/inventory-sort";
 import { constrainInventoryWhereToScryfallQuery } from "@/lib/inventory-scryfall-query";
 
 export type PublicInventoryFilters = {
@@ -120,7 +117,7 @@ function buildPublicCardWhere(filters: PublicInventoryFilters) {
   const q = filters.q?.trim();
   const structured = parseInventoryFilters(filters as any);
   if (filters.cardName?.trim()) {
-    cardWhere.name = { contains: filters.cardName.trim(), mode: "insensitive" };
+    Object.assign(cardWhere, cardNameContains(filters.cardName));
   }
   if (filters.oracleText?.trim()) {
     cardWhere.oracleText = {
@@ -384,34 +381,17 @@ export async function getGlobalPublicInventory(
   );
   const where = scryfallConstraint.where;
   const startedAt = Date.now();
-  const exactGroupBy = {
-    by: ["cardId", "foilStatus", "condition", "language"] as any,
-    where,
-    _sum: { quantity: true as const },
-    _count: { _all: true as const },
-    orderBy: [
-      { cardId: "asc" },
-      { foilStatus: "asc" },
-      { condition: "asc" },
-      { language: "asc" },
-    ] as any,
-  };
-  const groupedGroupBy = {
-    by: ["cardId", "foilStatus"] as any,
-    where,
-    _sum: { quantity: true as const },
-    _count: { _all: true as const },
-    orderBy: [{ cardId: "asc" }] as any,
-  };
   const ownerPlayerIds = publicFilterValues(filters.owner).filter(Boolean);
   const publicOwnerInventoryWhere = buildPublicInventoryWhere(scope ? { owner: scope.ownerPlayerId } : {});
   const publicLocationInventoryWhere = buildPublicInventoryWhere(
     ownerPlayerIds.length ? { owner: ownerPlayerIds } : {},
   );
-  const [allGroups, publicProfiles, publicLocations] = await Promise.all([
-    displayMode === "grouped"
-      ? prisma.inventoryItem.groupBy(groupedGroupBy)
-      : prisma.inventoryItem.groupBy(exactGroupBy),
+  const [pageData, publicProfiles, publicLocations] = await Promise.all([
+    readInventoryGroupPage(prisma, {
+      where, filters: parseInventoryFilters(filters as any), displayMode,
+      grouping: "public", sort: sortField, direction: sortDirection,
+      skip: (page - 1) * pageSize, take: pageSize, preferredProvider: preferredPriceProvider,
+    }),
     prisma.user.findMany({
       where: {
         isActive: true,
@@ -436,40 +416,7 @@ export async function getGlobalPublicInventory(
       orderBy: { name: "asc" },
     }),
   ]);
-  const inventoryGroupFields =
-    displayMode === "grouped"
-      ? ["cardId", "foilStatus"]
-      : ["cardId", "foilStatus", "condition", "language"];
-  const locationSortableGroups = isInventoryLocationSort(sortField)
-    ? await enrichInventoryGroupsForLocationSort(
-        prisma,
-        allGroups as any[],
-        where,
-        inventoryGroupFields,
-      )
-    : (allGroups as any[]);
-  const sortableGroups = await enrichInventoryGroupsForFactSort(prisma, locationSortableGroups, where, inventoryGroupFields, String(sortField), true);
-  const structuredFilters = parseInventoryFilters(filters as any);
-  const cardSortData = await prisma.card.findMany({
-    where: {
-      id: {
-        in: Array.from(new Set(sortableGroups.map((group) => group.cardId))),
-      },
-    },
-    select: publicInventorySortMetadataSelect(sortField, structuredFilters),
-  });
-  const cardSortById = new Map(cardSortData.map((card) => [card.id, card]));
-  const groupMatchesClientSafeFilters = (group: any) =>
-    inventoryCardMatchesPostFilters(
-      cardSortById.get(group.cardId),
-      structuredFilters,
-      group.foilStatus,
-    );
-  const filteredPrintingGroups = sortableGroups.filter(
-    groupMatchesClientSafeFilters,
-  );
-  const { filteredGroups, sortedGroups } = prepareInventoryPageGroups(filteredPrintingGroups, cardSortById, displayMode, sortField, sortDirection, preferredPriceProvider);
-  const pageGroups = sortedGroups.slice((page - 1) * pageSize, page * pageSize);
+  const pageGroups = pageData.groups;
 
   const pageWhere = { AND: [where, inventoryPageScopeWhere(pageGroups, displayMode)] };
   const pageCardIds = Array.from(
@@ -515,10 +462,10 @@ export async function getGlobalPublicInventory(
       sortField,
       sortDirection,
       firstReturnedCardName:
-        cardSortById.get(pageGroups[0]?.cardId)?.name ?? null,
+        pageData.firstName,
       rowsReturned: pageGroups.length,
       rawRowsHydratedForVisibleGroups: inventory.length,
-      totalMatchingCount: filteredGroups.length,
+      totalMatchingCount: pageData.totalGroups,
     });
   }
   if (pageGroups.length > pageSize) {
@@ -542,9 +489,9 @@ export async function getGlobalPublicInventory(
     publicLocations,
     page,
     pageSize,
-    totalMatchingCount: filteredGroups.length,
-    totalPages: Math.max(1, Math.ceil(filteredGroups.length / pageSize)),
-    hasNextPage: page * pageSize < filteredGroups.length,
+    totalMatchingCount: pageData.totalGroups,
+    totalPages: Math.max(1, Math.ceil(pageData.totalGroups / pageSize)),
+    hasNextPage: page * pageSize < pageData.totalGroups,
     visibleCards: filteredInventory.reduce((sum, row) => sum + row.quantity, 0),
     filterError: scryfallConstraint.error,
   };

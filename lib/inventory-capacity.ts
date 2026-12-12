@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { normalizeLocationSection } from "./inventory-locations";
-import { readStorageLayout } from "./storage-layout";
+import { readStorageLayout, storageSectionKey } from "./storage-layout";
 
 /** Lock all destinations before capacity reads; retain locks through stock writes.
  * Call within a retrying transaction. Deadlocks/serialization failures roll back
@@ -47,8 +47,11 @@ export async function lockAndReadInventoryCapacity(
     location.systemManaged
   )
     throw new Error("Destination unavailable");
-  const section = normalizeLocationSection(input.section);
+  const requested = normalizeLocationSection(input.section);
+  const key = storageSectionKey(requested);
   const layout = readStorageLayout(location.storageLayout, location.type);
+  const configured = layout.sections.find(candidate => storageSectionKey(candidate.name) === key);
+  const section = configured?.name ?? requested;
   // A row physically in the destination consumes space even if legacy ownership
   // metadata is inconsistent. Children are separate destinations, not occupancy.
   const [total, selected] = await Promise.all([
@@ -59,7 +62,7 @@ export async function lockAndReadInventoryCapacity(
     tx.inventoryItem.aggregate({
       where: {
         locationId: location.id,
-        locationSection: section,
+        locationSectionKey: key || null,
         quantity: { gt: 0 },
       },
       _sum: { quantity: true },
@@ -67,8 +70,7 @@ export async function lockAndReadInventoryCapacity(
   ]);
   const totalQuantity = total._sum.quantity ?? 0,
     sectionQuantity = selected._sum.quantity ?? 0;
-  const sectionCapacity =
-    layout.sections.find((s) => s.name === section)?.capacity ?? null;
+  const sectionCapacity = configured?.capacity ?? null;
   const limits = [
     layout.capacity === null ? null : layout.capacity - totalQuantity,
     sectionCapacity === null ? null : sectionCapacity - sectionQuantity,

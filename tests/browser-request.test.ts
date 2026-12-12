@@ -42,7 +42,7 @@ test("every browser API write passes the shared origin check or the connector's 
         const source = readFileSync(file, "utf8");
         for (const handler of source.split(/(?=export (?:async function|const) \w+)/)) {
           if (!/^export (?:async function|const) (POST|PUT|PATCH|DELETE)\b/.test(handler)) continue;
-          assert.match(handler, /(?:browserWriteError|acquisitionActor|handoffActor|sameConnectorOrigin)\(request\b/, file);
+          assert.match(handler, /(?:browserWriteError|hasBrowserOrigin|acquisitionActor|handoffActor|sameConnectorOrigin)\(request\b/, file);
         }
       }
     }

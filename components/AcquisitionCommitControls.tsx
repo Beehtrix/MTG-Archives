@@ -288,11 +288,13 @@ export function AcquisitionCommitControls({
             {preview.destination.totalCapacity === null
               ? " (no capacity set)"
               : ` / ${preview.destination.totalCapacity} capacity`}
+            {!!preview.destination.pendingTotal && ` · ${preview.destination.pendingTotal} held by other batches`}
             . Selected section: {preview.destination.sectionQuantity}
             {preview.destination.sectionCapacity === null
               ? " (no section limit)"
               : ` / ${preview.destination.sectionCapacity}`}
-            .
+            {!!preview.destination.pendingSection && ` · ${preview.destination.pendingSection} held in section`}
+            {preview.destination.remaining !== null && ` · ${preview.destination.remaining} spaces available`}.
           </p>
           <details>
             <summary className="cursor-pointer">

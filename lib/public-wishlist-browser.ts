@@ -1,3 +1,4 @@
+import { foldCardName } from "./card-name-search";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import type { InventoryRow } from "../components/InventoryBrowser";
 import { getPublicWishlistReferences, publicWishlistCategories, type PublicWishReference } from "./public-wishlist";
@@ -29,7 +30,7 @@ export function publicWishlistBrowseParams(raw: Params, hidePricing = false) {
 
 // Only public catalog data. Wide artwork/rules fields are hydrated for the
 // visible page; source notes, IDs, owners, decks and partners never enter DTOs.
-const metadataSelect = { id: true, name: true, setCode: true, setName: true, collectorNumber: true, lang: true,
+const metadataSelect = { id: true, name: true, searchName: true, setCode: true, setName: true, collectorNumber: true, lang: true,
   rarity: true, manaCost: true, manaValue: true, typeLine: true, colorIdentity: true, releasedAt: true } as const;
 const displaySelect = { ...metadataSelect, imageUri: true, imageUris: true, cardFaces: true, layout: true,
   oracleText: true, power: true, toughness: true, loyalty: true, defense: true, legalities: true,
@@ -62,6 +63,15 @@ async function catalogMetadata(db: PrismaClient, wishes: PublicWishReference[], 
   } }));
 }
 
+export async function publicWishNameSuggestions(db: PrismaClient, wishes: PublicWishReference[], query: string) {
+  const names = new Set(wishes.filter(wish => (wish.searchName ?? foldCardName(wish.name)).includes(query)).map(wish => wish.name));
+  const unbound = wishes.filter(wish => !wish.cardId && !names.has(wish.name));
+  for (const { wish, card } of await catalogMetadata(db, unbound, false)) {
+    if (card.searchName?.includes(query)) names.add(wish.name);
+  }
+  return [...names].sort((a, b) => a.localeCompare(b)).slice(0, 12);
+}
+
 export async function getPublicWishlistBrowse(db: PrismaClient, username: string, raw: Params, provider?: string | null) {
   const view = await getPublicWishlistReferences(db, username);
   if (!view) return null;
@@ -69,8 +79,8 @@ export async function getPublicWishlistBrowse(db: PrismaClient, username: string
   const categoryCounts = Object.fromEntries(view.categories.map(category => [category, view.wishes.filter(wish => wish.category === category).length]));
   const wishes = view.wishes.filter(wish => !params.category || params.category === "all" || wish.category === params.category);
   const metadata = await catalogMetadata(db, wishes, !view.hidePricing && params.sort === "preferredPriceLabel");
-  const query = params.cardName.toLocaleLowerCase();
-  const filtered = metadata.filter(({ wish, card }) => !query || [wish.name, wish.printing, card.setName, card.typeLine].some(value => String(value ?? "").toLocaleLowerCase().includes(query)));
+  const query = foldCardName(params.cardName);
+  const filtered = metadata.filter(({ wish, card }) => !query || [card.searchName ?? wish.name, wish.printing, card.setName, card.typeLine].some(value => foldCardName(String(value ?? "")).includes(query)));
   const price = (row: typeof metadata[number]) => publicWishlistPrice(row.card.prices, row.wish.preferredFinish, provider);
   const sortValue = (row: typeof metadata[number]) => {
     if (params.sort === "cardName") return { kind: "string", value: row.wish.name };

@@ -1,3 +1,5 @@
+import { RE2JS } from "re2js";
+import type { Prisma } from "@prisma/client";
 import {
   matchingInventoryQueryCardIds,
   queryMetadataForFields,
@@ -5,6 +7,8 @@ import {
 } from "./inventory-query-metadata";
 
 const MAX_QUERY_LENGTH = 1_000;
+const MAX_REGEX_LENGTH = 128;
+const MAX_CACHED_QUERIES = 128;
 
 type QueryNode =
   | {
@@ -12,7 +16,7 @@ type QueryNode =
       field: string;
       operator: string;
       value: string;
-      expression?: RegExp;
+      expression?: RE2JS;
     }
   | { kind: "and" | "or"; children: QueryNode[] }
   | { kind: "not"; child: QueryNode };
@@ -22,6 +26,7 @@ type CompiledQuery =
       ok: true;
       matches: (card: any) => boolean;
       metadata: QueryMetadataProjection;
+      cardFilter?: Prisma.CardWhereInput;
     }
   | { ok: false; error: string };
 
@@ -748,14 +753,50 @@ function compileRegexTerms(node: QueryNode): void {
     node.value.startsWith("/") &&
     node.value.endsWith("/")
   ) {
+    const pattern = node.value.slice(1, -1);
+    if (pattern.length > MAX_REGEX_LENGTH)
+      throw new Error(`Regular expressions are limited to ${MAX_REGEX_LENGTH} characters.`);
     try {
-      node.expression = new RegExp(node.value.slice(1, -1), "i");
+      node.expression = RE2JS.compile(pattern, RE2JS.CASE_INSENSITIVE);
     } catch {
       throw new Error(
-        `Invalid regular expression for “${node.field}”. Check the pattern between / delimiters.`,
+        `Invalid regular expression for “${node.field}”. Use a supported RE2 pattern between / delimiters.`,
       );
     }
   }
+}
+
+// Only replace the evaluator when the whole expression has an equivalent SQL predicate.
+function indexedCardFilter(node: QueryNode): Prisma.CardWhereInput | undefined {
+  if (node.kind === "not") {
+    const child = indexedCardFilter(node.child);
+    return child ? { NOT: child } : undefined;
+  }
+  if (node.kind === "and" || node.kind === "or") {
+    const filters: Prisma.CardWhereInput[] = [];
+    for (const child of node.children) {
+      const filter = indexedCardFilter(child);
+      if (!filter) return undefined;
+      filters.push(filter);
+    }
+    return node.kind === "and" ? { AND: filters } : { OR: filters };
+  }
+  if (node.kind !== "term") return undefined;
+  const field = node.field === "fulloracle" ? "oracle" : node.field;
+  if (!["name", "type", "oracle", "flavor"].includes(field)) return undefined;
+  let value = node.value;
+  let operator = node.operator;
+  if (node.expression) {
+    value = value.slice(1, -1);
+    if (!/^[A-Za-z0-9 -]+$/.test(value)) return undefined;
+    operator = ":";
+  }
+  if (![":", "=", "!="].includes(operator)) return undefined;
+  // Prisma's case-insensitive text comparison uses PostgreSQL pattern matching.
+  const literal = value.replace(/[\\_%]/g, "\\$&");
+  const condition = operator === ":" ? { contains: literal } : { equals: literal };
+  const match = { field, value: { ...condition, mode: "insensitive" as const } };
+  return { queryTexts: operator === "!=" ? { none: match } : { some: match } };
 }
 
 export function compileLocalScryfallQuery(
@@ -774,7 +815,11 @@ export function compileLocalScryfallQuery(
       error: `Scryfall arguments are limited to ${MAX_QUERY_LENGTH} characters.`,
     };
   const cached = compiledCache.get(query);
-  if (cached) return cached;
+  if (cached) {
+    compiledCache.delete(query);
+    compiledCache.set(query, cached);
+    return cached;
+  }
   let result: CompiledQuery;
   try {
     const node = parseQuery(query);
@@ -790,12 +835,17 @@ export function compileLocalScryfallQuery(
       ok: true,
       matches: (card) => evaluate(card, node),
       metadata: queryMetadataForFields(fields(node)),
+      cardFilter: indexedCardFilter(node),
     };
   } catch (error: any) {
     result = {
       ok: false,
       error: `Scryfall arguments could not be parsed locally: ${String(error?.message || error)}`,
     };
+  }
+  if (compiledCache.size >= MAX_CACHED_QUERIES) {
+    const oldest = compiledCache.keys().next();
+    if (!oldest.done) compiledCache.delete(oldest.value);
   }
   compiledCache.set(query, result);
   return result;
@@ -824,6 +874,8 @@ export async function constrainInventoryWhereToScryfallQuery(
       where: { ...where, cardId: { in: [] } },
       error: compiled.error,
     };
+  if (compiled.cardFilter)
+    return { where: { AND: [where, { card: compiled.cardFilter }] }, error: undefined };
   const candidates = (await prisma.inventoryItem.findMany({
     where,
     distinct: ["cardId"],

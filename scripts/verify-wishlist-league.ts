@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { getWishlistView } from "../lib/wishlist";
+import { changeWishlistSelection, undoWishlistRemoval } from "../lib/wishlist-bulk";
+import { wishlistSelectionRow } from "../lib/wishlist-selection";
+import { filterWishlistGroups } from "../lib/wishlist-filter";
 import { loadServerActions } from "../tests/helpers/server-actions";
 
 // This fixture is intentionally disposable and must never target a snapshot or
@@ -88,6 +91,21 @@ async function main() {
     same(shared.sources.decks[0].committedToOtherDecks, 7);
   }
   await db.commanderLeague.update({ where: { id: "league-root" }, data: { status: "ACTIVE" } });
+  // Legacy deck names match across whitespace and case while genuine lots keep
+  // their identities for the commit picker. Fully covered deck rows disappear.
+  await db.deckCard.update({ where: { id: "normal-shared" }, data: { oracleId: null, cardName: "  SHARED\u00a0  Wishlist Card  " } });
+  await db.inventoryItem.create({ data: { id: "alt-lot", currentOwnerId: pid, cardId: "shared-alt", quantity: 4, condition: "NM" } });
+  const legacyView = await getWishlistView(db, uid, pid);
+  const legacyNeed = legacyView.groups.find(group => group.card.id === "shared")!.sources.decks[0];
+  same(legacyNeed.availableExact, 2);
+  same(legacyNeed.availableOther, 4);
+  same(legacyNeed.commitOptions.map(lot => lot.inventoryItemId).sort(), ["alt-lot", "stock"]);
+  await db.inventoryLocation.create({ data: { id: "normal-stock-location", ownerPlayerId: pid, name: "Normal stock", normalizedName: "normal stock", kind: "DECK", deckId: "normal" } });
+  await db.inventoryItem.update({ where: { id: "alt-lot" }, data: { locationId: "normal-stock-location" } });
+  same((await getWishlistView(db, uid, pid, "decks")).groups.length, 0);
+  await db.inventoryItem.delete({ where: { id: "alt-lot" } });
+  await db.inventoryLocation.delete({ where: { id: "normal-stock-location" } });
+  await db.deckCard.update({ where: { id: "normal-shared" }, data: { oracleId: "oracle-shared", cardName: "Shared Wishlist Card" } });
   const noPlayer = await getWishlistView(db, uid, null);
   same(noPlayer.summary.needQuantity, 6);
   same(noPlayer.summary.readyQuantity, 0);
@@ -157,6 +175,60 @@ async function main() {
     { ownerUserId: uid, cardId: "league-only", targetOwnerPlayerId: "trade-member", status: "CANCELLED" },
     { ownerUserId: "other-user", cardId: "manual", targetOwnerPlayerId: "private-member", quantity: 7 },
   ] });
+  const other = "other-user";
+  await db.wishlistItem.createMany({ data: ["shared", "shared-alt", "manual"].map(cardId => ({
+    ownerUserId: other, cardId, quantity: 2, notes: "retain", desiredFinish: "FOIL",
+  })) });
+  const selected = async () => filterWishlistGroups((await getWishlistView(db, other, null)).groups,
+    { q: "Shared Wishlist" }).map(wishlistSelectionRow).flatMap(row => row.wishes);
+  const first = await selected();
+  same(first.length, 2);
+  await assert.rejects(changeWishlistSelection(db, uid, first, { action: "remove" }), /selection changed/i);
+  await changeWishlistSelection(db, other, first, { action: "quantity", quantity: 6 });
+  await assert.rejects(changeWishlistSelection(db, other, first, { action: "remove" }), /selection changed/i);
+  await changeWishlistSelection(db, other, await selected(), { action: "priority", priority: "High" });
+  const readWishes = () => db.wishlistItem.findMany({ where: { ownerUserId: other }, orderBy: { cardId: "asc" } });
+  const beforeRemoval = await readWishes();
+  same(beforeRemoval.map(row => [row.cardId, row.quantity, row.priority, row.notes, row.desiredFinish]),
+    [["manual", 2, null, "retain", "FOIL"], ["shared", 6, "High", "retain", "FOIL"], ["shared-alt", 6, "High", "retain", "FOIL"]]);
+  const removalTargets = await selected();
+  await changeWishlistSelection(db, other, removalTargets, { action: "remove" });
+  same((await readWishes()).map(row => row.cardId), ["manual"]);
+  const receipt = await db.wishlistRemoval.findUniqueOrThrow({ where: { ownerUserId: other } });
+  await assert.rejects(undoWishlistRemoval(db, uid, receipt.token), /no longer available/);
+  const replacement = await db.wishlistItem.create({ data: { ownerUserId: other, cardId: "shared", quantity: 9 } });
+  await assert.rejects(undoWishlistRemoval(db, other, receipt.token), /added again/);
+  same((await readWishes()).map(row => row.quantity), [2, 9]);
+  await db.wishlistItem.delete({ where: { id: replacement.id } });
+  await undoWishlistRemoval(db, other, receipt.token);
+  const withoutRevision = ({ updatedAt, ...row }: typeof beforeRemoval[number]) => row;
+  same((await readWishes()).map(withoutRevision), beforeRemoval.map(withoutRevision));
+  await assert.rejects(changeWishlistSelection(db, other, removalTargets, { action: "remove" }), /selection changed/i);
+  await assert.rejects(undoWishlistRemoval(db, other, receipt.token), /no longer available/);
+  await db.wishlistItem.deleteMany({ where: { ownerUserId: other } });
+  const removeOne = actions.removeManualWishlistItem as unknown as
+    (previous: string, fd: FormData) => Promise<string>;
+  const single = await db.wishlistItem.create({ data: {
+    ownerUserId: uid, cardId: "league-only", quantity: 3, notes: "single undo", desiredFinish: "FOIL",
+  }});
+  const entry = new FormData();
+  entry.set("wishlistItemId", single.id);
+  entry.set("revision", new Date(0).toISOString());
+  assert.match(await removeOne("", entry), /selection changed/i); checks++;
+  entry.set("revision", single.updatedAt.toISOString());
+  same(await removeOne("", entry), "");
+  const singleReceipt = await db.wishlistRemoval.findUniqueOrThrow({ where: { ownerUserId: uid } });
+  await undoWishlistRemoval(db, uid, singleReceipt.token);
+  const returned = await db.wishlistItem.findUniqueOrThrow({ where: { id: single.id } });
+  same(withoutRevision(returned), withoutRevision(single));
+  entry.set("revision", returned.updatedAt.toISOString());
+  same(await removeOne("", entry), "");
+  const expired = await db.wishlistRemoval.findUniqueOrThrow({ where: { ownerUserId: uid } });
+  await db.$executeRaw`UPDATE "WishlistRemoval" SET "expiresAt" = clock_timestamp() WHERE token = ${expired.token}`;
+  await assert.rejects(undoWishlistRemoval(db, uid, expired.token), /no longer available/); checks++;
+  same(await db.wishlistItem.count({ where: { id: single.id } }), 0);
+  await db.wishlistRemoval.delete({ where: { ownerUserId: uid } });
+  same(await preserved(), after);
   console.log(`PASS ${checks} isolated PostgreSQL query/action/conservation checks; populated fixture retained for browser tests.`);
 }
 main().finally(() => db.$disconnect());

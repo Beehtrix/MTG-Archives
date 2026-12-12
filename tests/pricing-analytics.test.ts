@@ -23,11 +23,10 @@ test("pricing analytics page and navigation are wired", () => {
   assert.match(pricingPage, /Value by deck/);
   assert.match(pricingPage, /PricingFilters/);
   assert.match(pricingPage, /TrendChart/);
-  assert.match(pricingPage, /ownedScope\.ownedCards\.filter/);
+  assert.match(pricingPage, /getOwnedPriceScope/);
   assert.match(pricingPage, /cleanSetFilter/);
   assert.match(pricingPage, /cleanPercentFilter/);
-  assert.match(pricingPage, /if \(!isDeckLocation\)/);
-  assert.match(pricingPage, /selectPreferredCardPrice/);
+  assert.doesNotMatch(pricingPage, /inventoryItem\.findMany/);
   assert.match(pricingPage, /Provider coverage/);
   assert.match(pricingPage, /Top gainers/);
   assert.match(pricingPage, /Top losers/);

@@ -1,3 +1,4 @@
+import { storageSectionKey } from "../lib/storage-layout";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -56,6 +57,7 @@ function makeDeckInventoryTx(itemsInput: any[], locationsInput: any[]) {
   const matchesWhere = (item: any, where: any): boolean => {
     if (where.currentOwnerId && item.currentOwnerId !== where.currentOwnerId)
       return false;
+    if ("locationSectionKey" in where && (storageSectionKey(item.locationSection) || null) !== where.locationSectionKey) return false;
     if ("locationSection" in where && (item.locationSection ?? null) !== where.locationSection) return false;
     if (where.id?.in && !where.id.in.includes(item.id)) return false;
     if (where.locationId && item.locationId !== where.locationId) return false;

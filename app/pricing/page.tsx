@@ -1,13 +1,11 @@
 export const dynamic = "force-dynamic";
 
+import { ViewerTime } from "@/components/ViewerTime";
 import type { ReactNode } from "react";
 import { Nav } from "@/components/Nav";
 import { requireLogin } from "@/lib/auth";
 import { money } from "@/lib/pricing-analytics";
-import {
-  finishForFoilStatus,
-  selectPreferredCardPrice,
-} from "@/lib/price-history";
+import { getCollectionValueSummary, getOwnedPriceScope, type CollectionValueRow } from "@/lib/pricing-collection";
 import {
   getPricingDashboard,
   type PricingDashboardMover,
@@ -17,103 +15,12 @@ import { prisma } from "@/lib/prisma";
 import {
   cleanPricingView as cleanView,
   pricingWorkspaceHref as pricingHref,
-  usdCopyValue,
   collectionValueLabel,
 } from "@/lib/pricing-workspace";
 
-type CollectionValueRow = {
-  id: string;
-  label: string;
-  quantity: number;
-  value: number;
-  missingPriceQuantity: number;
-};
-
-type CollectionValueSummary = {
-  totalQuantity: number;
-  totalValue: number;
-  missingPriceQuantity: number;
-  locationRows: CollectionValueRow[];
-  deckRows: CollectionValueRow[];
-  ownedCards: Array<{
-    mtgjsonUuid: string;
-    quantity: number;
-    setCode?: string | null;
-    finish?: string;
-    cardName?: string;
-  }>;
-  setOptions: Array<{ value: string; label: string }>;
-};
-
-type OwnedPriceCard = CollectionValueSummary["ownedCards"][number];
-
-function addOwnedPriceCard(
-  cards: Map<string, OwnedPriceCard>,
-  item: {
-    quantity: number;
-    foilStatus: string;
-    card: { mtgjsonUuid: string | null; setCode: string | null; name?: string };
-  },
-) {
-  if (!item.card.mtgjsonUuid) return;
-  const finish = finishForFoilStatus(item.foilStatus);
-  const key = `${item.card.mtgjsonUuid}\u0000${finish}`;
-  const previous = cards.get(key);
-  cards.set(key, {
-    mtgjsonUuid: item.card.mtgjsonUuid,
-    finish,
-    setCode: item.card.setCode,
-    cardName: item.card.name,
-    quantity: (previous?.quantity ?? 0) + item.quantity,
-  });
-}
-
-function emptyCollectionValueSummary(): CollectionValueSummary {
-  return {
-    totalQuantity: 0,
-    totalValue: 0,
-    missingPriceQuantity: 0,
-    locationRows: [],
-    deckRows: [],
-    ownedCards: [],
-    setOptions: [],
-  };
-}
-
-async function getOwnedPriceScope(ownerPlayerId: string | null) {
-  if (!ownerPlayerId)
-    return { ownedCards: [], setOptions: [] } satisfies Pick<
-      CollectionValueSummary,
-      "ownedCards" | "setOptions"
-    >;
-  const items = await prisma.inventoryItem.findMany({
-    where: { currentOwnerId: ownerPlayerId, quantity: { gt: 0 } },
-    select: {
-      quantity: true,
-      foilStatus: true,
-      card: { select: { mtgjsonUuid: true, setCode: true, name: true } },
-    },
-  });
-  const ownedCards = new Map<string, OwnedPriceCard>();
-  const setOptions = new Map<string, string>();
-  for (const item of items) {
-    addOwnedPriceCard(ownedCards, item);
-    if (item.card.setCode)
-      setOptions.set(item.card.setCode.toUpperCase(), item.card.setCode);
-  }
-  return {
-    ownedCards: [...ownedCards.values()],
-    setOptions: [...setOptions.entries()].map(([value, label]) => ({
-      value,
-      label,
-    })),
-  };
-}
-
 function dateLabel(value: string | null) {
   if (!value) return "--";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return <ViewerTime value={value} />;
 }
 
 function numberLabel(value: number | null | undefined) {
@@ -157,8 +64,8 @@ function StatCard({
   detail,
 }: {
   label: string;
-  value: string;
-  detail?: string;
+  value: React.ReactNode;
+  detail?: React.ReactNode;
 }) {
   return (
     <div className="rounded border border-zinc-800 bg-zinc-900/60 p-3">
@@ -171,127 +78,6 @@ function StatCard({
       ) : null}
     </div>
   );
-}
-
-function addValue(
-  map: Map<string, CollectionValueRow>,
-  id: string,
-  label: string,
-  quantity: number,
-  value: number,
-  missingPriceQuantity: number,
-) {
-  const row =
-    map.get(id) ??
-    ({
-      id,
-      label,
-      quantity: 0,
-      value: 0,
-      missingPriceQuantity: 0,
-    } satisfies CollectionValueRow);
-  row.quantity += quantity;
-  row.value += value;
-  row.missingPriceQuantity += missingPriceQuantity;
-  map.set(id, row);
-}
-
-async function getCollectionValueSummary({
-  ownerPlayerId,
-  preferredProvider,
-}: {
-  ownerPlayerId: string | null;
-  preferredProvider: string | null | undefined;
-}): Promise<CollectionValueSummary> {
-  if (!ownerPlayerId) {
-    return emptyCollectionValueSummary();
-  }
-
-  const items = await prisma.inventoryItem.findMany({
-    where: { currentOwnerId: ownerPlayerId, quantity: { gt: 0 } },
-    select: {
-      quantity: true,
-      foilStatus: true,
-      card: {
-        select: { prices: true, mtgjsonUuid: true, setCode: true, name: true },
-      },
-      location: {
-        select: {
-          id: true,
-          name: true,
-          deckId: true,
-          kind: true,
-          deck: { select: { id: true, name: true } },
-        },
-      },
-    },
-  });
-
-  const locationRows = new Map<string, CollectionValueRow>();
-  const deckRows = new Map<string, CollectionValueRow>();
-  const ownedCards = new Map<string, OwnedPriceCard>();
-  const setOptions = new Map<string, string>();
-  let totalQuantity = 0;
-  let totalValue = 0;
-  let missingPriceQuantity = 0;
-
-  for (const item of items) {
-    const selected = selectPreferredCardPrice(undefined, item.card.prices, {
-      finish: finishForFoilStatus(item.foilStatus),
-      preferredProvider: preferredProvider || undefined,
-    });
-    const { value, missing } = usdCopyValue(selected, item.quantity);
-    totalQuantity += item.quantity;
-    totalValue += value;
-    missingPriceQuantity += missing;
-
-    addOwnedPriceCard(ownedCards, item);
-    if (item.card.setCode) {
-      setOptions.set(item.card.setCode.toUpperCase(), item.card.setCode);
-    }
-
-    const isDeckLocation = Boolean(item.location?.deckId);
-    if (!isDeckLocation) {
-      const locationId = item.location?.id ?? "unassigned";
-      const locationLabel = item.location?.name ?? "Unassigned";
-      addValue(
-        locationRows,
-        locationId,
-        locationLabel,
-        item.quantity,
-        value,
-        missing,
-      );
-    }
-
-    if (item.location?.deckId) {
-      addValue(
-        deckRows,
-        item.location.deckId,
-        item.location.deck?.name ?? item.location.name,
-        item.quantity,
-        value,
-        missing,
-      );
-    }
-  }
-
-  const sortRows = (rows: Iterable<CollectionValueRow>) =>
-    [...rows].sort(
-      (a, b) => b.value - a.value || a.label.localeCompare(b.label),
-    );
-
-  return {
-    totalQuantity,
-    totalValue,
-    missingPriceQuantity,
-    locationRows: sortRows(locationRows.values()),
-    deckRows: sortRows(deckRows.values()),
-    ownedCards: [...ownedCards.values()],
-    setOptions: [...setOptions.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([value, label]) => ({ value, label: label.toUpperCase() })),
-  };
 }
 
 function cardLabel(row: PricingDashboardMover) {
@@ -874,19 +660,15 @@ export default async function PricingPage({
     if (params[key]) marketFilters.set(key, params[key]);
   }
   const activeView = cleanView(params.view);
-  const collectionValue =
-    activeView === "market"
-      ? emptyCollectionValueSummary()
-      : await getCollectionValueSummary({
-          ownerPlayerId: user.playerId,
-          preferredProvider: user.preferredPriceProvider,
-        });
-  const ownedScope =
-    activeView === "market"
-      ? await getOwnedPriceScope(user.playerId)
-      : collectionValue;
   const setFilter = cleanSetFilter(params.set);
-  const cardNameFilter = params.cardName?.trim().toLocaleLowerCase() ?? "";
+  const [collectionValue, ownedScope] = await Promise.all([
+    getCollectionValueSummary(prisma, activeView === "collection" ? user.playerId : null, user.preferredPriceProvider),
+    getOwnedPriceScope(prisma, user.playerId, {
+      finish: params.finish, set: setFilter,
+      name: activeView === "market" ? params.cardName?.trim() || "" : "",
+      uppercaseLabels: activeView !== "market",
+    }),
+  ]);
   const minPercentFilter = cleanPercentFilter(params.minPercent);
   const minAbsoluteFilter = cleanDollarFilter(params.minAbsolute);
   const minPriorFilter = cleanDollarFilter(params.minPrior);
@@ -898,12 +680,7 @@ export default async function PricingPage({
     priceType: params.priceType,
     currency: params.currency,
     range: (params.range ?? (activeView === "market" ? "7" : "90")) as never,
-    ownedCards:
-      activeView === "market" && cardNameFilter
-        ? ownedScope.ownedCards.filter((card) =>
-            card.cardName?.toLocaleLowerCase().includes(cardNameFilter),
-          )
-        : ownedScope.ownedCards,
+    ownedCards: ownedScope.ownedCards,
     setCode: setFilter,
     minPercentChange: minPercentFilter,
     minAbsoluteChange: minAbsoluteFilter,
@@ -1035,13 +812,9 @@ export default async function PricingPage({
             />
           </div>
           <p className="text-sm text-[var(--app-muted)]">
-            Current estimates: USD, preferred provider{" "}
-            {user.preferredPriceProvider}, with available provider/finish
-            fallbacks. Cached prices may be stale.{" "}
-            {numberLabel(collectionValue.missingPriceQuantity)} copies without a
-            usable USD price are excluded, not valued at zero. Current totals
-            cover your whole collection; filters below affect historical results
-            only.
+            Current estimates use USD prices for each copy’s finish. The preferred provider is {user.preferredPriceProvider}.
+            Cached prices may be stale. The estimate excludes {numberLabel(collectionValue.missingPriceQuantity)} copies without a usable USD price for their finish.
+            Historical filters apply to the charts below.
           </p>
           <section
             aria-label="Historical collection prices"
@@ -1143,7 +916,7 @@ export default async function PricingPage({
             <StatCard
               label="Latest observed"
               value={dateLabel(dashboard.stats.latestObservedDate)}
-              detail={`Ingested ${dateLabel(dashboard.stats.latestIngestedAt)}`}
+              detail={<>Ingested {dateLabel(dashboard.stats.latestIngestedAt)}</>}
             />
             <StatCard
               label="Providers"

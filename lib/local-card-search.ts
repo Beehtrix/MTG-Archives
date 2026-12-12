@@ -1,3 +1,4 @@
+import { cardNameContains } from "./card-name-search";
 import { Prisma, type Card } from "@prisma/client";
 
 // Filter a narrow projection before ordering. With a full bulk catalog,
@@ -9,6 +10,7 @@ export async function searchLocalCardCatalog(
   db: Pick<Prisma.TransactionClient, "$queryRaw" | "card">,
   input: {
     query: string;
+    includeFaceNames?: boolean;
     setCode: string;
     limit: number;
     includeTypeLine?: boolean;
@@ -27,6 +29,9 @@ export async function searchLocalCardCatalog(
   )
     throw new Error("Invalid local card search limit");
   const pattern = `%${input.query}%`;
+  const nameMatch = input.includeFaceNames
+    ? Prisma.sql`"searchName" LIKE ${"%" + cardNameContains(input.query).searchName.contains + "%"}`
+    : Prisma.sql`name ILIKE ${pattern}`;
   const paperFilter = input.paperOnly ? Prisma.sql`AND digital IS NOT TRUE` : Prisma.empty;
   const externalFilter = input.externalOnly ? Prisma.sql`AND "scryfallId" IS NOT NULL` : Prisma.empty;
   if(input.layouts && (!input.layouts.length || input.layouts.length>3 || input.layouts.some(v=>!["token","double_faced_token","art_series"].includes(v)))) throw new Error("Invalid specialized catalog layouts");
@@ -48,7 +53,7 @@ export async function searchLocalCardCatalog(
   const matches = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     WITH matched AS MATERIALIZED (
       SELECT id, name, "releasedAt" FROM "Card"
-      WHERE (name ILIKE ${pattern}
+      WHERE (${nameMatch}
         OR "setCode" ILIKE ${input.setCode}
         OR "collectorNumber" = ${input.query}) ${paperFilter} ${externalFilter} ${layoutFilter} ${filters}
     )

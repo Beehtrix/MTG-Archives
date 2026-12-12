@@ -126,6 +126,19 @@ export async function verifyInventoryCapacity(db: PrismaClient) {
           section: "A",
         }),
       );
+    const rawSection = "  Étage\u00a0\tİ  ΟΣ ";
+    const legacy = await db.inventoryItem.create({ data: { ...data, locationSection: rawSection } });
+    const expectedKey = "étage i\u0307 ος";
+    assert.equal(legacy.locationSection, rawSection);
+    assert.equal(legacy.locationSectionKey, expectedKey);
+    assert.equal(await db.inventoryItem.count({ where: { locationId: destination, locationSectionKey: expectedKey } }), 1);
+    const changed = await db.inventoryItem.update({ where: { id: legacy.id }, data: { locationSection: "  a ", locationSectionKey: "wrong" } });
+    assert.equal(changed.locationSectionKey, "a");
+    const shared = await snapshot();
+    assert.equal(shared.section, "A");
+    assert.equal(shared.sectionQuantity, 4);
+    assert.equal(shared.sectionCapacity, 8);
+    await db.inventoryItem.delete({ where: { id: legacy.id } });
     const original = await snapshot();
     assert.deepEqual(
       [original.totalQuantity, original.sectionQuantity, original.remaining],

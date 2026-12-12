@@ -73,7 +73,7 @@ async function fixture(input: { lotQuantity: number; reserved: number; status?: 
     } });
     decks.push({ deck, row });
   }
-  return { user, owner, card, lot, tradeLineId, decks };
+  return { user, owner, other, card, lot, tradeLineId, decks, fixtureCardIds: f.cards };
 }
 
 async function stock(cardId: string) {
@@ -155,6 +155,64 @@ async function main() {
     })));
     assert.equal((await stock(f.card.id)).inDecks, 2);
     console.log("PASS: copies from a completed trade are no longer held");
+  }
+
+  // Alternate printing, stale preview and row edits use the actual server actions.
+  {
+    const f = await fixture({ lotQuantity: 4, reserved: 0 });
+    const { deck, row } = f.decks[0];
+    const alternate = await db.card.create({ data: {
+      name: f.card.name, setCode: "alt", collectorNumber: "2", rarity: "common", typeLine: "Artifact",
+    } });
+    f.fixtureCardIds.push(alternate.id);
+    const source = await db.inventoryLocation.create({ data: {
+      name: "Alternate source", normalizedName: "alternate source", ownerPlayerId: f.owner.id, active: false,
+    } });
+    const lot = await db.inventoryItem.update({ where: { id: f.lot.id }, data: { cardId: alternate.id, locationId: source.id } });
+    const commit = (revision: string) => context.run(f.user, () => actions.bulkCommitDeckCardsToDeck(form({
+      deckId: deck.id, movesJson: JSON.stringify([{ deckCardId: row.id, inventoryItemId: lot.id, quantity: 2, sourceRevision: revision }]),
+    })));
+    await assert.rejects(commit(lot.updatedAt.toISOString()), /storage location is unavailable/i);
+    await db.inventoryLocation.update({ where: { id: source.id }, data: { active: true, ownerPlayerId: f.other.id } });
+    await assert.rejects(commit(lot.updatedAt.toISOString()), /storage location is unavailable/i);
+    await db.inventoryLocation.update({ where: { id: source.id }, data: { ownerPlayerId: f.owner.id } });
+    await assert.rejects(commit("stale"), /changed/i);
+    assert.equal((await stock(alternate.id)).inDecks, 0);
+    await commit(lot.updatedAt.toISOString());
+    const rows = await db.deckCard.findMany({ where: { deckId: deck.id } });
+    assert.deepEqual(new Map(rows.map(entry => [entry.cardId, entry.quantity])), new Map([[f.card.id, 2], [alternate.id, 2]]));
+    const committed = rows.find(entry => entry.cardId === alternate.id)!;
+    await assert.rejects(context.run(f.user, () => actions.updateDeckCard(form({
+      deckId: deck.id, deckCardId: committed.id, quantity: "1", section: committed.section,
+    }))), /return copies to inventory/i);
+    assert.equal((await db.deckCard.findUniqueOrThrow({ where: { id: committed.id } })).quantity, 2);
+    assert.equal((await stock(alternate.id)).inDecks, 2);
+    assert.equal((await stock(alternate.id)).total, 4);
+    console.log("PASS: alternate bulk commit preserves remaining printing, source checks and committed row minimum");
+  }
+
+  {
+    const f = await fixture({ lotQuantity: 1, reserved: 0 });
+    const { deck, row } = f.decks[0];
+    const additional = Array.from({ length: 99 }, () => randomUUID());
+    f.fixtureCardIds.push(...additional);
+    await db.card.createMany({ data: additional.map((id, index) => ({
+      id, name: `Scale card ${index}`, setCode: "tst", collectorNumber: String(index + 2), typeLine: "Artifact", rarity: "common",
+    })) });
+    await db.inventoryItem.createMany({ data: additional.map(id => ({
+      id, cardId: id, currentOwnerId: f.owner.id, quantity: 1, condition: "NM", language: "EN",
+    })) });
+    await db.deckCard.createMany({ data: additional.map((id, index) => ({
+      id, deckId: deck.id, cardId: id, cardName: `Scale card ${index}`, quantity: 1,
+    })) });
+    const moves = [{ deckCardId: row.id, inventoryItemId: f.lot.id, quantity: 1 },
+      ...additional.map(id => ({ deckCardId: id, inventoryItemId: id, quantity: 1 }))];
+    const started = Date.now();
+    await context.run(f.user, () => actions.bulkCommitDeckCardsToDeck(form({ deckId: deck.id, movesJson: JSON.stringify(moves) })));
+    const elapsed = Date.now() - started;
+    assert.equal((await db.inventoryItem.aggregate({ where: { location: { deckId: deck.id } }, _sum: { quantity: true } }))._sum.quantity, 100);
+    assert.equal(await db.inventoryAuditLog.count({ where: { changedByUserId: f.user.id, changeType: "bulk_committed_to_deck" } }), 100);
+    console.log(`PASS: 100-row bulk commit completed in ${elapsed} ms with 100 conserved physical copies and 100 audits`);
   }
 
   // 5. Two decks bulk-committing the same free copies at once end up with them exactly once.

@@ -1,4 +1,5 @@
 import type {PrismaClient} from "@prisma/client";
+import { cardOrFaceNameWhere, matchesCardOrFaceName, normalizeCardName } from "./card-face-name";
 import crypto from "node:crypto";
 
 import { prisma } from "./prisma";
@@ -17,47 +18,7 @@ import {
   type ScryfallClientError,
 } from "./scryfall";
 
-export function normalizeCardName(name: string) {
-  return name
-    .trim()
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[–—]/g, "-")
-    .replace(/\s*\/\/\s*/g, " // ")
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-}
-
-export function matchesCardOrFaceName(
-  canonicalName: string,
-  requestedName: string,
-) {
-  const canonical = normalizeCardName(canonicalName);
-  const requested = normalizeCardName(requestedName);
-  return (
-    Boolean(requested) &&
-    (canonical === requested || canonical.split(" // ").includes(requested))
-  );
-}
-
-export function cardOrFaceNameWhere(name: string) {
-  const normalized = normalizeCardName(name);
-  return {
-    OR: [
-      { name: { equals: normalized, mode: "insensitive" as const } },
-      {
-        name: { startsWith: `${normalized} // `, mode: "insensitive" as const },
-      },
-      { name: { endsWith: ` // ${normalized}`, mode: "insensitive" as const } },
-      {
-        name: {
-          contains: ` // ${normalized} // `,
-          mode: "insensitive" as const,
-        },
-      },
-    ],
-  };
-}
+export { cardOrFaceNameWhere, matchesCardOrFaceName, normalizeCardName } from "./card-face-name";
 
 export function normalizeSetCode(setCode?: string) {
   return setCode?.trim().toLowerCase() || undefined;
@@ -289,6 +250,18 @@ async function importFromResult(
   );
 }
 
+function conflictingPrinting(
+  name: string, setCode: string, collectorNumber: string, catalogName: string, requestsMade: number,
+): CardImportMatch {
+  return withMatchDetails({
+    status: "ambiguous",
+    card: null,
+    method: "SET_COLLECTOR",
+    confidence: 0,
+    message: `${setCode.toUpperCase()} #${collectorNumber} is "${catalogName}". The supplied name is "${name}". Review the printing before importing.`,
+  }, { requestsMade, cacheHit: requestsMade === 0 });
+}
+
 export async function findOrImportCard(input: {
   scryfallId?: string;
   name: string;
@@ -330,7 +303,7 @@ export async function findOrImportCard(input: {
     });
     const nameFiltered = localCandidates.filter(
       (card) =>
-        !normalizedName || matchesCardOrFaceName(card.name, normalizedName),
+        !normalizedName || matchesCardOrFaceName(card.name, normalizedName, card.cardFaces),
     );
     if (nameFiltered.length === 1)
       return withMatchDetails(
@@ -343,6 +316,8 @@ export async function findOrImportCard(input: {
         },
         { cacheHit: true },
       );
+    if (localCandidates.length === 1)
+      return conflictingPrinting(input.name, setCode, collectorNumber, localCandidates[0].name, 0);
     if (localCandidates.length > 1)
       return withMatchDetails({
         status: "ambiguous",
@@ -353,8 +328,12 @@ export async function findOrImportCard(input: {
         confidence: 0.6,
       });
 
+    const result = await getCardBySetAndCollectorResult(setCode, collectorNumber);
+    if (result.ok && normalizedName &&
+        !matchesCardOrFaceName(result.data.name, normalizedName, result.data.card_faces))
+      return conflictingPrinting(input.name, setCode, collectorNumber, result.data.name, result.requestsMade);
     return importFromResult(
-      await getCardBySetAndCollectorResult(setCode, collectorNumber),
+      result,
       "SET_COLLECTOR",
       "Imported from Scryfall by set and collector number",
       `No card found with set “${setCode}” and collector number “${collectorNumber}”`,
