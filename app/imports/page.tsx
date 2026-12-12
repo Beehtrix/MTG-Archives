@@ -1,12 +1,14 @@
 import { ServerListPagination } from "@/components/ServerListPagination";
 import { listPage, listPageInfo, listPageSize } from "@/lib/list-browse";
 import { CatalogCardNameInput } from "@/components/CatalogCardNameInput";
+import {
+  type ParsedRow, buildResolverQuery, jsonSafe, parseCondition, parseLanguage,
+  recalculateBatchCounts, recordResolutionAttempt,
+} from "@/lib/import-csv-preview";
+import { CSV_MAX_MIB, csvUploadErrors } from "@/lib/import-csv-upload";
 import { undoInventoryImport } from "@/lib/import-undo";
 import { commitImportBatch, ImportLocationReviewRequired, reviewImportLocations } from "@/lib/import-commit";
 export const dynamic = "force-dynamic";
-import Papa from "papaparse";
-import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { FoilStatus, InventoryLocationKind } from "@prisma/client";
@@ -18,12 +20,11 @@ import { getStorageLocations } from "@/lib/storage-summary";
 import { StorageDestinationFields } from "@/components/StorageDestinationPicker";
 import {
   findOrImportCard,
-  normalizeCollectorNumber,
-  normalizeSetCode,
   searchLocalThenScryfallCards,
   upsertScryfallCard,
 } from "@/lib/card-import";
 import { formatScryfallError, getCardByScryfallIdResult } from "@/lib/scryfall";
+import { BrowseSubmitButton } from "@/components/feedback/BrowseSubmitButton";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { ImportProgressPanel } from "@/components/ImportProgressPanel";
 import { SingleCardInventoryAdd } from "@/components/SingleCardInventoryAdd";
@@ -54,7 +55,6 @@ import {
   normalizeLocationSection,
   withLocationPaths,
 } from "@/lib/inventory-locations";
-import { normalizeInventoryCondition } from "@/lib/inventory-condition";
 import {
   cn,
   filterButtonClass,
@@ -64,54 +64,6 @@ import {
   filterPrimaryButtonClass,
   filterSelectClass,
 } from "@/components/filterStyles";
-
-const aliases: Record<string, string[]> = {
-  quantity: ["quantity", "count", "qty", "copies"],
-  name: ["name", "card name"],
-  setCode: ["set", "set code", "edition"],
-  collectorNumber: ["collector number", "collector #", "number", "cn"],
-  foil: ["foil", "foil status", "finish"],
-  condition: ["condition"],
-  language: ["language", "lang"],
-  notes: ["notes", "comment", "tag", "tags"],
-  location: ["location", "location name", "storage", "storage location"],
-  section: ["section", "location section", "storage section", "position"],
-  scryfallId: ["scryfall id", "scryfallid", "scryfall_id"],
-};
-
-function safeStoredFilename(prefix: string, originalName: string) {
-  const base = path
-    .basename(originalName || "inventory-import.csv")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-");
-  return `${prefix}-${base || "inventory-import.csv"}`;
-}
-
-async function persistCsvText(
-  directory: string | undefined,
-  filename: string,
-  text: string,
-) {
-  if (!directory) return;
-  await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, filename), text, "utf8");
-}
-
-type ParsedRow = {
-  quantity: number;
-  name: string;
-  setCode?: string;
-  collectorNumber?: string;
-  foilRaw?: string;
-  foilStatus: FoilStatus;
-  condition: string;
-  language: string;
-  notes?: string;
-  locationName?: string;
-  locationSection?: string;
-  scryfallId?: string;
-  warning?: string;
-  error?: string;
-};
 
 type SearchParams = {
   page?: string;
@@ -133,109 +85,6 @@ type SearchParams = {
   locationId?: string | string[];
 };
 
-function norm(value: string) {
-  return value.trim().toLowerCase();
-}
-function getCell(row: Record<string, string>, key: keyof typeof aliases) {
-  const wanted = aliases[key];
-  const found = Object.entries(row).find(([header]) =>
-    wanted.includes(norm(header)),
-  );
-  return found ? String(found[1] ?? "").trim() : "";
-}
-function parseFoil(value: string) {
-  const v = norm(value);
-  if (
-    !v ||
-    [
-      "nonfoil",
-      "non-foil",
-      "regular",
-      "normal",
-      "false",
-      "no",
-      "n",
-      "0",
-    ].includes(v)
-  )
-    return { status: FoilStatus.NONFOIL, warning: "" };
-  if (["foil", "foiled", "true", "yes", "y", "1"].includes(v))
-    return { status: FoilStatus.FOIL, warning: "" };
-  if (["etched", "etched foil", "foil etched"].includes(v))
-    return { status: FoilStatus.ETCHED, warning: "" };
-  return {
-    status: FoilStatus.NONFOIL,
-    warning: `Invalid foil value "${value}"; defaulted to NONFOIL.`,
-  };
-}
-function parseCondition(value: string) {
-  return normalizeInventoryCondition(value);
-}
-function parseLanguage(value: string) {
-  const v = norm(value);
-  if (!v) return "EN";
-  const map: Record<string, string> = {
-    en: "EN",
-    english: "EN",
-    ja: "JA",
-    japanese: "JA",
-    de: "DE",
-    german: "DE",
-    fr: "FR",
-    french: "FR",
-    es: "ES",
-    spanish: "ES",
-    it: "IT",
-    italian: "IT",
-    pt: "PT",
-    portuguese: "PT",
-    ru: "RU",
-    russian: "RU",
-    ko: "KO",
-    korean: "KO",
-    zhs: "ZHS",
-    "simplified chinese": "ZHS",
-    zht: "ZHT",
-    "traditional chinese": "ZHT",
-  };
-  return map[v] ?? value.trim().toUpperCase();
-}
-function parseRow(row: Record<string, string>, rowNumber: number): ParsedRow {
-  const quantityRaw = getCell(row, "quantity");
-  const quantity = Number(quantityRaw || "0");
-  const name = getCell(row, "name")
-    .replace(/[‘’]/g, "'")
-    .replace(/[–—]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim();
-  const foilRaw = getCell(row, "foil");
-  const foil = parseFoil(foilRaw);
-  const condition = parseCondition(getCell(row, "condition"));
-  const language = parseLanguage(getCell(row, "language"));
-  const errors = [];
-  if (!Number.isInteger(quantity) || quantity <= 0)
-    errors.push("Quantity must be a positive integer.");
-  if (!name) errors.push("Name is required.");
-  return {
-    quantity,
-    name,
-    setCode: normalizeSetCode(getCell(row, "setCode")),
-    collectorNumber: normalizeCollectorNumber(getCell(row, "collectorNumber")),
-    foilRaw,
-    foilStatus: foil.status,
-    condition,
-    language,
-    notes: getCell(row, "notes") || undefined,
-    locationName: getCell(row, "location") || undefined,
-    locationSection: getCell(row, "section") || undefined,
-    scryfallId: getCell(row, "scryfallId") || undefined,
-    warning: foil.warning || undefined,
-    error: errors.length ? `Row ${rowNumber}: ${errors.join(" ")}` : undefined,
-  };
-}
-function jsonSafe<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value));
-}
 function cardImage(
   card?: { imageUri?: string | null; imageUris?: unknown } | null,
 ) {
@@ -258,15 +107,6 @@ function statusBadgeClass(status: string) {
   if (status === "skipped")
     return "bg-[var(--app-surface-2)] text-[var(--app-text)] border-zinc-600";
   return "bg-red-950/70 text-red-200 border-red-800";
-}
-function buildResolverQuery(parsed: ParsedRow, override?: string) {
-  const q = override?.trim();
-  if (q) return q;
-  if (parsed.setCode && parsed.collectorNumber)
-    return `set:${parsed.setCode} cn:${parsed.collectorNumber}`;
-  if (parsed.setCode && parsed.name)
-    return `!"${parsed.name}" set:${parsed.setCode}`;
-  return parsed.name || "";
 }
 function buildImportReviewUrl(
   batchId: string,
@@ -450,6 +290,8 @@ export default async function ImportsPage({
 }) {
   const user = await requireAuth();
   const params = await searchParams;
+  const uploadError = params.uploadError && Object.hasOwn(csvUploadErrors, params.uploadError)
+    ? csvUploadErrors[params.uploadError as keyof typeof csvUploadErrors] : null;
   if (!params.view && !params.batchId && params.exportTools !== "1" && params.singleCardAdded !== "1") {
     redirect("/imports/batches");
   }
@@ -464,115 +306,6 @@ export default async function ImportsPage({
     orderBy: { displayName: "asc" },
   });
   const defaultPlayer = userWithPlayer?.player ?? players[0];
-
-  async function previewImport(fd: FormData) {
-    "use server";
-    const actionUser = await requireAuth();
-    const actionUserWithPlayer = await prisma.user.findUnique({
-      where: { id: actionUser.id },
-      include: { player: true },
-    });
-    const actionScope = await getAccessScope(
-      actionUserWithPlayer ?? actionUser,
-    );
-    const actionIsAdmin = actionScope?.mode === "admin";
-    if (!actionIsAdmin && !actionUserWithPlayer?.playerId)
-      throw new Error(
-        "Your login is not linked to an inventory owner. Ask an admin to save your account before importing.",
-      );
-    const selectedPlayerId = actionIsAdmin
-      ? String(fd.get("selectedPlayerId") || "")
-      : String(actionUserWithPlayer!.playerId);
-    const selectedOriginalOpenerId = selectedPlayerId;
-    const file = fd.get("csvFile") as File | null;
-    const duplicateBehavior = ["add", "separate", "preview"].includes(
-      String(fd.get("duplicateBehavior")),
-    )
-      ? String(fd.get("duplicateBehavior"))
-      : "add";
-    if (!selectedPlayerId || !file)
-      throw new Error("Owner and CSV file are required.");
-    const text = await file.text();
-    const parsed = Papa.parse<Record<string, string>>(text, {
-      header: true,
-      skipEmptyLines: true,
-      transformHeader: (h) => h.trim(),
-      transform: (v) => String(v ?? "").trim(),
-    });
-    if (parsed.errors.length)
-      throw new Error(parsed.errors.map((e) => e.message).join("; "));
-
-    const rows = parsed.data;
-    const batch = await prisma.importBatch.create({
-      data: {
-        importType: `inventory_csv:${duplicateBehavior}`,
-        filename: file.name || "inventory-import.csv",
-        selectedPlayerId,
-        selectedOriginalOpenerId,
-        selectedRoundId: null,
-        status: "PREVIEW",
-        totalRows: rows.length,
-        createdByUserId: actionUser.id,
-      },
-    });
-    const storedFilename = safeStoredFilename(
-      batch.id,
-      file.name || "inventory-import.csv",
-    );
-    await Promise.all([
-      persistCsvText(process.env.UPLOADS_DATA_PATH, storedFilename, text),
-      persistCsvText(process.env.IMPORTS_DATA_PATH, storedFilename, text),
-    ]);
-    const itemsToCreate = [];
-    for (const [index, row] of rows.entries()) {
-      const rowNumber = index + 2;
-      const parsedRow = parseRow(row, rowNumber);
-      let status = "unmatched";
-      let message = parsedRow.error || "";
-      if (parsedRow.error) {
-        status = "error";
-      } else {
-        message = [
-          "Queued for automatic resolution.",
-          parsedRow.warning ? `Warning: ${parsedRow.warning}` : "",
-        ]
-          .filter(Boolean)
-          .join(" ");
-      }
-      itemsToCreate.push({
-        importBatchId: batch.id,
-        rowNumber,
-        rawRowJson: jsonSafe(row),
-        parsedRowJson: jsonSafe(parsedRow),
-        status,
-        message: message || null,
-        parsedFoilStatus: parsedRow.foilStatus,
-        parsedCondition: parsedRow.condition,
-      });
-    }
-    if (itemsToCreate.length) {
-      await prisma.importBatchItem.createMany({
-        data: itemsToCreate,
-      });
-    }
-    const { job, created } = await createOrReuseImportResolutionJob({
-      prisma,
-      importBatchId: batch.id,
-      createdByUserId: actionUser.id,
-    });
-    if (created || job.status === "QUEUED") {
-      void processImportResolutionJob({
-        prisma,
-        jobId: job.id,
-        recordAttempt: recordResolutionAttempt,
-        buildQuery: (row) => buildResolverQuery(row as ParsedRow),
-        recalculateBatchCounts,
-      });
-    }
-    await recalculateBatchCounts(batch.id);
-    revalidatePath("/imports");
-    redirect(`${buildImportReviewUrl(batch.id)}#import-review`);
-  }
 
   async function updateImportRow(fd: FormData) {
     "use server";
@@ -1432,8 +1165,10 @@ export default async function ImportsPage({
                   : "Importing into your inventory"}
             </span>
           </div>
+          {uploadError && <p role="alert">{uploadError}</p>}
           <form
-            action={previewImport}
+            action="/api/imports/preview"
+            method="post"
             className="grid gap-3 lg:grid-cols-[minmax(180px,0.8fr)_minmax(220px,1fr)_minmax(220px,1.1fr)_auto] lg:items-end"
             encType="multipart/form-data"
           >
@@ -1479,7 +1214,7 @@ export default async function ImportsPage({
               </select>
             </label>
             <label className={filterFieldClass}>
-              CSV file
+              CSV file (up to {CSV_MAX_MIB} MiB)
               <input
                 name="csvFile"
                 type="file"
@@ -1489,12 +1224,12 @@ export default async function ImportsPage({
               />
             </label>
             <a className="text-sm underline lg:row-start-2" href="/api/imports/sample">Download sample CSV</a>
-            <SubmitButton
-              pendingLabel="Identifying cards…"
+            <BrowseSubmitButton
+              pendingLabel="Uploading CSV…"
               className={cn(filterPrimaryButtonClass, "lg:min-w-36")}
             >
               Preview Import
-            </SubmitButton>
+            </BrowseSubmitButton>
           </form>
           <div className="border-t border-[var(--app-border)] pt-3">
             <div className="mb-2 flex items-center justify-between gap-2">

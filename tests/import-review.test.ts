@@ -111,11 +111,7 @@ test("inventory imports only offer normal active non-system destinations", async
 });
 
 test("CSV upload queues background resolution instead of resolving every row inline", async () => {
-  const source = await readFile("app/imports/page.tsx", "utf8");
-  const previewImport = source.slice(
-    source.indexOf("async function previewImport"),
-    source.indexOf("async function updateImportRow"),
-  );
+  const previewImport = await readFile("lib/import-csv-preview.ts", "utf8");
 
   assert.match(previewImport, /createOrReuseImportResolutionJob/);
   assert.match(previewImport, /processImportResolutionJob/);
