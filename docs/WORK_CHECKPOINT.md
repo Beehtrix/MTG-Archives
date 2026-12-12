@@ -1,3 +1,23 @@
+## Current - Approved remaining PR integration, December 12, 2026
+
+Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.
+
+## Current - Price alert finish scope, December 12, 2026
+
+Sole laptop worker on fix/1156-price-alert-finish-scope from 2c596fcc for #1156. The price alert settings describe the selected finish and label the non-foil default. Existing subscriptions and digest matching retain their finish selection. Five focused price digest tests passed. Desktop and phone identified the Non-foil default, saved Foil and Etched respectively, and retained the selection after reloading. PR #1265 tracks current-head CI and individual review. PR #1265 is refreshed against main d1594bad. Five focused digest tests passed. The selector and bound options match the browser-qualified desktop and phone revision. The current PR checks cover the merged base.
+
+## Current - Browser API writes, December 12, 2026
+
+Sole laptop worker on fix/1151-cookie-api-origin from 2c596fcc for #1151. Check the browser origin before parsing cookie-authenticated requests. JSON deck and hunt actions require JSON, while form uploads and selected Inventory exports retain their native formats. Scanner helper and connector token routes keep their existing authentication. Desktop and phone both returned HTTP 200 for the authenticated JSON deck preview and multipart Inventory CSV selection export. The JSON preview also succeeded through a local HTTPS proxy. Seventeen focused tests passed. The first CI run exposed a deck trade fixture sending a POST without browser origin headers. Updated tests preserve the underlying reservation and ownership assertions. PR #1264 tracks current-head CI and individual review. PR #1264 is refreshed against main d1594bad. Inventory selection export retains both the CSV stream and the browser-origin guard. Account view preferences, printing stock lookup and multipart CSV preview now use the shared origin comparison. Sixteen focused tests passed. Browser verification of the newly integrated controls and current-head CI are tracked in the PR.
+
+## Current - Login password verification, December 12, 2026
+
+Sole laptop worker on fix/1150-login-password-check from 2c596fcc for #1150. Unknown and disabled accounts run the same password comparison path as a wrong password, using a fixed hash at the ordinary account work factor. The session transaction still rechecks active status and the stored hash. On desktop and phone, missing, disabled and wrong-password attempts displayed the same failure. A valid account reached the dashboard. Nine focused tests passed. The cumulative review also verified Secure session and admin-mode cookies over local HTTPS. Current-head checks and individual review are tracked in PR #1263. PR #1263 is refreshed against main d1594bad. All nine focused login and session tests passed. The login implementation is the same as the browser-qualified revision. The current PR checks cover the merged base.
+
+## Current - Web startup after a failed migration, December 12, 2026
+
+Sole laptop worker on fix/1114-hold-failed-web-migrations from 2c596fcc for #1114. A recorded unfinished migration holds startup before seed or web and names the migration and documented recovery. Normal startup and the previous three targeted recovery cases remain available. Product 3facad68 passed all ten hosted checks. An isolated PostgreSQL fixture in cumulative image e6e098ae verified healthy and rolled-back records, identification of an unfinished migration and exit on SIGTERM. Healthy startup served the login page on local review port 13821. Automatic approval review rejected both versions of the local end-to-end failure, repair and restart drill with no further reason. The PR remains draft for that verification and individual approval.
+
 ## Current - Reversible card identity, December 12, 2026
 
 PR #1188 is refreshed against main d1594bad. The merge retains the current recovery CI client installation and runs the reversible-printing backfill and replay. Six focused tests passed, including the Collector row with both catalog printings. The PR records the earlier PostgreSQL, desktop and phone evidence. Current-head CI is required for review.
