@@ -10,6 +10,8 @@ import {
   LocationSearchSelect,
   NewLocationParentFields,
 } from "@/components/LocationSearchSelect";
+import { DeletedLocationNotice, DeleteUnusedLocationForm } from "@/components/DeletedLocationNotice";
+import { deleteLocationWithUndo, latestDeletedLocation, LocationDeletionError, restoreUnusedLocation } from "@/lib/unused-location-undo";
 import { LocationBrowseFilters } from "@/components/LocationBrowseFilters";
 import { locationIsBulk } from "@/lib/pull-scope";
 import { BulkBoxToggle } from "@/components/BulkBoxToggle";
@@ -70,7 +72,6 @@ import {
   bulkDeleteTimeoutMessage,
   buildLocationTree,
   createLocation,
-  deleteUnusedLocation,
   ensureDefaultLocation,
   updateLocation,
 } from "@/lib/inventory-locations";
@@ -143,6 +144,7 @@ export default async function LocationsPage({
   const accessScope = await getAccessScope(user);
   const adminModeActive = accessScope?.mode === "admin";
   const parentMove = await latestLocationParentMove(prisma, { user, playerId: user.playerId, admin: adminModeActive });
+  const deletedLocation = await latestDeletedLocation(prisma, { actorId: user.id, playerId: user.playerId, admin: adminModeActive });
   const owners = adminModeActive
     ? await prisma.player.findMany({ orderBy: { displayName: "asc" } })
     : user.player
@@ -701,29 +703,26 @@ export default async function LocationsPage({
     if (fd.get("confirmDelete") !== "on") {
       throw new Error("Confirm deletion before removing a location.");
     }
-    const before = await prisma.inventoryLocation.findUnique({ where: { id } });
-    if (!before) throw new Error("Location not found.");
-    if (!ctx.admin && before.ownerPlayerId !== ctx.playerId)
-      throw new Error("Not authorized for this location.");
-    await deleteUnusedLocation(prisma, id);
-    await prisma.inventoryAuditLog.create({
-      data: {
-        changedByUserId: ctx.user.id,
-        changeType: "location_deleted",
-        beforeJson: before as any,
-        afterJson: { deleted: true, id },
-        reason: "Location deleted.",
-      },
-    });
+    await prisma.$transaction(tx => deleteLocationWithUndo(tx, { ...ctx, actorId: ctx.user.id }, id));
     revalidatePath("/locations");
     revalidatePath("/inventory");
-    redirect(
-      locationBrowseHref(browseParams, {
-        panel: undefined,
-        edit: undefined,
-        selected: undefined,
-      }),
-    );
+    return locationBrowseHref(browseParams, { panel: undefined, edit: undefined, selected: undefined }).split("#")[0] + "#deleted-location";
+  }
+
+  async function restoreDeletedLocationAction(fd: FormData) {
+    "use server";
+    const ctx = await getActionContext();
+    let id: string;
+    try {
+      id = await prisma.$transaction(tx => restoreUnusedLocation(tx, { ...ctx, actorId: ctx.user.id }, String(fd.get("token") || "")));
+    } catch (error) {
+      if (error instanceof LocationDeletionError) return { error: error.message };
+      throw error;
+    }
+    revalidatePath("/locations");
+    revalidatePath("/inventory");
+    const browse = locationBrowseHref(browseParams, { panel: undefined, edit: undefined, selected: id }).split("#")[0];
+    return { href: browse + "&locationRestored=1#deleted-location" };
   }
 
   async function saveLocationTypeLayoutAction(
@@ -1244,6 +1243,7 @@ export default async function LocationsPage({
         >
           <h2 className="sr-only">Normal locations</h2>
           <LocationParentUndoForm key={parentMove?.token} receipt={parentMove ?? null} action={restoreParentAction} />
+          <DeletedLocationNotice key={deletedLocation?.token} receipt={deletedLocation} restored={rawParams.locationRestored === "1"} action={restoreDeletedLocationAction} />
           <LocationBrowseFilters
             key="storage"
             params={browseParams}
@@ -1686,7 +1686,7 @@ export default async function LocationsPage({
                                 cardCount={counts.quantity}
                                 deleteAction={deleteLocationContentsAction}
                               />
-                              <form
+                              <DeleteUnusedLocationForm
                                 action={deleteLocationAction}
                                 className="space-y-2 rounded border border-zinc-800 p-2"
                               >
@@ -1707,6 +1707,7 @@ export default async function LocationsPage({
                                   pendingLabel="Deleting..."
                                   className={filterDangerButtonClass}
                                   disabled={!canDeleteLocation}
+                                  confirmMessage={`Delete the unused location ?${location.name}??`}
                                 >
                                   Delete unused location
                                 </SubmitButton>
@@ -1719,7 +1720,7 @@ export default async function LocationsPage({
                                         : "Move or remove sub-locations before deleting this location."}
                                   </p>
                                 ) : null}
-                              </form>
+                              </DeleteUnusedLocationForm>
                             </div>
                           </details>
                         </div>

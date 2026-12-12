@@ -318,7 +318,7 @@ export async function updateLocation(
 }
 
 export async function deleteUnusedLocation(
-  prisma: PrismaClient,
+  prisma: PrismaClient | Prisma.TransactionClient,
   locationId: string,
 ) {
   const location = await prisma.inventoryLocation.findUnique({
