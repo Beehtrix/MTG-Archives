@@ -1,6 +1,6 @@
 ## Current - Browser API writes, December 12, 2026
 
-Sole laptop worker on fix/1151-cookie-api-origin from 2c596fcc for #1151. Check the browser origin before parsing cookie-authenticated requests. JSON deck and hunt actions require JSON, while form uploads and selected Inventory exports retain their native formats. Scanner helper and connector token routes keep their existing authentication. Focused checks, runtime verification, CI and individual review are pending.
+Sole laptop worker on fix/1151-cookie-api-origin from 2c596fcc for #1151. Check the browser origin before parsing cookie-authenticated requests. JSON deck and hunt actions require JSON, while form uploads and selected Inventory exports retain their native formats. Scanner helper and connector token routes keep their existing authentication. Desktop and phone both returned HTTP 200 for the authenticated JSON deck preview and multipart Inventory CSV selection export. The JSON preview also succeeded through a local HTTPS proxy. Seventeen focused tests passed. The first CI run exposed a deck trade fixture sending a POST without browser origin headers. Updated tests preserve the underlying reservation and ownership assertions. PR #1264 tracks current-head CI and individual review.
 
 ## Current - Commander League 2027, December 10, 2026
 
