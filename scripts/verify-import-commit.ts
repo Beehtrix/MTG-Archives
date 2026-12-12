@@ -500,9 +500,9 @@ async function run() {
   assert.equal(await audits(), beforeAudits + 100);
   assert.equal((await db.importBatch.findUniqueOrThrow({where: {id: multi.id}})).status, "PARTIALLY_IMPORTED");
   await assert.rejects(commitImportBatch(db, chunkInput), ImportCommitInterrupted);
-  const remaining = {...chunkInput, reviewedCommittedRows: 100};
+  const resumeInput = {...chunkInput, reviewedCommittedRows: 100};
   // After interruption an operator may intentionally select a new destination for remaining rows.
-  assert.equal((await commitImportBatch(db, remaining)).committedRows, 104);
+  assert.equal((await commitImportBatch(db, resumeInput)).committedRows, 104);
   assert.equal(await total(), before + 204);
   assert.equal(await audits(), beforeAudits + 204);
   const receiptRows = await rows(multi.id);
