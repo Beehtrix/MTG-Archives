@@ -1,3 +1,4 @@
+import { reservedInventoryStackIds } from "./inventory-reserved-stacks";
 import {
   FoilStatus,
   InventoryItem,
@@ -6,7 +7,6 @@ import {
   Visibility,
   Prisma,
   PrismaClient,
-  TradeStatus,
 } from "@prisma/client";
 import {
   equivalentInventoryConditions,
@@ -1395,6 +1395,7 @@ export type BulkMoveInventoryResult = {
 };
 
 export type BulkDeleteInventoryResult = {
+  protectedEntries: number;
   deletedEntries: number;
   deletedCards: number;
   inventoryEntriesTouched: number;
@@ -1404,12 +1405,6 @@ export type BulkDeleteInventoryResult = {
   scope: "selected" | "matching" | "location";
   locationName?: string;
 };
-
-const activeInventoryTradeStatuses: TradeStatus[] = [
-  TradeStatus.PROPOSED,
-  TradeStatus.ACCEPTED_PENDING_EXCHANGE,
-  TradeStatus.PARTIALLY_COMMITTED,
-];
 
 const AUDIT_LOG_CREATE_MANY_BATCH_SIZE = 500;
 const BULK_MOVE_TRANSACTION_TIMEOUT_MS = 30_000;
@@ -1916,6 +1911,7 @@ export async function bulkDeleteInventoryItems(
     reason?: string;
     scope?: "selected" | "matching" | "location";
     allowSystemManagedSource?: boolean;
+    skipProtectedStacks?: boolean;
   },
 ): Promise<BulkDeleteInventoryResult> {
   if (!input.itemIds?.length && !input.where)
@@ -1998,13 +1994,13 @@ export async function bulkDeleteInventoryItems(
       for (const batch of chunkArray(candidates.map(item => item.id), 500)) {
         await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id IN (${Prisma.join(batch)}) ORDER BY id FOR UPDATE`;
       }
-      const rowsToDelete = await tx.inventoryItem.findMany({
+      const selectedRows = await tx.inventoryItem.findMany({
         where: itemWhere,
         select: {
           id: true,
           currentOwnerId: true,
           updatedAt: true,
-          location: { select: { kind: true } },
+          location: { select: { kind: true, systemManaged: true } },
           originalOpenerId: true,
           cardId: true,
           foil: true,
@@ -2024,23 +2020,23 @@ export async function bulkDeleteInventoryItems(
       markBulkMoveTiming(transactionTiming, "delete load rows");
 
       if (
-        (distinctItemIds && rowsToDelete.length !== distinctItemIds.length) ||
-        rowsToDelete.length !== candidates.length ||
-        rowsToDelete.some((item, index) => item.id !== candidates[index].id ||
+        (distinctItemIds && selectedRows.length !== distinctItemIds.length) ||
+        selectedRows.length !== candidates.length ||
+        selectedRows.some((item, index) => item.id !== candidates[index].id ||
           item.updatedAt.getTime() !== candidates[index].updatedAt.getTime())
       ) {
         throw new Error(
           "Some inventory changed before deletion. Refresh and try again.",
         );
       }
-      if (!rowsToDelete.length) {
+      if (!selectedRows.length) {
         throw new Error(
           scope === "location"
             ? "This location has no inventory to delete."
             : "Choose inventory to delete.",
         );
       }
-      for (const item of rowsToDelete) {
+      for (const item of selectedRows) {
         if (
           input.allowedOwnerId &&
           item.currentOwnerId !== input.allowedOwnerId
@@ -2049,29 +2045,23 @@ export async function bulkDeleteInventoryItems(
             "You do not have permission to delete this inventory.",
           );
         }
-        if (!input.allowSystemManagedSource && item.location?.kind === InventoryLocationKind.DECK)
+        if (!input.skipProtectedStacks && !input.allowSystemManagedSource && item.location?.kind === InventoryLocationKind.DECK)
           throw new Error("Committed deck inventory cannot be deleted in bulk. Return it from the deck page first.");
         if (item.quantity <= 0)
           throw new Error("Inventory quantity must be positive.");
       }
 
-      const rowIds = rowsToDelete.map((item) => item.id);
-      for (const ids of chunkArray(rowIds, 500)) {
-        const reservation = await tx.trade.findFirst({
-          where: {
-            status: { in: activeInventoryTradeStatuses },
-            OR: [
-              { offeredInventoryItemId: { in: ids } },
-              { requestedInventoryItemId: { in: ids } },
-              { lines: { some: { inventoryItemId: { in: ids } } } },
-            ],
-          },
-          select: { id: true },
-        });
-        if (reservation) throw new Error(
-          "Some selected inventory is reserved in active trades and cannot be deleted.",
-        );
+      const protectedIds = await reservedInventoryStackIds(tx, selectedRows.map(item => item.id));
+      if (!input.skipProtectedStacks && protectedIds.size)
+        throw new Error("Some selected inventory is reserved in active trades and cannot be deleted.");
+      if (input.skipProtectedStacks) {
+        for (const item of selectedRows) {
+          if (item.location?.kind === InventoryLocationKind.DECK || item.location?.systemManaged)
+            protectedIds.add(item.id);
+        }
       }
+      const rowsToDelete = selectedRows.filter(item => !protectedIds.has(item.id));
+      const rowIds = rowsToDelete.map(item => item.id);
       markBulkMoveTiming(transactionTiming, "delete validate active trades");
 
       const reason = input.reason || "Inventory deleted.";
@@ -2145,6 +2135,7 @@ export async function bulkDeleteInventoryItems(
       });
 
       return {
+        protectedEntries: protectedIds.size,
         deletedEntries: rowsToDelete.length,
         deletedCards,
         inventoryEntriesTouched: rowsToDelete.length,

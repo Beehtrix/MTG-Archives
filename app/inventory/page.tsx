@@ -617,6 +617,7 @@ export default async function InventoryPage({
         selectionMode,
       });
       const result = await moveInventoryStorageBatch(prisma, {
+        skipProtectedStacks: true,
         actorUserId: actionUser.id,
         destinationLocationId,
         destinationLocationSection,
@@ -773,6 +774,7 @@ export default async function InventoryPage({
         };
       }
       const result = await bulkDeleteInventoryItems(prisma, {
+        skipProtectedStacks: true,
         actorUserId: actionUser.id,
         itemIds: selectionMode === "all" ? undefined : itemIds,
         where: selectionMode === "all" ? matchingWhere : undefined,
