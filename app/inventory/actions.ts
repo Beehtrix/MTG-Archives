@@ -50,7 +50,9 @@ export async function cleanupZeroQuantityInventory(fd?: FormData) {
       const reservedDecks = await tx.tradeDeckBundle.findMany({ where: {
         deckId: { in: [...lockedDeckIds] }, trade: { status: { in: activeDeckTradeStatuses } },
       }, select: { deckId: true } });
-      for (const bundle of reservedDecks) lockedDeckIds.delete(bundle.deckId);
+      for (const { deckId } of reservedDecks) {
+        if (deckId !== null) lockedDeckIds.delete(deckId);
+      }
       const activeTrade = { status: { in: activeDeckTradeStatuses } };
       const items = await tx.inventoryItem.findMany({
         where: {
