@@ -97,6 +97,10 @@ export function assertValidLocationName(name: string) {
   return trimmed.replace(/\s+/g, " ");
 }
 
+export function isDefaultInventoryLocation(location: { normalizedName: string; parentLocationId: string | null }) {
+  return location.parentLocationId === null && location.normalizedName === "unassigned";
+}
+
 export async function ensureDefaultLocation(
   prisma: PrismaClient | Prisma.TransactionClient,
   ownerPlayerId: string,
@@ -266,6 +270,10 @@ export async function updateLocation(
     throw new LocationValidationError(
       "Deck locations are system-managed and cannot be edited here.",
     );
+  }
+  if (isDefaultInventoryLocation(existing)) {
+    if (name !== existing.name) throw new Error("The default Unassigned location cannot be renamed.");
+    if (input.active === false) throw new Error("The default Unassigned location must remain active.");
   }
   if (input.active === false) {
     const activeChildCount = await prisma.inventoryLocation.count({

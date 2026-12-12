@@ -7,6 +7,7 @@ import {
   buildLocationTree,
   createLocation,
   deleteUnusedLocation,
+  ensureDefaultLocation,
   getInventoryExactPrintings,
   getInventoryGroupedByCard,
   groupInventoryPageGroupsByCardName,
@@ -1666,4 +1667,26 @@ test("exact page group ordering uses exact-printing keys without reversing the s
     ordered.map((item) => item.card.name),
     ["Zetalpa", "Yavimaya"],
   );
+});
+
+test("Unassigned rejects rename and deactivation and preserves a legacy inactive default until explicitly reactivated", async () => {
+  const row = { id: "fallback", ownerPlayerId: "owner", parentLocationId: null, name: "Unassigned",
+    active: true, normalizedName: "unassigned", kind: "NORMAL", systemManaged: false };
+  let writes = 0;
+  const db = { inventoryLocation: {
+    findFirst: async () => row,
+    update: async ({ where, data }: { where: { id: string }; data: { active: boolean } }) => {
+      assert.equal(where.id, row.id);
+      writes++;
+      return Object.assign(row, data);
+    },
+  } };
+  const input = { id: row.id, ownerPlayerId: row.ownerPlayerId, name: row.name };
+  await assert.rejects(updateLocation(db as any, { ...input, name: "Spare box" }), /cannot be renamed/);
+  await assert.rejects(updateLocation(db as any, { ...input, active: false }), /must remain active/);
+  assert.equal(writes, 0);
+  row.active = false;
+  assert.equal((await ensureDefaultLocation(db as any, row.ownerPlayerId)).id, row.id);
+  assert.equal(row.active, false);
+  assert.equal(writes, 0);
 });
