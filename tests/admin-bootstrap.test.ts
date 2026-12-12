@@ -11,9 +11,14 @@ function fixture(
   const writes: any[] = [];
   const reads: any[] = [];
   let locks = 0;
+  let provisioned = false;
   const tx = {
     $queryRaw: async () => {
       locks++;
+    },
+    initialAdminProvisioning: {
+      findUnique: async () => provisioned ? { id: 1 } : null,
+      create: async () => { provisioned = true; return { id: 1 }; },
     },
     user: {
       findFirst: async (query: any) => {
@@ -82,14 +87,13 @@ test("bootstrap leaves every existing account field unchanged, including disable
       const f = fixture(Object.freeze(original));
       assert.deepEqual(await bootstrapAdmin(f.db, options), {
         created: false,
-        userId: "existing",
       });
       assert.deepEqual(f.writes, []);
       assert.equal(original.passwordHash, "operator-hash");
       assert.equal(original.forcePasswordChange, false);
-      assert.deepEqual(f.reads[0].where, {
-        username: { equals: "Admin", mode: "insensitive" },
-      });
+      assert.equal(f.reads[0].where, undefined);
+      assert.deepEqual(await bootstrapAdmin(f.db, {...options, password: undefined}), {created: false});
+      assert.equal(f.reads.length, 1);
     }
   }
 });
@@ -103,4 +107,15 @@ test("bootstrap chooses an unused owner name without changing an existing owner"
   await bootstrapAdmin(f.db, options);
   assert.equal(f.writes[0].player.create.name, "administrator-2");
   assert.equal(f.writes[0].player.create.displayName, "Administrator (1)");
+});
+
+test("fresh provisioning requires an explicit private password and can be retried", async () => {
+  const f = fixture();
+  for (const password of [undefined, "", "  ", "admin123", "change-me", "CHANGE_ME"]) {
+    await assert.rejects(bootstrapAdmin(f.db, {...options, password}), /Set SEED_ADMIN_PASSWORD/);
+  }
+  assert.equal(f.writes.length, 0);
+  assert.equal((await bootstrapAdmin(f.db, options)).created, true);
+  assert.equal((await bootstrapAdmin(f.db, {...options, username: "another", password: undefined})).created, false);
+  assert.equal(f.writes.length, 1);
 });

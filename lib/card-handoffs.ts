@@ -1,3 +1,4 @@
+import { rejectedStockWrite, stockRejectionMessage } from "./stock-write-rejection";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { isAdminUser } from "./auth-policy";
 import { handoffHash, handoffInput, handoffStamp } from "./card-handoff-policy";
@@ -5,7 +6,7 @@ import { ensureDefaultLocation } from "./inventory-locations";
 import { lockInventoryDestinations } from "./inventory-capacity";
 import { recordInventoryAudit } from "./inventory-audit";
 import { writeInventoryReceipt } from "./inventory-receipt";
-import { receivedTradeInventoryData } from "./trade-inventory";
+import { receivedTradeInventoryData, ordinaryTradeStock, ordinaryStockLocation } from "./trade-inventory";
 import { buildReservedInventoryQuantities } from "./trade-lines";
 import { fulfillCompletedTradeWishlists } from "./trade-wishlist";
 import { z } from "zod";
@@ -251,6 +252,7 @@ export async function readHandoffOptions(
     };
   const items = await db.inventoryItem.findMany({
     where: {
+      ...ordinaryTradeStock,
       id: { in: [...new Set(itemIds)] },
       quantity: { gt: 0 },
       ...(access.admin ? {} : { currentOwnerId: access.user.playerId! }),
@@ -316,6 +318,38 @@ export async function readHandoffOptions(
     })),
   };
 }
+async function previousHandoff(tx: Db, actor: HandoffActor, requestId: string, requestHash: string, access: Awaited<ReturnType<typeof actorFor>>) {
+  const replay = await tx.cardHandoff.findUnique({
+    where: {
+      actorUserId_requestId: {
+        actorUserId: actor.userId,
+        requestId,
+      },
+    },
+  });
+  if (replay) {
+    if (replay.requestHash !== requestHash)
+      throw new HandoffError(
+        "This confirmation was already used for a different handoff. Open a new one.",
+      );
+    if (!access.admin && replay.fromPlayerId !== access.user.playerId)
+      throw new HandoffError("This handoff is unavailable.");
+    return {
+      id: replay.id,
+      recipientName: replay.recipientName,
+      quantity: replay.quantity,
+      internal: Boolean(replay.toPlayerId),
+      replay: true,
+    };
+  }
+  const rejected = await tx.cardHandoffRejection.findUnique({
+    where: { actorUserId_requestId: { actorUserId: actor.userId, requestId } },
+  });
+  if (rejected) throw new HandoffError(rejected.requestHash === requestHash ? stockRejectionMessage :
+    "This confirmation was already used. Start a new handoff.", 409, true);
+  return null;
+}
+
 /** Immediate handoff is explicitly authorized by Brian, November23. Ordinary
  * negotiated trades retain their acceptance/two-confirmation workflow. */
 export async function giveInventoryCard(
@@ -345,6 +379,21 @@ export async function giveInventoryCard(
         await new Promise((resolve) => setTimeout(resolve, 10 * 2 ** attempt));
         continue;
       }
+      if (rejectedStockWrite(error)) {
+        // Reacquire the gate in a fresh snapshot. Earlier success wins; otherwise
+        // persist the refusal so a delayed retry cannot transfer stock later.
+        const requestHash = handoffHash(input);
+        const previous = await db.$transaction(async tx => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor.userId + ":" + input.requestId}, 231123))`;
+          const access = await actorFor(tx, actor);
+          const saved = await previousHandoff(tx, actor, input.requestId, requestHash, access);
+          if (saved) return saved;
+          await tx.cardHandoffRejection.create({ data: { actorUserId: actor.userId, requestId: input.requestId, requestHash } });
+          return null;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+        if (previous) return previous;
+        throw new HandoffError(stockRejectionMessage, 409, true);
+      }
       throw error;
     }
 }
@@ -361,34 +410,13 @@ export async function giveInventoryCardInTransaction(
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor.userId + ":" + input.requestId}, 231123))`;
   await tx.$queryRaw`SELECT id FROM "User" WHERE id=${actor.userId} FOR SHARE`;
   const access = await actorFor(tx, actor);
-  const replay = await tx.cardHandoff.findUnique({
-    where: {
-      actorUserId_requestId: {
-        actorUserId: actor.userId,
-        requestId: input.requestId,
-      },
-    },
-  });
-  if (replay) {
-    if (replay.requestHash !== requestHash)
-      throw new HandoffError(
-        "This confirmation was already used for a different handoff. Open a new one.",
-      );
-    if (!access.admin && replay.fromPlayerId !== access.user.playerId)
-      throw new HandoffError("This handoff is unavailable.");
-    return {
-      id: replay.id,
-      recipientName: replay.recipientName,
-      quantity: replay.quantity,
-      internal: Boolean(replay.toPlayerId),
-      replay: true,
-    };
-  }
+  const previous = await previousHandoff(tx, actor, input.requestId, requestHash, access);
+  if (previous) return previous;
   // Deck stock is never changed by this workflow, so no deck-owner lock is
   // needed. Recheck the fresh location after taking the shared stock lock.
   await tx.$queryRaw`SELECT id FROM "InventoryItem" WHERE id=${input.inventoryItemId} FOR UPDATE`;
-  const source = await tx.inventoryItem.findUnique({
-    where: { id: input.inventoryItemId },
+  const source = await tx.inventoryItem.findFirst({
+    where: { id: input.inventoryItemId, ...ordinaryTradeStock },
     include: {
       location: true,
       currentOwner: true,
@@ -450,11 +478,11 @@ export async function giveInventoryCardInTransaction(
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${toPlayerId}, 231124))`;
     const location = await ensureDefaultLocation(tx, toPlayerId);
     await lockInventoryDestinations(tx, [location.id]);
-    const fresh = await tx.inventoryLocation.findUniqueOrThrow({
-      where: { id: location.id },
+    const fresh = await tx.inventoryLocation.findFirst({
+      where: { id: location.id, ...ordinaryStockLocation },
     });
     if (
-      !fresh.active ||
+      !fresh?.active ||
       fresh.kind !== "NORMAL" ||
       fresh.systemManaged ||
       fresh.ownerPlayerId !== toPlayerId ||

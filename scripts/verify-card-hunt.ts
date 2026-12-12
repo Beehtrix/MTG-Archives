@@ -99,7 +99,24 @@ async function main() {
       const lands = await seedBasicLandHuntFixture(tx, {
         userId: f.user.id, ownerId: f.user.playerId!, locationId: f.locations[0].id, tag: randomUUID(),
       });
+      const front = "Bonecrusher Giant " + randomUUID();
+      const back = "Stomp " + randomUUID();
+      const split = await tx.card.create({data: {name: front + " // " + back, setCode: "eld", collectorNumber: "115",
+        rarity: "rare", typeLine: "Creature", scryfallId: randomUUID(), oracleId: randomUUID()}});
+      const splitItem = await tx.inventoryItem.create({data: {currentOwnerId: f.user.playerId!, cardId: split.id,
+        quantity: 2, locationId: f.locations[0].id, condition: "NM", language: "EN", foilStatus: "NONFOIL"}});
       const baseline = await cardHuntSnapshot(tx);
+      for (const name of [front.toUpperCase(), back, split.name]) {
+        const hunt = await buildCardHunt(tx, f.user, {text: "2 " + name + " (ELD) 115"});
+        assert.equal(hunt.planned, 2);
+        assert.equal(hunt.boxes[0].picks[0].inventoryItemId, splitItem.id);
+        assert.equal(hunt.boxes[0].picks[0].alternatePrinting, false);
+      }
+      const aliases = await buildCardHunt(tx, f.user, {text: "2 " + front + "\n2 " + back});
+      assert.equal(aliases.planned, 2);
+      assert.equal(aliases.shortage, 2);
+      assert.equal((await buildCardHunt(tx, f.user, {text: "1 Bonecrusher"})).planned, 0);
+      assert.equal((await buildCardHunt(tx, f.peerUser, {text: "1 " + front})).planned, 0);
       const preferred = await buildCardHunt(tx, f.user, {deckId: f.deck.id, finish: "FOIL"});
       assert.equal(preferred.boxes.length, 3); assert.equal(preferred.planned, 3);
       assert.equal(preferred.alreadyInDeck, 1); assert.equal(preferred.shortage, 0);

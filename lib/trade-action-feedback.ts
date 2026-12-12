@@ -6,6 +6,8 @@ import type { TradeProposalActionState } from "./trade-proposal";
 // programming and framework errors retain their normal error boundary.
 const expectedMessages = new Set([
   "This trade is not awaiting physical confirmation.",
+  "The recipient's Unassigned location is unavailable.",
+  "Only a participant can finish an exchange that both people confirmed.",
   "You have already confirmed this physical exchange.",
   "This physical exchange was already confirmed or is no longer awaiting confirmation.",
   "Choose a destination location for the incoming cards.",

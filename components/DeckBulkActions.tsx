@@ -1,5 +1,7 @@
 "use client";
 
+import { formatMoney } from "@/lib/format-money";
+
 import { useMemo, useState } from "react";
 import { DeckSection } from "@prisma/client";
 import { SetSymbol } from "@/components/mtg/CardSymbols";
@@ -336,7 +338,7 @@ function PrintingSummary({
           rarity={printing.rarity}
         />
         #{printing.collectorNumber} ·{" "}
-        {printing.priceUsd == null ? "—" : `$${printing.priceUsd.toFixed(2)}`}
+        {formatMoney(printing.priceUsd)}
       </div>
     </div>
   );

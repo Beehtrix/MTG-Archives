@@ -34,15 +34,11 @@ test("inventory control query updates preserve scroll position", () => {
   );
 });
 
-test("quick inventory search uses client navigation without scroll reset", () => {
-  assert.match(quickSearch, /useRouter/);
-  assert.match(quickSearch, /INVENTORY_SCROLL_STORAGE_KEY/);
-  assert.match(quickSearch, /window\.sessionStorage\.setItem/);
-  assert.match(
-    quickSearch,
-    /router\.replace\(buildUrl\(nextCardName\), \{ scroll: false \}\)/,
-  );
-  assert.doesNotMatch(quickSearch, /window\.location\.assign/);
+test("quick inventory search saves scroll and preserves workspace history on document navigation", () => {
+  assert.match(quickSearch, /window\.sessionStorage\.setItem\(\s*INVENTORY_SCROLL_STORAGE_KEY/);
+  assert.match(quickSearch, /const href = buildUrl\(nextCardName\)/);
+  assert.match(quickSearch, /if \(workspace\) window\.location\.assign\(href\)/);
+  assert.match(quickSearch, /else window\.location\.replace\(href\)/);
 });
 
 test("advanced inventory search preserves scroll and expanded state on submit", () => {

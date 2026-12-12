@@ -1,3 +1,5 @@
+import { AdminAccountForm } from "@/components/AdminAccountForm";
+import { ensureOwnerForUser, updateAdminAccount } from "@/lib/admin-account-update";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { AcquisitionRerunControl } from "@/components/AcquisitionRerunControl";
 export const dynamic = "force-dynamic";
@@ -29,32 +31,6 @@ async function refresh() {
   await requireAdminMode();
   revalidatePath("/admin");
 }
-function slugify(value: string) {
-  return (
-    value
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "user"
-  );
-}
-
-async function ensureOwnerForUser(
-  displayName: string,
-  existingPlayerId?: string | null,
-) {
-  if (existingPlayerId) return existingPlayerId;
-  const base = slugify(displayName);
-  let name = base;
-  let suffix = 1;
-  while (await prisma.player.findUnique({ where: { name } }))
-    name = `${base}-${suffix++}`;
-  const player = await prisma.player.create({
-    data: { name, displayName, active: true },
-  });
-  return player.id;
-}
-
 export default async function Page({
   searchParams,
 }: {
@@ -269,7 +245,7 @@ export default async function Page({
                     fd.get("displayName") || username,
                   ).trim();
                   const passwordHash = await hashPassword(password);
-                  const playerId = await ensureOwnerForUser(displayName);
+                  const playerId = await ensureOwnerForUser(prisma, displayName);
                   await prisma.user.create({
                     data: {
                       username,
@@ -438,73 +414,21 @@ export default async function Page({
                       >
                         Account
                       </summary>
-                      <form
-                        action={async (fd) => {
+                      <AdminAccountForm
+                        action={async (_previous, fd) => {
                           "use server";
-                          await requireAdminMode();
-                          const displayName = String(
-                            fd.get("displayName") || fd.get("username"),
-                          ).trim();
-                          const username = String(fd.get("username")).trim();
-                          if (!username)
-                            throw new Error("Username is required.");
-                          const email =
-                            String(fd.get("email") || "")
-                              .trim()
-                              .toLowerCase() || null;
-                          const duplicateFilters: Prisma.UserWhereInput[] = [
-                            {
-                              username: {
-                                equals: username,
-                                mode: "insensitive",
-                              },
-                            },
-                          ];
-                          if (email) {
-                            duplicateFilters.push({
-                              email: { equals: email, mode: "insensitive" },
-                            });
-                          }
-                          const duplicateUser = await prisma.user.findFirst({
-                            where: {
-                              id: { not: u.id },
-                              OR: duplicateFilters,
-                            },
+                          const actor = await requireAdminMode();
+                          const result = await updateAdminAccount(prisma, actor.id, u.id, {
+                            username: String(fd.get("username") ?? "").trim(),
+                            displayName: String(fd.get("displayName") || fd.get("username") || "").trim(),
+                            email: String(fd.get("email") || "").trim().toLowerCase() || null,
+                            role: fd.get("role") === "ADMIN" ? UserRole.ADMIN : UserRole.PLAYER,
+                            isActive: fd.get("isActive") === "on",
+                            forcePasswordChange: fd.get("forcePasswordChange") === "on",
                           });
-                          if (duplicateUser) {
-                            throw new Error(
-                              "A user with that username or email already exists.",
-                            );
-                          }
-                          const playerId = await ensureOwnerForUser(
-                            displayName,
-                            u.playerId,
-                          );
-                          await prisma.user.update({
-                            where: { id: u.id },
-                            data: {
-                              username,
-                              email,
-                              displayName,
-                              role:
-                                String(fd.get("role")) === "ADMIN"
-                                  ? UserRole.ADMIN
-                                  : UserRole.PLAYER,
-                              playerId,
-                              forcePasswordChange:
-                                fd.get("forcePasswordChange") === "on",
-                              isActive: fd.get("isActive") === "on",
-                              authSessions: { deleteMany: {} },
-                            },
-                          });
-                          await prisma.player.update({
-                            where: { id: playerId },
-                            data: {
-                              displayName,
-                              active: fd.get("isActive") === "on",
-                            },
-                          });
-                          await refresh();
+                          if (result) return result;
+                          revalidatePath("/admin");
+                          return "";
                         }}
                         className="mt-3 grid gap-3 md:grid-cols-6"
                       >
@@ -563,7 +487,7 @@ export default async function Page({
                         >
                           Save User
                         </SubmitButton>
-                      </form>
+                      </AdminAccountForm>
                     </details>
                     <details>
                       <summary

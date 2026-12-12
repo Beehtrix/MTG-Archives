@@ -1,9 +1,16 @@
+import { ServerListPagination } from "@/components/ServerListPagination";
+import { listPage, listPageInfo, listPageSize } from "@/lib/list-browse";
+import { CatalogCardNameInput } from "@/components/CatalogCardNameInput";
+import {
+  type ParsedRow, buildResolverQuery, jsonSafe, parseCondition, parseLanguage,
+  recalculateBatchCounts, recordResolutionAttempt,
+} from "@/lib/import-csv-preview";
+import { CSV_MAX_MIB, csvUploadErrors } from "@/lib/import-csv-upload";
+import { importReviewPageSize, readImportReviewPage, readUnavailableImportLocations } from "@/lib/import-review-page";
+import { ViewerTime } from "@/components/ViewerTime";
 import { undoInventoryImport } from "@/lib/import-undo";
-import { commitImportBatch } from "@/lib/import-commit";
+import { commitImportBatch, ImportCommitInterrupted, ImportLocationReviewRequired, reviewImportLocations } from "@/lib/import-commit";
 export const dynamic = "force-dynamic";
-import Papa from "papaparse";
-import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { FoilStatus, InventoryLocationKind } from "@prisma/client";
@@ -15,26 +22,23 @@ import { getStorageLocations } from "@/lib/storage-summary";
 import { StorageDestinationFields } from "@/components/StorageDestinationPicker";
 import {
   findOrImportCard,
-  normalizeCollectorNumber,
-  normalizeSetCode,
   searchLocalThenScryfallCards,
   upsertScryfallCard,
 } from "@/lib/card-import";
 import { formatScryfallError, getCardByScryfallIdResult } from "@/lib/scryfall";
+import { BrowseSubmitButton } from "@/components/feedback/BrowseSubmitButton";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { ImportProgressPanel } from "@/components/ImportProgressPanel";
 import { SingleCardInventoryAdd } from "@/components/SingleCardInventoryAdd";
 import { ImportResolverDialog } from "@/components/ImportResolverDialog";
 import { InventoryExportForm } from "@/components/InventoryExportForm";
-import { calculateImportProgress } from "@/lib/import-progress";
+import { importProgressFromCounts } from "@/lib/import-progress";
 import {
-  filterImportReviewItems,
-  finalImportStatuses,
-  getImportReviewBucket,
+  importRowParseError,
   getImportReviewSummary,
   importReviewFilters,
   importableStatuses,
-  isImportItemReadyToCommit,
+  isValidImportQuantity,
   normalizeImportReviewFilter,
 } from "@/lib/import-review";
 import {
@@ -51,7 +55,6 @@ import {
   normalizeLocationSection,
   withLocationPaths,
 } from "@/lib/inventory-locations";
-import { normalizeInventoryCondition } from "@/lib/inventory-condition";
 import {
   cn,
   filterButtonClass,
@@ -62,61 +65,19 @@ import {
   filterSelectClass,
 } from "@/components/filterStyles";
 
-const aliases: Record<string, string[]> = {
-  quantity: ["quantity", "count", "qty", "copies"],
-  name: ["name", "card name"],
-  setCode: ["set", "set code", "edition"],
-  collectorNumber: ["collector number", "collector #", "number", "cn"],
-  foil: ["foil", "foil status", "finish"],
-  condition: ["condition"],
-  language: ["language", "lang"],
-  notes: ["notes", "comment", "tag", "tags"],
-  location: ["location", "location name", "storage", "storage location"],
-  section: ["section", "location section", "storage section", "position"],
-  scryfallId: ["scryfall id", "scryfallid", "scryfall_id"],
-};
-
-function safeStoredFilename(prefix: string, originalName: string) {
-  const base = path
-    .basename(originalName || "inventory-import.csv")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-");
-  return `${prefix}-${base || "inventory-import.csv"}`;
-}
-
-async function persistCsvText(
-  directory: string | undefined,
-  filename: string,
-  text: string,
-) {
-  if (!directory) return;
-  await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, filename), text, "utf8");
-}
-
-type ParsedRow = {
-  quantity: number;
-  name: string;
-  setCode?: string;
-  collectorNumber?: string;
-  foilRaw?: string;
-  foilStatus: FoilStatus;
-  condition: string;
-  language: string;
-  notes?: string;
-  locationName?: string;
-  locationSection?: string;
-  scryfallId?: string;
-  warning?: string;
-  error?: string;
-};
-
 type SearchParams = {
+  page?: string;
+  pageSize?: string;
   view?: string;
   batchId?: string;
   resolveItemId?: string;
   resolverQ?: string;
   status?: string;
   q?: string;
+  locationReview?: string;
+  commitInterrupted?: string;
+  fallbackRows?: string;
+  uploadError?: string;
   singleCardAdded?: string;
   alreadyAdded?: string;
   addedItem?: string;
@@ -126,109 +87,6 @@ type SearchParams = {
   locationId?: string | string[];
 };
 
-function norm(value: string) {
-  return value.trim().toLowerCase();
-}
-function getCell(row: Record<string, string>, key: keyof typeof aliases) {
-  const wanted = aliases[key];
-  const found = Object.entries(row).find(([header]) =>
-    wanted.includes(norm(header)),
-  );
-  return found ? String(found[1] ?? "").trim() : "";
-}
-function parseFoil(value: string) {
-  const v = norm(value);
-  if (
-    !v ||
-    [
-      "nonfoil",
-      "non-foil",
-      "regular",
-      "normal",
-      "false",
-      "no",
-      "n",
-      "0",
-    ].includes(v)
-  )
-    return { status: FoilStatus.NONFOIL, warning: "" };
-  if (["foil", "foiled", "true", "yes", "y", "1"].includes(v))
-    return { status: FoilStatus.FOIL, warning: "" };
-  if (["etched", "etched foil", "foil etched"].includes(v))
-    return { status: FoilStatus.ETCHED, warning: "" };
-  return {
-    status: FoilStatus.NONFOIL,
-    warning: `Invalid foil value "${value}"; defaulted to NONFOIL.`,
-  };
-}
-function parseCondition(value: string) {
-  return normalizeInventoryCondition(value);
-}
-function parseLanguage(value: string) {
-  const v = norm(value);
-  if (!v) return "EN";
-  const map: Record<string, string> = {
-    en: "EN",
-    english: "EN",
-    ja: "JA",
-    japanese: "JA",
-    de: "DE",
-    german: "DE",
-    fr: "FR",
-    french: "FR",
-    es: "ES",
-    spanish: "ES",
-    it: "IT",
-    italian: "IT",
-    pt: "PT",
-    portuguese: "PT",
-    ru: "RU",
-    russian: "RU",
-    ko: "KO",
-    korean: "KO",
-    zhs: "ZHS",
-    "simplified chinese": "ZHS",
-    zht: "ZHT",
-    "traditional chinese": "ZHT",
-  };
-  return map[v] ?? value.trim().toUpperCase();
-}
-function parseRow(row: Record<string, string>, rowNumber: number): ParsedRow {
-  const quantityRaw = getCell(row, "quantity");
-  const quantity = Number(quantityRaw || "0");
-  const name = getCell(row, "name")
-    .replace(/[‘’]/g, "'")
-    .replace(/[–—]/g, "-")
-    .replace(/\s+/g, " ")
-    .trim();
-  const foilRaw = getCell(row, "foil");
-  const foil = parseFoil(foilRaw);
-  const condition = parseCondition(getCell(row, "condition"));
-  const language = parseLanguage(getCell(row, "language"));
-  const errors = [];
-  if (!Number.isInteger(quantity) || quantity <= 0)
-    errors.push("Quantity must be a positive integer.");
-  if (!name) errors.push("Name is required.");
-  return {
-    quantity,
-    name,
-    setCode: normalizeSetCode(getCell(row, "setCode")),
-    collectorNumber: normalizeCollectorNumber(getCell(row, "collectorNumber")),
-    foilRaw,
-    foilStatus: foil.status,
-    condition,
-    language,
-    notes: getCell(row, "notes") || undefined,
-    locationName: getCell(row, "location") || undefined,
-    locationSection: getCell(row, "section") || undefined,
-    scryfallId: getCell(row, "scryfallId") || undefined,
-    warning: foil.warning || undefined,
-    error: errors.length ? `Row ${rowNumber}: ${errors.join(" ")}` : undefined,
-  };
-}
-function jsonSafe<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value));
-}
 function cardImage(
   card?: { imageUri?: string | null; imageUris?: unknown } | null,
 ) {
@@ -252,19 +110,11 @@ function statusBadgeClass(status: string) {
     return "bg-[var(--app-surface-2)] text-[var(--app-text)] border-zinc-600";
   return "bg-red-950/70 text-red-200 border-red-800";
 }
-function buildResolverQuery(parsed: ParsedRow, override?: string) {
-  const q = override?.trim();
-  if (q) return q;
-  if (parsed.setCode && parsed.collectorNumber)
-    return `set:${parsed.setCode} cn:${parsed.collectorNumber}`;
-  if (parsed.setCode && parsed.name)
-    return `!"${parsed.name}" set:${parsed.setCode}`;
-  return parsed.name || "";
-}
 function buildImportReviewUrl(
   batchId: string,
   options: {
     status?: string;
+    page?: number;
     q?: string;
     resolveItemId?: string | null;
     resolverQ?: string | null;
@@ -274,6 +124,7 @@ function buildImportReviewUrl(
   if (options.status && options.status !== "all")
     query.set("status", options.status);
   if (options.q) query.set("q", options.q);
+  if (options.page && options.page > 1) query.set("page", String(options.page));
   if (options.resolveItemId) query.set("resolveItemId", options.resolveItemId);
   if (options.resolverQ) query.set("resolverQ", options.resolverQ);
   return `/imports?${query.toString()}`;
@@ -282,71 +133,11 @@ function buildImportReviewUrl(
 function getReturnReviewOptions(fd: FormData) {
   return {
     status: String(fd.get("returnStatus") || ""),
+    page: Number(fd.get("returnPage") || 1),
     q: String(fd.get("returnQ") || ""),
   };
 }
 
-async function recalculateBatchCounts(batchId: string) {
-  const items = await prisma.importBatchItem.findMany({
-    where: { importBatchId: batchId },
-  });
-  const matchedRows = items.filter((item) =>
-    finalImportStatuses.includes(item.status),
-  ).length;
-  const skippedRows = items.filter((item) => item.status === "skipped").length;
-  const warningRows = items.filter((item) =>
-    Boolean(
-      item.message?.toLowerCase().includes("warning") ||
-      (item.parsedRowJson as ParsedRow).warning,
-    ),
-  ).length;
-  const errorRows = items.filter(
-    (item) =>
-      item.status === "unmatched" ||
-      item.status === "ambiguous" ||
-      item.status === "error",
-  ).length;
-  await prisma.importBatch.update({
-    where: { id: batchId },
-    data: { matchedRows, skippedRows, warningRows, errorRows },
-  });
-}
-
-async function recordResolutionAttempt(
-  item: {
-    id: string;
-    status: string;
-    message: string | null;
-    parsedRowJson: unknown;
-  },
-  mode: string,
-  nextStatus: string,
-  method: string,
-  confidence: string,
-  queryUsed: string | null,
-  message: string,
-  cardId?: string | null,
-  scryfallId?: string | null,
-  candidates?: unknown,
-  error?: unknown,
-) {
-  await prisma.importResolutionAttempt.create({
-    data: {
-      importBatchItemId: item.id,
-      mode,
-      previousStatus: item.status,
-      newStatus: nextStatus,
-      resolutionMethod: method,
-      confidence,
-      queryUsed,
-      message,
-      matchedCardPrintingId: cardId ?? null,
-      matchedScryfallId: scryfallId ?? null,
-      candidatesJson: candidates ? jsonSafe(candidates) : undefined,
-      errorJson: error ? jsonSafe(error) : undefined,
-    },
-  });
-}
 function resolutionMethodFromMessage(message?: string) {
   const m = message?.toLowerCase() || "";
   if (m.includes("scryfall id")) return "scryfall_id";
@@ -379,6 +170,7 @@ async function retryOneImportItem(
   mode: "normal_retry" | "deep_resolve",
 ) {
   const parsedRow = item.parsedRowJson as ParsedRow;
+  if (importRowParseError(parsedRow)) return;
   const queryUsed = buildResolverQuery(parsedRow);
   try {
     const match = await findOrImportCard(parsedRow);
@@ -452,6 +244,8 @@ export default async function ImportsPage({
 }) {
   const user = await requireAuth();
   const params = await searchParams;
+  const uploadError = params.uploadError && Object.hasOwn(csvUploadErrors, params.uploadError)
+    ? csvUploadErrors[params.uploadError as keyof typeof csvUploadErrors] : null;
   if (!params.view && !params.batchId && params.exportTools !== "1" && params.singleCardAdded !== "1") {
     redirect("/imports/batches");
   }
@@ -466,115 +260,6 @@ export default async function ImportsPage({
     orderBy: { displayName: "asc" },
   });
   const defaultPlayer = userWithPlayer?.player ?? players[0];
-
-  async function previewImport(fd: FormData) {
-    "use server";
-    const actionUser = await requireAuth();
-    const actionUserWithPlayer = await prisma.user.findUnique({
-      where: { id: actionUser.id },
-      include: { player: true },
-    });
-    const actionScope = await getAccessScope(
-      actionUserWithPlayer ?? actionUser,
-    );
-    const actionIsAdmin = actionScope?.mode === "admin";
-    if (!actionIsAdmin && !actionUserWithPlayer?.playerId)
-      throw new Error(
-        "Your login is not linked to an inventory owner. Ask an admin to save your account before importing.",
-      );
-    const selectedPlayerId = actionIsAdmin
-      ? String(fd.get("selectedPlayerId") || "")
-      : String(actionUserWithPlayer!.playerId);
-    const selectedOriginalOpenerId = selectedPlayerId;
-    const file = fd.get("csvFile") as File | null;
-    const duplicateBehavior = ["add", "separate", "preview"].includes(
-      String(fd.get("duplicateBehavior")),
-    )
-      ? String(fd.get("duplicateBehavior"))
-      : "add";
-    if (!selectedPlayerId || !file)
-      throw new Error("Owner and CSV file are required.");
-    const text = await file.text();
-    const parsed = Papa.parse<Record<string, string>>(text, {
-      header: true,
-      skipEmptyLines: true,
-      transformHeader: (h) => h.trim(),
-      transform: (v) => String(v ?? "").trim(),
-    });
-    if (parsed.errors.length)
-      throw new Error(parsed.errors.map((e) => e.message).join("; "));
-
-    const rows = parsed.data;
-    const batch = await prisma.importBatch.create({
-      data: {
-        importType: `inventory_csv:${duplicateBehavior}`,
-        filename: file.name || "inventory-import.csv",
-        selectedPlayerId,
-        selectedOriginalOpenerId,
-        selectedRoundId: null,
-        status: "PREVIEW",
-        totalRows: rows.length,
-        createdByUserId: actionUser.id,
-      },
-    });
-    const storedFilename = safeStoredFilename(
-      batch.id,
-      file.name || "inventory-import.csv",
-    );
-    await Promise.all([
-      persistCsvText(process.env.UPLOADS_DATA_PATH, storedFilename, text),
-      persistCsvText(process.env.IMPORTS_DATA_PATH, storedFilename, text),
-    ]);
-    const itemsToCreate = [];
-    for (const [index, row] of rows.entries()) {
-      const rowNumber = index + 2;
-      const parsedRow = parseRow(row, rowNumber);
-      let status = "unmatched";
-      let message = parsedRow.error || "";
-      if (parsedRow.error) {
-        status = "error";
-      } else {
-        message = [
-          "Queued for automatic resolution.",
-          parsedRow.warning ? `Warning: ${parsedRow.warning}` : "",
-        ]
-          .filter(Boolean)
-          .join(" ");
-      }
-      itemsToCreate.push({
-        importBatchId: batch.id,
-        rowNumber,
-        rawRowJson: jsonSafe(row),
-        parsedRowJson: jsonSafe(parsedRow),
-        status,
-        message: message || null,
-        parsedFoilStatus: parsedRow.foilStatus,
-        parsedCondition: parsedRow.condition,
-      });
-    }
-    if (itemsToCreate.length) {
-      await prisma.importBatchItem.createMany({
-        data: itemsToCreate,
-      });
-    }
-    const { job, created } = await createOrReuseImportResolutionJob({
-      prisma,
-      importBatchId: batch.id,
-      createdByUserId: actionUser.id,
-    });
-    if (created || job.status === "QUEUED") {
-      void processImportResolutionJob({
-        prisma,
-        jobId: job.id,
-        recordAttempt: recordResolutionAttempt,
-        buildQuery: (row) => buildResolverQuery(row as ParsedRow),
-        recalculateBatchCounts,
-      });
-    }
-    await recalculateBatchCounts(batch.id);
-    revalidatePath("/imports");
-    redirect(`${buildImportReviewUrl(batch.id)}#import-review`);
-  }
 
   async function updateImportRow(fd: FormData) {
     "use server";
@@ -599,8 +284,8 @@ export default async function ImportsPage({
     )
       throw new Error("Not authorized for this import row.");
     const quantity = Number(fd.get("quantity"));
-    if (!Number.isInteger(quantity) || quantity <= 0)
-      throw new Error("Quantity must be a positive integer.");
+    if (!isValidImportQuantity(quantity))
+      throw new Error("Quantity must be a whole number between 1 and 2,147,483,647.");
     const foilStatusRaw = String(
       fd.get("foilStatus") || "NONFOIL",
     ).toUpperCase();
@@ -609,6 +294,7 @@ export default async function ImportsPage({
     const parsed = item.parsedRowJson as ParsedRow;
     const nextParsed: ParsedRow = {
       ...parsed,
+      error: parsed.name?.trim() ? undefined : `Row ${item.rowNumber}: Name is required.`,
       quantity,
       foilStatus: foilStatusRaw as FoilStatus,
       condition: parseCondition(String(fd.get("condition") || "NM")),
@@ -616,8 +302,18 @@ export default async function ImportsPage({
       notes: String(fd.get("notes") || "") || undefined,
       warning: String(fd.get("rowNote") || parsed.warning || "") || undefined,
     };
-    const nextStatus =
-      item.status === "error" && item.cardPrintingId ? "resolved" : item.status;
+    const corrected = Boolean(importRowParseError(parsed)) && !nextParsed.error;
+    let nextStatus = item.status;
+    let message = nextParsed.warning ? `Warning: ${nextParsed.warning}` : item.message;
+    if (nextStatus !== "skipped" && nextStatus !== "imported") {
+      if (nextParsed.error) {
+        nextStatus = "error";
+        message = nextParsed.error;
+      } else if (corrected) {
+        nextStatus = item.cardPrintingId ? "resolved" : "unmatched";
+        message = item.cardPrintingId ? "Row corrected." : "Row corrected. Ready for matching.";
+      }
+    }
     await prisma.importBatchItem.update({
       where: { id: item.id },
       data: {
@@ -625,9 +321,7 @@ export default async function ImportsPage({
         parsedFoilStatus: nextParsed.foilStatus,
         parsedCondition: nextParsed.condition,
         status: nextStatus,
-        message: nextParsed.warning
-          ? `Warning: ${nextParsed.warning}`
-          : item.message,
+        message,
       },
     });
     await recalculateBatchCounts(item.importBatchId);
@@ -664,6 +358,11 @@ export default async function ImportsPage({
       item.importBatch.selectedPlayerId !== actionUserWithPlayer?.playerId
     )
       throw new Error("Not authorized for this import row.");
+    if (importRowParseError(item.parsedRowJson)) {
+      redirect(buildImportReviewUrl(item.importBatchId, {
+        ...getReturnReviewOptions(fd), resolveItemId: item.id,
+      }));
+    }
     let card = await prisma.card.findUnique({ where: { scryfallId } });
     if (!card) {
       const cardResult = await getCardByScryfallIdResult(scryfallId);
@@ -713,8 +412,9 @@ export default async function ImportsPage({
     )
       throw new Error("Not authorized for this import row.");
     const unskip = fd.get("unskip") === "true";
+    const parseError = importRowParseError(item.parsedRowJson);
     const nextStatus = unskip
-      ? item.cardPrintingId
+      ? parseError ? "error" : item.cardPrintingId
         ? "resolved"
         : "unmatched"
       : "skipped";
@@ -723,7 +423,7 @@ export default async function ImportsPage({
       data: {
         status: nextStatus,
         message: unskip
-          ? "Row restored for review."
+          ? parseError ?? "Row restored for review."
           : "Row skipped by reviewer.",
       },
     });
@@ -993,94 +693,110 @@ export default async function ImportsPage({
     );
     const actionIsAdmin = actionScope?.mode === "admin";
     const batchId = String(fd.get("batchId"));
-    await commitImportBatch(prisma, {
-      batchId,
-      actingUserId: actionUser.id,
-      playerId: actionUserWithPlayer?.playerId,
-      isAdmin: actionIsAdmin,
-      destinationLocationId: String(fd.get("destinationLocationId") || ""),
-      destinationLocationSection: String(
-        fd.get("destinationLocationSection") || "",
-      ),
-    });
+    const url = buildImportReviewUrl(batchId, getReturnReviewOptions(fd));
+    let fallbackRows: number;
+    try {
+      const result = await commitImportBatch(prisma, {
+        reviewedCommittedRows: fd.has("reviewedCommittedRows") ? Number(fd.get("reviewedCommittedRows")) : undefined,
+        fallbackConfirmation: String(fd.get("fallbackConfirmation") || ""),
+        batchId,
+        actingUserId: actionUser.id,
+        playerId: actionUserWithPlayer?.playerId,
+        isAdmin: actionIsAdmin,
+        destinationLocationId: String(fd.get("destinationLocationId") || ""),
+        destinationLocationSection: String(
+          fd.get("destinationLocationSection") || "",
+        ),
+      });
+      fallbackRows = result.fallbackRows;
+    } catch (error) {
+      if (error instanceof ImportCommitInterrupted) {
+        console.error("CSV commit interrupted", error);
+        revalidatePath("/inventory");
+        revalidatePath("/imports");
+        redirect(url + "&commitInterrupted=1");
+      }
+      if (!(error instanceof ImportLocationReviewRequired)) throw error;
+      revalidatePath("/inventory");
+      revalidatePath("/imports");
+      redirect(`${url}&locationReview=1`);
+    }
     revalidatePath("/imports");
     revalidatePath("/inventory");
-    redirect(buildImportReviewUrl(batchId, getReturnReviewOptions(fd)));
+    redirect(fallbackRows ? `${url}&fallbackRows=${fallbackRows}` : url);
   }
 
-  const selectedBatch = params.batchId
-    ? await prisma.importBatch.findUnique({
-        where: { id: params.batchId },
-        include: {
-          selectedPlayer: true,
-          resolutionJobs: {
-            orderBy: { createdAt: "desc" },
-            take: 1,
-          },
-          items: {
-            include: {
-              cardPrinting: true,
-              resolutionAttempts: {
-                orderBy: { attemptedAt: "desc" },
-                take: 10,
-              },
-            },
-            orderBy: { rowNumber: "asc" },
-          },
-        },
-      })
-    : null;
-  if (
-    selectedBatch &&
-    !isAdmin &&
-    selectedBatch.selectedPlayerId !== userWithPlayer?.playerId
-  )
-    redirect("/imports");
+  const activeReviewFilter = normalizeImportReviewFilter(params.status);
+  const reviewSearch = String(params.q || "").trim();
+  const batchId = params.batchId;
+  const selection = batchId ? await prisma.$transaction(async tx => {
+    const batch = await tx.importBatch.findUnique({where: {id: batchId}, include: {
+      selectedPlayer: true, resolutionJobs: {orderBy: {createdAt: "desc"}, take: 1},
+    }});
+    if (!batch) return null;
+    if (!isAdmin && batch.selectedPlayerId !== userWithPlayer?.playerId) redirect("/imports");
+    const review = await readImportReviewPage(tx, batch.id, activeReviewFilter, reviewSearch,
+      Number(params.page || 1), params.resolveItemId);
+    return {batch, review};
+  }, {isolationLevel: "RepeatableRead", timeout: 30_000}) : null;
+  const selectedBatch = selection?.batch;
+  const review = selection?.review;
+  const workspaceView = selectedBatch
+    ? "review"
+    : params.exportTools === "1"
+      ? "export"
+      : params.singleCardAdded === "1"
+        ? "add"
+        : ["add", "export", "history"].includes(params.view ?? "")
+          ? params.view!
+          : "csv";
   const historyWhere = isAdmin
     ? {}
     : { selectedPlayerId: userWithPlayer?.playerId ?? "__none__" };
-  const history = await prisma.importBatch.findMany({
+  const viewingHistory = workspaceView === "history";
+  const showHistory = viewingHistory || workspaceView === "csv";
+  const historySize = listPageSize(params.pageSize, user.listPageSize ?? 25);
+  const historyPage = listPageInfo(viewingHistory ? await prisma.importBatch.count({ where: historyWhere }) : 0,
+    listPage(params.page), historySize);
+  const history = showHistory ? await prisma.importBatch.findMany({
     where: historyWhere,
     include: {
       selectedPlayer: true,
-      items: { select: { status: true } },
+      _count: { select: { items: { where: {status: {in: ["resolved", "manually_resolved", "changed"]}} } } },
     },
-    orderBy: { createdAt: "desc" },
-    take: 25,
-  });
-  const latestImportedBatch = history.find((batch) =>
-    ["IMPORTED", "imported"].includes(batch.status),
-  );
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: viewingHistory ? (historyPage.page - 1) * historySize : 0,
+    take: viewingHistory ? historySize : 25,
+  }) : [];
+  const latestImportedBatch = isAdmin && viewingHistory ? await prisma.importBatch.findFirst({
+    where: { ...historyWhere, status: { in: ["IMPORTED", "imported"] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { id: true, filename: true },
+  }) : null;
 
-  const selectedItems = selectedBatch?.items ?? [];
-  const activeReviewFilter = normalizeImportReviewFilter(params.status);
-  const reviewSearch = String(params.q || "").trim();
-  const filteredItems = filterImportReviewItems(
-    selectedItems,
-    activeReviewFilter,
-    reviewSearch,
-  );
+  const filteredItems = review?.items ?? [];
+  const reviewPage = review?.pagination.page ?? 1;
   const manualDefaultLocation = userWithPlayer?.playerId
     ? await ensureDefaultLocation(prisma, userWithPlayer.playerId)
     : null;
-  const manualLocations = userWithPlayer?.playerId
-    ? (await getLocationsForOwner(prisma, userWithPlayer.playerId)).filter(
+  const manualOwnerId = workspaceView === "add" ? userWithPlayer?.playerId : null;
+  const manualLocations = manualOwnerId
+    ? (await getLocationsForOwner(prisma, manualOwnerId)).filter(
         (location) =>
           location.active &&
           location.kind === InventoryLocationKind.NORMAL &&
           !location.systemManaged,
       )
     : [];
-  const manualSectionSuggestions = userWithPlayer?.playerId
+  const manualSectionSuggestions = manualOwnerId
     ? (
-        await prisma.inventoryItem.findMany({
+        await prisma.inventoryItem.groupBy({
+          by: ["locationSection"],
           where: {
-            currentOwnerId: userWithPlayer.playerId,
+            currentOwnerId: manualOwnerId,
             locationSection: { not: null },
             quantity: { gt: 0 },
           },
-          select: { locationSection: true },
-          distinct: ["locationSection"],
           orderBy: { locationSection: "asc" },
         })
       ).flatMap((item) => (item.locationSection ? [item.locationSection] : []))
@@ -1090,7 +806,7 @@ export default async function ImportsPage({
     : userWithPlayer?.playerId
       ? [userWithPlayer.playerId]
       : [];
-  const exportLocationRows = exportOwnerIds.length
+  const exportLocationRows = workspaceView === "export" && exportOwnerIds.length
     ? await prisma.inventoryLocation.findMany({
         where: {
           ownerPlayerId: { in: exportOwnerIds },
@@ -1138,21 +854,27 @@ export default async function ImportsPage({
           !location.systemManaged,
       )
     : [];
+  const locationReview = reviewImportLocations(
+    selectedBatch ? await readUnavailableImportLocations(prisma, selectedBatch.id, locationsForSelectedOwner) : [],
+    locationsForSelectedOwner,
+  );
+  const unavailableNames = [...new Set(locationReview.missing.values())];
+  const listedNames = unavailableNames.slice(0, 5).join(", ");
+  const otherNames = unavailableNames.length > 5 ? ` and ${unavailableNames.length - 5} more` : "";
   const selectedOwnerSectionSuggestions = selectedBatch
     ? (
-        await prisma.inventoryItem.findMany({
+        await prisma.inventoryItem.groupBy({
+          by: ["locationSection"],
           where: {
             currentOwnerId: selectedBatch.selectedPlayerId,
             locationSection: { not: null },
             quantity: { gt: 0 },
           },
-          select: { locationSection: true },
-          distinct: ["locationSection"],
           orderBy: { locationSection: "asc" },
         })
       ).flatMap((item) => (item.locationSection ? [item.locationSection] : []))
     : [];
-  const summary = getImportReviewSummary(selectedItems);
+  const summary = review?.summary ?? getImportReviewSummary([]);
   const importStorageLocations = await getStorageLocations(
     prisma,
     locationsForSelectedOwner,
@@ -1161,26 +883,10 @@ export default async function ImportsPage({
     prisma,
     manualLocations,
   );
-  const filterCounts = {
-    all: selectedItems.length,
-    resolved: filterImportReviewItems(selectedItems, "resolved").length,
-    "needs-review": filterImportReviewItems(selectedItems, "needs-review")
-      .length,
-    unresolved: filterImportReviewItems(selectedItems, "unresolved").length,
-    failed: filterImportReviewItems(selectedItems, "failed").length,
-    skipped: filterImportReviewItems(selectedItems, "skipped").length,
-    committed: filterImportReviewItems(selectedItems, "committed").length,
-  };
-  const unresolvedCount =
-    summary.needsReview + summary.unresolved + summary.failed;
-  const firstProblemItem = selectedItems.find((item) =>
-    ["needs-review", "unresolved", "failed"].includes(
-      getImportReviewBucket(item),
-    ),
-  );
-  const resolverItem = params.resolveItemId
-    ? selectedItems.find((item) => item.id === params.resolveItemId)
-    : null;
+  const filterCounts = review?.filterCounts;
+  const unresolvedCount = summary.needsReview + summary.unresolved + summary.failed;
+  const firstProblemItem = review?.firstProblemItem;
+  const resolverItem = review?.resolverItem;
   const resolverParsed = resolverItem?.parsedRowJson as ParsedRow | undefined;
   const resolverQuery = resolverParsed
     ? buildResolverQuery(resolverParsed, params.resolverQ)
@@ -1190,7 +896,7 @@ export default async function ImportsPage({
       ? await searchLocalThenScryfallCards(resolverQuery)
       : { cards: [], message: "" };
   const resolverResults = resolverSearch.cards;
-  const maintenanceSummary = isAdmin
+  const maintenanceSummary = workspaceView === "history" && isAdmin
     ? {
         previewFailed: await prisma.importBatch.count({
           where: {
@@ -1216,43 +922,9 @@ export default async function ImportsPage({
         }),
       }
     : null;
-  const undoPreview = selectedBatch
-    ? {
-        totalItems: selectedItems.length,
-        legacySourceRecords: selectedItems.filter((item) =>
-          Boolean(item.pullId),
-        ).length,
-        inventoryDeletes: selectedItems.filter(
-          (item) =>
-            item.status === "imported" &&
-            item.createdNewInventoryItem &&
-            item.beforeQuantity === 0 &&
-            item.inventoryItemId,
-        ).length,
-        quantityReductions: selectedItems.filter(
-          (item) =>
-            item.status === "imported" &&
-            item.updatedExistingInventoryItem &&
-            item.inventoryItemId,
-        ).length,
-        cannotUndo: selectedItems.filter(
-          (item) =>
-            item.status === "imported" &&
-            (Boolean(item.pullId) ||
-              !item.quantityImported ||
-              item.beforeQuantity === null ||
-              item.beforeQuantity === undefined ||
-              item.afterQuantity === null ||
-              item.afterQuantity === undefined),
-        ).length,
-      }
-    : null;
-  const selectedProgress = selectedBatch
-    ? calculateImportProgress({
-        batchStatus: selectedBatch.status,
-        itemStatuses: selectedItems.map((item) => item.status),
-      })
-    : null;
+  const undoPreview = review?.undoPreview;
+  const selectedProgress = selectedBatch && review
+    ? importProgressFromCounts(selectedBatch.status, review.statusCounts) : null;
   const selectedResolutionJob = selectedBatch?.resolutionJobs?.[0] ?? null;
   const selectedResolutionJobSnapshot = serializeImportResolutionJob(
     selectedResolutionJob,
@@ -1278,15 +950,6 @@ export default async function ImportsPage({
     ? `/inventory?locationId=${defaultDestinationLocation.id}`
     : "/inventory";
 
-  const workspaceView = selectedBatch
-    ? "review"
-    : params.exportTools === "1"
-      ? "export"
-      : params.singleCardAdded === "1"
-        ? "add"
-        : ["add", "export", "history"].includes(params.view ?? "")
-          ? params.view!
-          : "csv";
   const addedItem = workspaceView === "add" && params.singleCardAdded === "1" && params.addedItem && user.playerId
     ? await prisma.inventoryItem.findFirst({
         where: { id: params.addedItem, currentOwnerId: user.playerId },
@@ -1301,12 +964,7 @@ export default async function ImportsPage({
     if (addedItem.locationSection) addedFilter.set("locationSection", addedItem.locationSection);
     addedFilter.set("locationSectionMatch", addedItem.locationSection ? "exact" : "empty");
   }
-  const readyCopyCount = selectedItems
-    .filter(isImportItemReadyToCommit)
-    .reduce(
-      (sum, item) => sum + Number((item.parsedRowJson as ParsedRow).quantity),
-      0,
-    );
+  const readyCopyCount = review?.readyCopyCount ?? 0;
   const duplicatePolicy = selectedBatch?.importType.split(":")[1] || "add";
   const duplicateLabel =
     duplicatePolicy === "preview"
@@ -1396,8 +1054,10 @@ export default async function ImportsPage({
                   : "Importing into your inventory"}
             </span>
           </div>
+          {uploadError && <p role="alert">{uploadError}</p>}
           <form
-            action={previewImport}
+            action="/api/imports/preview"
+            method="post"
             className="grid gap-3 lg:grid-cols-[minmax(180px,0.8fr)_minmax(220px,1fr)_minmax(220px,1.1fr)_auto] lg:items-end"
             encType="multipart/form-data"
           >
@@ -1443,7 +1103,7 @@ export default async function ImportsPage({
               </select>
             </label>
             <label className={filterFieldClass}>
-              CSV file
+              CSV file (up to {CSV_MAX_MIB} MiB)
               <input
                 name="csvFile"
                 type="file"
@@ -1453,12 +1113,12 @@ export default async function ImportsPage({
               />
             </label>
             <a className="text-sm underline lg:row-start-2" href="/api/imports/sample">Download sample CSV</a>
-            <SubmitButton
-              pendingLabel="Identifying cards…"
+            <BrowseSubmitButton
+              pendingLabel="Uploading CSV…"
               className={cn(filterPrimaryButtonClass, "lg:min-w-36")}
             >
               Preview Import
-            </SubmitButton>
+            </BrowseSubmitButton>
           </form>
           <div className="border-t border-[var(--app-border)] pt-3">
             <div className="mb-2 flex items-center justify-between gap-2">
@@ -1491,7 +1151,7 @@ export default async function ImportsPage({
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-[var(--app-muted)]">
-                    {batch.createdAt.toLocaleString()} -{" "}
+                    <ViewerTime value={batch.createdAt} /> -{" "}
                     {batch.selectedPlayer.displayName}
                   </div>
                   <div className="mt-1 text-xs text-[var(--app-muted)]">
@@ -1531,11 +1191,7 @@ export default async function ImportsPage({
               </thead>
               <tbody>
                 {history.map((batch) => {
-                  const manual = batch.items.filter((i) =>
-                    ["resolved", "manually_resolved", "changed"].includes(
-                      i.status,
-                    ),
-                  ).length;
+                  const manual = batch._count.items;
                   return (
                     <tr
                       key={batch.id}
@@ -1549,7 +1205,7 @@ export default async function ImportsPage({
                           {batch.filename}
                         </a>
                       </td>
-                      <td>{batch.createdAt.toLocaleString()}</td>
+                      <td><ViewerTime value={batch.createdAt} /></td>
                       <td>{batch.selectedPlayer.displayName}</td>
                       <td>{batch.totalRows}</td>
                       <td>{batch.matchedRows}</td>
@@ -1618,6 +1274,8 @@ export default async function ImportsPage({
               </tbody>
             </table>
           </div>
+          <ServerListPagination label="Import history" path="/imports" anchor="#import-history"
+            query={params} page={historyPage} rememberSize />
         </section>
       )}
 
@@ -1772,6 +1430,15 @@ export default async function ImportsPage({
           id="import-review"
           className={cn(filterPanelClass, "scroll-mt-4 space-y-4")}
         >
+          {params.commitInterrupted === "1" && (
+            <p role="alert">The import stopped. Saved rows appear under Committed. Review the remaining rows before continuing.</p>
+          )}
+          {params.locationReview === "1" && (
+            <p role="alert">Review the unavailable CSV locations and confirm the destination before committing.</p>
+          )}
+          {Number(params.fallbackRows) > 0 && (
+            <p role="status">{Number(params.fallbackRows)} CSV {Number(params.fallbackRows) === 1 ? "row used" : "rows used"} the confirmed fallback destination. Each row records where its copies went.</p>
+          )}
           <div>
             <h1 className="text-xl font-semibold">
               {selectedBatch.status === "IMPORTED"
@@ -1834,6 +1501,7 @@ export default async function ImportsPage({
           <div className="flex flex-wrap gap-2 text-sm">
             <form action={startImportResolutionJob}>
               <input type="hidden" name="batchId" value={selectedBatch.id} />
+              <input type="hidden" name="returnPage" value={reviewPage} />
               <input
                 type="hidden"
                 name="returnStatus"
@@ -1859,6 +1527,7 @@ export default async function ImportsPage({
             {selectedResolutionJob &&
             isActiveImportResolutionStatus(selectedResolutionJob.status) ? (
               <form action={cancelResolutionJobAction}>
+                <input type="hidden" name="returnPage" value={reviewPage} />
                 <input
                   type="hidden"
                   name="returnStatus"
@@ -1882,7 +1551,7 @@ export default async function ImportsPage({
               <a
                 className="border px-3 py-2"
                 href={buildImportReviewUrl(selectedBatch.id, {
-                  status: activeReviewFilter,
+                  page: reviewPage, status: activeReviewFilter,
                   q: reviewSearch,
                   resolveItemId: firstProblemItem.id,
                 })}
@@ -1972,7 +1641,7 @@ export default async function ImportsPage({
                   className="mt-1 w-full border p-2 bg-[var(--app-surface-2)]"
                 />
               </label>
-              <button className="border px-3 py-2">Search</button>
+              <BrowseSubmitButton className="border px-3 py-2" pendingLabel="Searching rows...">Search</BrowseSubmitButton>
               {reviewSearch ? (
                 <a
                   className="border px-3 py-2"
@@ -1989,7 +1658,7 @@ export default async function ImportsPage({
               aria-label="Import row status filters"
             >
               {importReviewFilters.map((filter) => {
-                const count = filterCounts[filter.key];
+                const count = (filterCounts?.[filter.key] ?? 0);
                 const active = activeReviewFilter === filter.key;
                 return (
                   <a
@@ -2018,10 +1687,9 @@ export default async function ImportsPage({
                 Needs review / unresolved only
               </a>
             </div>
-            <p className="text-sm text-[var(--app-muted)]">
-              Showing {filteredItems.length} of {selectedItems.length} parsed
-              rows.
-            </p>
+            {review && <ServerListPagination label="Import rows" path="/imports"
+              query={{batchId: selectedBatch.id, status: activeReviewFilter === "all" ? undefined : activeReviewFilter, q: reviewSearch || undefined}}
+              page={listPageInfo(review.pagination.total, review.pagination.page, importReviewPageSize)} />}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -2047,6 +1715,9 @@ export default async function ImportsPage({
               <tbody>
                 {filteredItems.map((item) => {
                   const parsed = item.parsedRowJson as ParsedRow;
+                  const parseError = ["skipped", "imported"].includes(item.status)
+                    ? null : importRowParseError(parsed);
+                  const displayStatus = parseError ? "error" : item.status;
                   const img = cardImage(item.cardPrinting);
                   const actionLabel =
                     item.status === "ambiguous"
@@ -2094,25 +1765,28 @@ export default async function ImportsPage({
                       <td>{parsed.language}</td>
                       <td>
                         {parsed.locationName || "—"}
+                        {locationReview.missing.has(item.id) && (
+                          <span className="block text-amber-300">Unavailable for this owner</span>
+                        )}
                         {parsed.locationSection
                           ? ` / ${parsed.locationSection}`
                           : ""}
                       </td>
                       <td>
                         <span
-                          className={`inline-block rounded border px-2 py-1 text-xs ${statusBadgeClass(item.status)}`}
+                          className={`inline-block rounded border px-2 py-1 text-xs ${statusBadgeClass(displayStatus)}`}
                         >
-                          {item.status}
+                          {displayStatus}
                         </span>
                       </td>
                       <td className="max-w-xs">
-                        {item.message ?? parsed.warning ?? ""}
+                        {parseError ?? item.message ?? parsed.warning ?? ""}
                       </td>
                       <td className="space-y-1">
                         <a
                           className="block underline"
                           href={buildImportReviewUrl(selectedBatch.id, {
-                            status: activeReviewFilter,
+                            page: reviewPage, status: activeReviewFilter,
                             q: reviewSearch,
                             resolveItemId: item.id,
                           })}
@@ -2126,6 +1800,7 @@ export default async function ImportsPage({
                             value={selectedBatch.id}
                           />
                           <input type="hidden" name="itemId" value={item.id} />
+                          <input type="hidden" name="returnPage" value={reviewPage} />
                           <input
                             type="hidden"
                             name="returnStatus"
@@ -2154,6 +1829,7 @@ export default async function ImportsPage({
                                 name="itemId"
                                 value={item.id}
                               />
+                              <input type="hidden" name="returnPage" value={reviewPage} />
                               <input
                                 type="hidden"
                                 name="returnStatus"
@@ -2180,6 +1856,7 @@ export default async function ImportsPage({
                                 name="itemId"
                                 value={item.id}
                               />
+                              <input type="hidden" name="returnPage" value={reviewPage} />
                               <input
                                 type="hidden"
                                 name="returnStatus"
@@ -2302,13 +1979,21 @@ export default async function ImportsPage({
               <p className="text-sm text-[var(--app-muted)]">
                 Duplicate policy: {duplicateLabel}. {commitBlockedReason}
               </p>
+              <input type="hidden" name="reviewedCommittedRows" value={summary.committed} />
               <input type="hidden" name="batchId" value={selectedBatch.id} />
+              <input type="hidden" name="returnPage" value={reviewPage} />
               <input
                 type="hidden"
                 name="returnStatus"
                 value={activeReviewFilter}
               />
               <input type="hidden" name="returnQ" value={reviewSearch} />
+              {locationReview.confirmation && (
+                <label className="block rounded border border-amber-700 p-3">
+                  <input key={locationReview.confirmation} type="checkbox" name="fallbackConfirmation" value={locationReview.confirmation} required />{" "}
+                  Use the selected fallback destination for {locationReview.missing.size} ready {locationReview.missing.size === 1 ? "row" : "rows"} with unavailable CSV locations ({listedNames}{otherNames}).
+                </label>
+              )}
               <StorageDestinationFields
                 locations={importStorageLocations}
                 defaultLocationId={locationsForSelectedOwner[0]?.id}
@@ -2345,7 +2030,7 @@ export default async function ImportsPage({
 
       {resolverItem && resolverParsed && selectedBatch ? (
         <ImportResolverDialog
-          closeHref={`${buildImportReviewUrl(selectedBatch.id, { status: activeReviewFilter, q: reviewSearch })}#import-row-${resolverItem.id}`}
+          closeHref={`${buildImportReviewUrl(selectedBatch.id, { page: reviewPage, status: activeReviewFilter, q: reviewSearch })}#import-row-${resolverItem.id}`}
         >
           <div className="flex items-start justify-between">
             <div>
@@ -2361,7 +2046,7 @@ export default async function ImportsPage({
             <a
               className="border px-2"
               href={`${buildImportReviewUrl(selectedBatch.id, {
-                status: activeReviewFilter,
+                page: reviewPage, status: activeReviewFilter,
                 q: reviewSearch,
               })}#import-row-${resolverItem.id}`}
             >
@@ -2371,6 +2056,14 @@ export default async function ImportsPage({
           <div className="grid md:grid-cols-2 gap-3 text-sm">
             <div className="border border-[var(--app-border)] rounded p-3 space-y-1">
               <h3 className="font-semibold">Imported Row</h3>
+              {importRowParseError(resolverParsed) && (
+                <p role="status">
+                  {importRowParseError(resolverParsed)}{" "}
+                  {resolverParsed.name?.trim()
+                    ? "Save a positive whole quantity before matching this row."
+                    : "Supply the missing name in the CSV and upload it again."}
+                </p>
+              )}
               <p>Quantity: {resolverParsed.quantity}</p>
               <p>Foil: {resolverParsed.foilStatus}</p>
               <p>Condition: {resolverItem.parsedCondition}</p>
@@ -2440,6 +2133,7 @@ export default async function ImportsPage({
             className="border border-[var(--app-border)] rounded p-3 grid md:grid-cols-5 gap-2"
           >
             <input type="hidden" name="itemId" value={resolverItem.id} />
+            <input type="hidden" name="returnPage" value={reviewPage} />
             <input
               type="hidden"
               name="returnStatus"
@@ -2515,15 +2209,18 @@ export default async function ImportsPage({
           >
             <input type="hidden" name="batchId" value={selectedBatch.id} />
             <input type="hidden" name="resolveItemId" value={resolverItem.id} />
+            <input type="hidden" name="page" value={reviewPage} />
             <input type="hidden" name="status" value={activeReviewFilter} />
             <input type="hidden" name="q" value={reviewSearch} />
-            <input
+            <CatalogCardNameInput
+              key={JSON.stringify([resolverItem.id, resolverQuery])}
+              aria-label="Search for a replacement printing"
               name="resolverQ"
               defaultValue={resolverQuery}
               className="min-w-0 flex-1 border p-2 bg-[var(--app-surface-2)]"
               placeholder="Card name or Scryfall query, e.g. command tower set:c20"
             />
-            <button className="border px-3">Search</button>
+            <BrowseSubmitButton className="border px-3" pendingLabel="Searching history...">Search</BrowseSubmitButton>
           </form>
           <div className="space-y-2">
             <h3 className="font-semibold">Card Printing Results</h3>
@@ -2539,6 +2236,7 @@ export default async function ImportsPage({
                 className="border border-[var(--app-border)] rounded p-2 flex gap-3 items-center"
               >
                 <input type="hidden" name="itemId" value={resolverItem.id} />
+                <input type="hidden" name="returnPage" value={reviewPage} />
                 <input
                   type="hidden"
                   name="returnStatus"

@@ -65,7 +65,7 @@ test("copy-limited plans split the final stack, skip same-section cards, and con
       id: "same",
       quantity: 68,
       locationId: "vault",
-      locationSection: "Sect 0",
+      locationSection: "sect   0",
     },
     { id: "a", quantity: 10, locationId: "box", locationSection: null },
     { id: "b", quantity: 100, locationId: "box", locationSection: null },
@@ -103,4 +103,23 @@ test("chosen amounts move independently from several stacks", () => {
     [["a", 2], ["b", 3]],
   );
   assert.throws(() => planStorageMove(rows, "vault", "Sect 0", undefined, { a: 5, b: 3 }), /invalid/);
+});
+
+test("legacy section aliases combine stock and holds under the configured label and tighter limit", () => {
+  const layout = { capacity: null, sections: [
+    { name: " Box  A ", capacity: 10 }, { name: "BOX A", capacity: 8 },
+  ] };
+  const sections = storageSections("Box", [
+    { name: "box\tA", quantity: 2 }, { name: "BOX\u00a0A", quantity: 3 },
+    { name: "Custom", quantity: 1 }, { name: " ", quantity: 4 },
+  ], layout);
+  assert.equal(sections.length, 3);
+  const destination = scannerCapacityDestination({ id: "box", name: "Box", sections }, [
+    { section: "BOX A", quantity: 1 }, { section: "box   a", quantity: 2 },
+  ], 3);
+  const section = destination.sections.find(row => row.name === "Box A")!;
+  assert.deepEqual(section, { name: "Box A", capacity: 8, quantity: 5, pendingQuantity: 3 });
+  assert.equal(sectionRoom(section), 0);
+  assert.equal(sections.find(row => row.name === "")?.quantity, 4);
+  assert.equal(sections.find(row => row.name === "Custom")?.capacity, null);
 });

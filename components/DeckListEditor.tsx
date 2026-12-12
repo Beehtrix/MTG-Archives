@@ -1,7 +1,15 @@
 "use client";
 
+import { useViewPreference } from "./AccountViewPreferences";
+import { useWorkflowDefaults } from "./WorkflowDefaults";
+import { defaultDeckView } from "@/lib/view-preferences";
+
+import { confirmAction } from "./feedback/confirmAction";
+import { formatMoney } from "@/lib/format-money";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { PersonalCardDetail } from "./PersonalCardDetail";
+import { CardDetailDrawer } from "./CardDetailDrawer";
 import { DeckWorkspaceDialog } from "./DeckWorkspaceDialog";
 import { DeckStorageDestination } from "./DeckStorageDestination";
 import type { StorageLocation } from "@/lib/storage-sections";
@@ -23,7 +31,7 @@ import {
   removeDeckCard,
   updateDeckCard,
 } from "@/app/decks/actions";
-import { deckSectionLabel } from "@/lib/decks";
+import { deckSectionLabel, deckTotalQuantity } from "@/lib/decks";
 import { deckCommitSourceLabel } from "@/lib/deck-commit-source";
 import type { DeckCardSearchResult } from "@/lib/deck-search";
 import { DeckPrintingChooser } from "@/components/DeckPrintingChooser";
@@ -148,8 +156,7 @@ const sortModes: Array<{ value: DeckSortMode; label: string }> = [
 ];
 
 function priceLabel(prices: unknown) {
-  const price = cardPriceNumber(prices);
-  return price == null ? "—" : `$${price.toFixed(2)}`;
+  return formatMoney(cardPriceNumber(prices));
 }
 
 function imageUri(row: DeckEditorRow) {
@@ -453,6 +460,7 @@ export function DeckListEditor({
   actionControls,
   defaultGroupMode = "type",
   showPrivateInventory = false,
+  showOwnership = showPrivateInventory,
   returnLocations = [],
   cardSearchEndpoint = "/api/decks/card-search",
 }: {
@@ -463,24 +471,30 @@ export function DeckListEditor({
   actionControls?: ReactNode;
   defaultGroupMode?: DeckGroupMode;
   showPrivateInventory?: boolean;
+  showOwnership?: boolean;
   returnLocations?: DeckReturnLocation[];
   cardSearchEndpoint?: string;
 }) {
   const [selectionOpen, setSelectionOpen] = useState(false);
   const { params: browseParams, change: changeBrowse } = useBrowseQuery();
-  const viewMode = (viewModes.find(
-    (mode) => mode.value === browseParams.get("deckView"),
-  )?.value || "compact") as DeckViewMode;
+  const { cardView } = useWorkflowDefaults();
+  const fallbackView = defaultDeckView(cardView);
+  const [savedView, saveView] = useViewPreference("deckView");
+  const explicitView = viewModes.find(mode => mode.value === browseParams.get("deckView"))?.value;
+  const viewMode = explicitView ?? savedView ?? fallbackView;
   const groupMode = (groupModes.find(
     (mode) => mode.value === browseParams.get("deckGroup"),
   )?.value || defaultGroupMode) as DeckGroupMode;
   const sortMode = (sortModes.find(
     (mode) => mode.value === browseParams.get("deckSort"),
   )?.value || "name") as DeckSortMode;
-  const setViewMode = (value: DeckViewMode) =>
-    changeBrowse((params) =>
-      setBrowseParam(params, "deckView", value, "compact"),
-    );
+  function setViewMode(value: DeckViewMode | "") {
+    saveView(value || null);
+    changeBrowse(params => {
+      if (value) params.set("deckView", value);
+      else params.delete("deckView");
+    });
+  }
   const setGroupMode = (value: DeckGroupMode) =>
     changeBrowse((params) =>
       setBrowseParam(params, "deckGroup", value, defaultGroupMode),
@@ -522,6 +536,7 @@ export function DeckListEditor({
   const [moving, setMoving] = useState<string | null>(null);
   const moveRow = rows.find(row => row.id === moving);
   const [moveNotice, setMoveNotice] = useState("");
+  const [bulkCommitOpen, setBulkCommitOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [preview, setPreview] = useState<DeckOptimizationPreview | null>(null);
   const [included, setIncluded] = useState<Set<string>>(new Set());
@@ -578,7 +593,7 @@ export function DeckListEditor({
     (total, row) => total + row.committedQuantity,
     0,
   );
-  const totalQuantity = rows.reduce((total, row) => total + row.quantity, 0);
+  const totalQuantity = deckTotalQuantity(rows);
   const exactOwnedQuantity = rows.reduce(
     (total, row) => total + Math.min(row.quantity, row.exactOwned),
     0,
@@ -595,18 +610,23 @@ export function DeckListEditor({
   const otherOwnedIds = rows
     .filter((row) => row.exactOwned < row.quantity && row.otherOwned > 0)
     .map((row) => row.id);
+  const plannedByLot = new Map<string, number>();
   const bulkCommitMoves = rows
     .map((row) => {
       const option = [...row.commitOptions].sort((left, right) => {
         if (left.matchType !== right.matchType)
           return left.matchType === "exact" ? -1 : 1;
         return left.locationName.localeCompare(right.locationName);
-      })[0];
-      const quantity = Math.min(row.commitmentMissing, option?.quantity ?? 0);
-      if (!option || quantity <= 0) return null;
+      }).find(source => source.quantity > (plannedByLot.get(source.inventoryItemId) ?? 0));
+      if (!option) return null;
+      const alreadyPlanned = plannedByLot.get(option.inventoryItemId) ?? 0;
+      const quantity = Math.min(row.commitmentMissing, option.quantity - alreadyPlanned);
+      if (quantity <= 0) return null;
+      plannedByLot.set(option.inventoryItemId, alreadyPlanned + quantity);
       return {
         deckCardId: row.id,
         inventoryItemId: option.inventoryItemId,
+        sourceRevision: option.revision,
         quantity,
         cardName: row.cardName,
         source: deckCommitSourceLabel(option),
@@ -618,7 +638,7 @@ export function DeckListEditor({
         warning:
           option.matchType === "exact"
             ? ""
-            : "Uses another owned printing and updates this deck row.",
+            : "Only the committed copies will use this printing.",
       };
     })
     .filter((move): move is NonNullable<typeof move> => Boolean(move));
@@ -750,7 +770,7 @@ export function DeckListEditor({
     const rowIds = [...selected];
     if (!rowIds.length || !canEdit) return;
     if (
-      !window.confirm(
+      !confirmAction(
         `Remove ${rowIds.length} deck entries (${selectedQuantity} total cards) from this deck?${selectedCommittedQuantity ? " Committed copies will return to the selected storage destination." : ""}`,
       )
     )
@@ -829,6 +849,10 @@ export function DeckListEditor({
   }
   return (
     <section className="space-y-4" id="deck-workspace">
+      {canEdit && showPrivateInventory && (bulkCommitOpen
+        ? <BulkCommitPreview deckId={deckId} moves={bulkCommitMoves} cancel={() => setBulkCommitOpen(false)} />
+        : bulkCommitMoves.length > 0 && <button type="button" className={filterButtonClass}
+            onClick={() => setBulkCommitOpen(true)}>Preview available copies for this deck</button>)}
       {moveNotice && <p role="status" className="app-panel p-3">{moveNotice}</p>}
       <form
         aria-label="Filter deck cards"
@@ -1131,6 +1155,7 @@ export function DeckListEditor({
               }
               className={cn(filterSelectClass, "ml-2")}
             >
+              <option value="">Use default ({viewModes.find(mode => mode.value === fallbackView)?.label})</option>
               {viewModes.map((mode) => (
                 <option key={mode.value} value={mode.value}>
                   {mode.label}
@@ -1171,7 +1196,7 @@ export function DeckListEditor({
             </select>
           </label>
           <div className="pb-2 text-sm text-stone-400">
-            {rows.reduce((total, row) => total + row.quantity, 0)} cards ·{" "}
+            {totalQuantity} cards ·{" "}
             {rows.length} rows
           </div>
         </div>
@@ -1199,6 +1224,7 @@ export function DeckListEditor({
         <DeckPreviewRail
           row={previewRow}
           showLocations={showPrivateInventory}
+          showOwnership={showOwnership}
         />
         {viewMode === "compact" ? (
           <CompactDeckView
@@ -1214,6 +1240,7 @@ export function DeckListEditor({
             toggleSelected={toggleSelected}
             previewOwned={(rowId) => loadPreview("owned", [rowId])}
             previewCheapest={(rowId) => loadPreview("cheapest", [rowId])}
+            showOwnership={showOwnership}
             showPrivateInventory={showPrivateInventory}
             returnLocations={returnLocations}
           />
@@ -1231,6 +1258,7 @@ export function DeckListEditor({
             toggleSelected={toggleSelected}
             previewOwned={(rowId) => loadPreview("owned", [rowId])}
             previewCheapest={(rowId) => loadPreview("cheapest", [rowId])}
+            showOwnership={showOwnership}
             showPrivateInventory={showPrivateInventory}
             returnLocations={returnLocations}
           />
@@ -1249,6 +1277,7 @@ export function DeckListEditor({
             previewOwned={(rowId) => loadPreview("owned", [rowId])}
             previewCheapest={(rowId) => loadPreview("cheapest", [rowId])}
             mode={viewMode}
+            showOwnership={showOwnership}
             showPrivateInventory={showPrivateInventory}
             returnLocations={returnLocations}
           />
@@ -1309,14 +1338,17 @@ type DeckViewProps = {
   previewOwned: (rowId: string) => void;
   previewCheapest: (rowId: string) => void;
   showPrivateInventory: boolean;
+  showOwnership: boolean;
   returnLocations: DeckReturnLocation[];
 };
 
 function DeckPreviewRail({
   row,
   showLocations,
+  showOwnership,
 }: {
   row: DeckEditorRow | null;
+  showOwnership: boolean;
   showLocations: boolean;
 }) {
   if (!row) {
@@ -1363,16 +1395,16 @@ function DeckPreviewRail({
               value={`${row.committedToThisDeck}/${row.quantity}`}
             />
           ) : null}
-          <PreviewDetail
+          {showOwnership && <PreviewDetail
             label="Available"
             value={`${row.available} total · ${row.availableExact} exact · ${row.availableOther} other`}
-          />
+          />}
           {showLocations && row.locationSummary ? (
             <PreviewDetail label="Locations" value={row.locationSummary} />
           ) : null}
         </div>
         <div className="flex flex-wrap gap-1">
-          {listStatusBadges(row, showLocations)}
+          {showOwnership && listStatusBadges(row, showLocations)}
         </div>
         {row.notes ? (
           <p className="rounded border border-[#2a332d] bg-[#0d1210] p-2 text-xs text-stone-400">
@@ -1470,10 +1502,10 @@ function CompactDeckRow({
         {row.cardName}
       </button>
       <div className="flex items-center gap-1">
-        <span
+        {props.showOwnership && <span
           className={cn("h-2 w-2 rounded-full", ownedTone)}
           title={ownedStatus}
-        />
+        />}
         {props.showPrivateInventory && !fullyCommitted ? (
           <span
             className={cn(
@@ -1547,7 +1579,7 @@ function TextDeckView(props: DeckViewProps) {
                   <th className="px-2 py-1.5">Mana</th>
                   <th className="px-2 py-1.5">Type</th>
                   <th className="px-2 py-1.5">Section</th>
-                  <th className="px-2 py-1.5">Owned</th>
+                  {props.showOwnership && <th className="px-2 py-1.5">Owned</th>}
                   {props.showPrivateInventory ? (
                     <th className="px-2 py-1.5">Commit</th>
                   ) : null}
@@ -1624,9 +1656,9 @@ function TextDeckRow({
       <td className="whitespace-nowrap px-2 py-1.5 text-xs text-stone-300">
         {deckSectionLabel(row.section)}
       </td>
-      <td className="px-2 py-1.5">
+      {props.showOwnership && <td className="px-2 py-1.5">
         {listOwnershipBadge(row, props.showPrivateInventory)}
-      </td>
+      </td>}
       {props.showPrivateInventory ? (
         <td className="px-2 py-1.5">{listCommitmentBadge(row)}</td>
       ) : null}
@@ -1695,7 +1727,7 @@ function VisualDeckView(props: DeckViewProps & { mode: "grid" | "spoiler" }) {
                     </div>
                   </button>
                   <div className="mt-2 flex flex-wrap gap-1">
-                    {listStatusBadges(row, props.showPrivateInventory)}
+                    {props.showOwnership && listStatusBadges(row, props.showPrivateInventory)}
                   </div>
                   <div className="mt-2">
                     <CardActions
@@ -1825,11 +1857,11 @@ function DeckEntryDrawer({
   ] as const;
 
   return (
-    <DeckWorkspaceDialog
-      title={row.cardName}
-      onClose={closeDrawer}
-      closeOnBackdrop
-    >
+    <CardDetailDrawer label={row.cardName} onClose={closeDrawer} className="deck-task-dialog">
+      <header className="mb-4 flex items-start justify-between gap-3">
+        <h2 className="text-lg font-semibold">{row.cardName}</h2>
+        <button type="button" autoFocus className="deck-workspace-button" onClick={closeDrawer}>Close</button>
+      </header>
       <div ref={drawerRef} onResetCapture={afterReset}>
         <div className="border-b border-zinc-800 pb-3">
           <div>
@@ -1880,6 +1912,8 @@ function DeckEntryDrawer({
           </div>
         </div>
         <div className="space-y-3 pt-4">
+          {activeTab === "overview" && !row.leaguePoolStatus && showPrivateInventory &&
+            <PersonalCardDetail target={{ name: row.cardName, cardId: row.card?.id }} />}
           <RowEditor
             deckId={deckId}
             row={row}
@@ -1894,7 +1928,7 @@ function DeckEntryDrawer({
           />
         </div>
       </div>
-    </DeckWorkspaceDialog>
+    </CardDetailDrawer>
   );
 }
 
@@ -1991,10 +2025,11 @@ function RowEditor({
                   <input
                     name="quantity"
                     type="number"
-                    min={1}
+                    min={Math.max(1, row.committedQuantity)}
                     defaultValue={row.quantity}
                     className={cn(filterInputClass, "mt-1 w-full")}
                   />
+                  {row.committedQuantity > 0 && <span className="text-xs">Return committed copies before lowering the quantity below {row.committedQuantity}.</span>}
                 </label>
                 <input type="hidden" name="section" value={row.section} />
                 <label className={cn(filterFieldClass, "md:col-span-3")}>
@@ -2587,14 +2622,10 @@ function OptimizationPreview({
                   )}
                 </td>
                 <td className="p-2">
-                  {row.current?.priceUsd == null
-                    ? "—"
-                    : `$${row.current.priceUsd.toFixed(2)}`}
+                  {formatMoney(row.current?.priceUsd)}
                 </td>
                 <td className="p-2">
-                  {row.proposed?.priceUsd == null
-                    ? "—"
-                    : `$${row.proposed.priceUsd.toFixed(2)}`}
+                  {formatMoney(row.proposed?.priceUsd)}
                 </td>
                 <td className="p-2">
                   Current owned {row.currentOwnedQuantity}/{row.quantity}
@@ -2680,6 +2711,7 @@ function BulkCommitPreview({
   moves: Array<{
     deckCardId: string;
     inventoryItemId: string;
+    sourceRevision: string;
     quantity: number;
     cardName: string;
     source: string;
@@ -2696,7 +2728,7 @@ function BulkCommitPreview({
     <section className="rounded border border-emerald-800 bg-emerald-950/10 p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-emerald-100">
-          Preview commit all available cards
+          Preview available copies for this deck
         </h3>
         <button
           type="button"
@@ -2743,7 +2775,7 @@ function BulkCommitPreview({
         </table>
       </div>
       <form
-        action={bulkCommitDeckCardsToDeck}
+        action={async fd => { await bulkCommitDeckCardsToDeck(fd); cancel(); }}
         className="mt-3 flex flex-wrap items-center gap-3"
       >
         <input type="hidden" name="deckId" value={deckId} />
@@ -2754,6 +2786,7 @@ function BulkCommitPreview({
             moves.map((move) => ({
               deckCardId: move.deckCardId,
               inventoryItemId: move.inventoryItemId,
+              sourceRevision: move.sourceRevision,
               quantity: move.quantity,
             })),
           )}

@@ -1,6 +1,7 @@
 import { fetchMtgjsonIdentifierMappings } from "../lib/pricing-identifier-stream";
 import { waitForPricingDatabase } from "../lib/pricing-database-readiness";
 import { spawnSync } from "node:child_process";
+import { Client, type QueryResult } from "pg";
 import { randomUUID } from "node:crypto";
 import { inPricingMaintenanceWindow } from "./pricing-archive-maintenance-window";
 import { pricingArchiveCanPauseImports } from "./pricing-archive-authorization";
@@ -198,7 +199,10 @@ CREATE TABLE IF NOT EXISTS price_scheduler_runs (
   metadata_json JSONB
 );
 
+ALTER TABLE price_worker_runs ADD COLUMN IF NOT EXISTS session_owned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE price_import_jobs
+  ADD COLUMN IF NOT EXISTS worker_run_id TEXT,
+  ADD COLUMN IF NOT EXISTS interrupted BOOLEAN NOT NULL DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS processed_count INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS inserted_count INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS corrected_count INTEGER NOT NULL DEFAULT 0,
@@ -242,6 +246,9 @@ CREATE INDEX IF NOT EXISTS price_snapshots_provider_currency_observed_idx
 
 CREATE INDEX IF NOT EXISTS price_import_jobs_status_created_idx
   ON price_import_jobs (status, created_at);
+
+CREATE INDEX IF NOT EXISTS price_worker_runs_active_session_idx
+  ON price_worker_runs (id) WHERE session_owned AND status = 'RUNNING';
 
 CREATE UNIQUE INDEX IF NOT EXISTS price_scheduler_runs_key_date_idx
   ON price_scheduler_runs (schedule_key, scheduled_for);
@@ -316,6 +323,24 @@ VALUES (${sqlString(runId)}, ${sqlString(workerId)}, ${sqlString(level)}, ${sqlS
   );
 }
 
+// Only upgraded runs hold this lock. PostgreSQL releases it when the owning
+// connection ends, even after SIGKILL. An old heartbeat cannot prove a crash.
+async function recoverInterruptedRuns(client: Client, runId: string | null = null,
+  reason = "Pricing worker connection ended before completion.") {
+  await client.query(`
+    WITH abandoned AS (
+      UPDATE price_worker_runs
+      SET status = 'FAILED', finished_at = now(), error = $2
+      WHERE session_owned AND status = 'RUNNING' AND ($1::text IS NULL OR id = $1)
+        AND pg_try_advisory_xact_lock(hashtextextended(id, 1103))
+      RETURNING id
+    )
+    UPDATE price_import_jobs SET status = 'FAILED', interrupted = TRUE,
+      finished_at = now(), error = $2
+    WHERE status = 'RUNNING' AND worker_run_id IN (SELECT id FROM abandoned)
+  `, [runId, reason]);
+}
+
 function enqueueScheduledJob(
   databaseUrl: string,
   scheduleKey: string,
@@ -341,8 +366,15 @@ WITH inserted_schedule AS (
     ${sqlString(jobId)},
     ${sqlJson({ source: "pricing-worker", workerId })}
   )
-  ON CONFLICT (schedule_key, scheduled_for) DO NOTHING
-  RETURNING job_id
+  ON CONFLICT (schedule_key, scheduled_for) DO UPDATE
+    SET job_id = EXCLUDED.job_id,
+        metadata_json = EXCLUDED.metadata_json || jsonb_build_object('retryOf', price_scheduler_runs.job_id)
+    WHERE EXISTS (
+      SELECT 1 FROM price_import_jobs interrupted_job
+      WHERE interrupted_job.id = price_scheduler_runs.job_id
+        AND interrupted_job.status = 'FAILED' AND interrupted_job.interrupted
+    )
+  RETURNING job_id, metadata_json
 ),
 inserted_job AS (
   INSERT INTO price_import_jobs (
@@ -357,7 +389,8 @@ inserted_job AS (
     ${sqlString(jobType)},
     'QUEUED',
     ${sqlString("pricing-worker")},
-    ${sqlJson({ source: "scheduler", scheduleKey })}
+    ${sqlJson({ source: "scheduler", scheduleKey })} ||
+      jsonb_strip_nulls(jsonb_build_object('retryOf', metadata_json->>'retryOf'))
   FROM inserted_schedule
   RETURNING id
 )
@@ -408,14 +441,12 @@ function enqueueDueScheduledJobs(opts: WorkerOptions, runId: string) {
   return enqueued;
 }
 
-function claimQueuedJobs(databaseUrl: string) {
-  const output = psqlOutput(
-    databaseUrl,
+async function claimQueuedJobs(client: Client, runId: string) {
+  const result = await client.query<{ id: string; type: string }>(
     `
 WITH claimed AS (
   UPDATE price_import_jobs
-  SET status = 'RUNNING',
-      started_at = now()
+  SET status = 'RUNNING', started_at = now(), worker_run_id = $1
   WHERE id IN (
     SELECT id
     FROM price_import_jobs
@@ -426,13 +457,10 @@ WITH claimed AS (
   )
   RETURNING id, type
 )
-SELECT COALESCE(json_agg(row_to_json(claimed)), '[]'::json) FROM claimed;
-`,
+SELECT id, type FROM claimed;
+`, [runId],
   );
-  const jobs = JSON.parse(output || "[]") as Array<{
-    id: string;
-    type: string;
-  }>;
+  const jobs = result.rows;
   const priority: Record<string, number> = {
     MTGJSON_MAP_IDENTIFIERS: 0,
     MTGJSON_REFRESH_ALL: 1,
@@ -442,8 +470,9 @@ SELECT COALESCE(json_agg(row_to_json(claimed)), '[]'::json) FROM claimed;
   );
 }
 
-function completeJob(
-  databaseUrl: string,
+async function completeJob(
+  client: Client,
+  runId: string,
   jobId: string,
   status: string,
   counts: {
@@ -454,20 +483,15 @@ function completeJob(
   },
   error?: string,
 ) {
-  psql(
-    databaseUrl,
+  const result = await client.query(
     `
 UPDATE price_import_jobs
-SET status = ${sqlString(status)},
-    finished_at = now(),
-    processed_count = ${counts.processed},
-    inserted_count = ${counts.inserted},
-    corrected_count = ${counts.corrected ?? 0},
-    skipped_count = ${counts.skipped},
-    error = ${sqlString(error)}
-WHERE id = ${sqlString(jobId)};
-`,
+SET status = $3, finished_at = now(), processed_count = $4,
+    inserted_count = $5, corrected_count = $6, skipped_count = $7, error = $8
+WHERE id = $1 AND worker_run_id = $2 AND status = 'RUNNING';
+`, [jobId, runId, status, counts.processed, counts.inserted, counts.corrected ?? 0, counts.skipped, error ?? null],
   );
+  if (result.rowCount !== 1) throw new Error("Pricing job claim is no longer current.");
 }
 
 async function fetchMtgjsonAllPrices(opts: WorkerOptions) {
@@ -500,7 +524,8 @@ FROM (
   return JSON.parse(output || "[]") as string[];
 }
 
-function publishMtgjsonIdentifierMappings(
+async function publishMtgjsonIdentifierMappings(
+  client: Client,
   appDatabaseUrl: string | null,
   mappings: ReturnType<typeof extractMtgjsonIdentifierMappings>,
   batchSize: number,
@@ -508,6 +533,7 @@ function publishMtgjsonIdentifierMappings(
   if (!appDatabaseUrl || !mappings.length) return 0;
   let updated = 0;
   for (let start = 0; start < mappings.length; start += batchSize) {
+    await client.query("SELECT 1"); // Fence each cross-database write on the owning session.
     const batch = mappings.slice(start, start + batchSize);
     const output = psqlOutput(
       appDatabaseUrl,
@@ -544,8 +570,8 @@ SELECT count(*) FROM updated;
   return updated;
 }
 
-function insertSnapshots(
-  databaseUrl: string,
+async function insertSnapshots(
+  client: Client,
   snapshots: ReturnType<typeof extractMtgjsonPriceSnapshots>,
   batchSize: number,
   rawBoundary: string | null,
@@ -569,37 +595,39 @@ function insertSnapshots(
   const uniqueSnapshots = [...byIdentity.values()];
   for (let start = 0; start < uniqueSnapshots.length; start += batchSize) {
     const batch = uniqueSnapshots.slice(start, start + batchSize);
-    const output = psqlOutput(databaseUrl, pricingSnapshotUpsertSql(batch, rawBoundary));
-    const [newRows, correctedRows] = output.split("|").map(Number);
-    inserted += newRows || 0;
-    corrected += correctedRows || 0;
+    // The snapshot SQL returns counts from its SELECT between BEGIN and COMMIT.
+    const results: QueryResult[] | QueryResult = await client.query(pricingSnapshotUpsertSql(batch, rawBoundary));
+    const counts = (Array.isArray(results) ? results : [results]).find(result => result.command === "SELECT")?.rows[0];
+    if (!counts) throw new Error("Pricing snapshot upsert did not return counts.");
+    inserted += Number(counts.inserted);
+    corrected += Number(counts.corrected);
   }
   return { inserted, corrected };
 }
 
-function archiveFeedState(databaseUrl: string) {
-  const output = psqlOutput(databaseUrl, `SELECT json_build_object(
+async function archiveFeedState(client: Client) {
+  const result = await client.query(`SELECT json_build_object(
     'boundary', (SELECT raw_archived_through::text FROM price_summary_state WHERE singleton),
     'segments', (SELECT COALESCE(json_agg(json_build_object(
       'date', observed_date::text, 'fingerprint', identity_fingerprint)), '[]'::json)
-      FROM price_raw_archive_segment))::text;`);
-  const parsed = JSON.parse(output) as { boundary: string | null;
+      FROM price_raw_archive_segment)) AS state;`);
+  const parsed = result.rows[0].state as { boundary: string | null;
     segments: Array<{ date: string; fingerprint: string | null }> };
   return { boundary: parsed.boundary,
     fingerprints: new Map(parsed.segments.filter((row) => row.fingerprint)
       .map((row) => [row.date, row.fingerprint!] as const)) };
 }
 
-function queueArchivedFeed(opts: WorkerOptions, jobId: string,
+async function queueArchivedFeed(client: Client, opts: WorkerOptions, jobId: string,
   snapshots: ReturnType<typeof extractMtgjsonPriceSnapshots>) {
-  const state = archiveFeedState(opts.databaseUrl);
+  const state = await archiveFeedState(client);
   const split = splitArchivedFeed(snapshots, state.boundary, state.fingerprints);
   if (split.changed.length && !opts.backupDir)
     throw new Error("BACKUP_DIR is required to queue archived Pricing feed changes");
   for (const day of split.changed) {
     const file = writeArchivedFeedFile(opts.backupDir!, day.date,
       day.fingerprint, day.rows);
-    psql(opts.databaseUrl, `INSERT INTO price_archive_feed_queue
+    await client.query(`INSERT INTO price_archive_feed_queue
       (observed_date, identity_fingerprint, source_job_id, spool_path,
        spool_sha256, row_count)
       VALUES (${sqlString(day.date)}::date, ${sqlString(day.fingerprint)},
@@ -611,15 +639,13 @@ function queueArchivedFeed(opts: WorkerOptions, jobId: string,
     changedDates: split.changed.length, missingDates: split.missingDates };
 }
 
-function refreshSummaries(
-  databaseUrl: string,
+async function refreshSummaries(
+  client: Client,
   snapshots: ReturnType<typeof extractMtgjsonPriceSnapshots>,
 ) {
-  const [sourceMaxId, sourceRevision] = psqlOutput(
-    databaseUrl,
-    `SELECT (SELECT MAX(id) FROM price_snapshots), source_revision
-     FROM price_summary_state WHERE singleton = TRUE`,
-  ).split("|");
+  const result = await client.query(`SELECT (SELECT MAX(id) FROM price_snapshots)::text AS max_id,
+     source_revision::text AS revision FROM price_summary_state WHERE singleton = TRUE`);
+  const { max_id: sourceMaxId, revision: sourceRevision } = result.rows[0] ?? {};
   if (!/^\d+$/.test(sourceRevision ?? ""))
     throw new Error("Pricing summary revision state is unavailable.");
   const maxIdSql = /^\d+$/.test(sourceMaxId ?? "") ? sourceMaxId : "NULL";
@@ -653,15 +679,13 @@ function refreshSummaries(
   // keys are safe: each transaction rebuilds a projection from raw history.
   const keys = [...unique.values()];
   for (let start = 0; start < keys.length; start += 500) {
-    psql(
-      databaseUrl,
+    await client.query(
       refreshPricingSummariesSql(
         JSON.stringify(keys.slice(start, start + 500)),
       ),
     );
   }
-  psql(
-    databaseUrl,
+  await client.query(
     `UPDATE price_summary_state
      SET source_max_id = ${maxIdSql},
          summary_revision = ${sourceRevision},
@@ -707,7 +731,8 @@ function buildCurrentPriceProjection(
   }));
 }
 
-function publishCurrentPrices(
+async function publishCurrentPrices(
+  client: Client,
   appDatabaseUrl: string | null,
   snapshots: ReturnType<typeof extractMtgjsonPriceSnapshots>,
 ) {
@@ -716,6 +741,7 @@ function publishCurrentPrices(
   let updated = 0;
   const batchSize = 25;
   for (let start = 0; start < rows.length; start += batchSize) {
+    await client.query("SELECT 1");
     const batch = rows.slice(start, start + batchSize);
     const output = psqlOutput(
       appDatabaseUrl,
@@ -749,6 +775,7 @@ SELECT count(*) FROM updated;
 }
 
 async function processRefreshAllJob(
+  client: Client,
   opts: WorkerOptions,
   runId: string,
   jobId: string,
@@ -772,16 +799,16 @@ async function processRefreshAllJob(
     maxCards: opts.maxCards,
     targetMtgjsonUuids,
   });
-  const archived = queueArchivedFeed(opts, jobId, snapshots);
-  const { inserted, corrected } = insertSnapshots(
-    opts.databaseUrl,
+  const archived = await queueArchivedFeed(client, opts, jobId, snapshots);
+  const { inserted, corrected } = await insertSnapshots(
+    client,
     archived.live,
     opts.importBatchSize,
     archived.boundary,
   );
-  refreshSummaries(opts.databaseUrl, archived.live);
-  const projected = publishCurrentPrices(opts.appDatabaseUrl, archived.live);
-  completeJob(opts.databaseUrl, jobId, "SUCCEEDED", {
+  await refreshSummaries(client, archived.live);
+  const projected = await publishCurrentPrices(client, opts.appDatabaseUrl, archived.live);
+  await completeJob(client, runId, jobId, "SUCCEEDED", {
     processed: snapshots.length,
     inserted,
     corrected,
@@ -809,6 +836,7 @@ async function processRefreshAllJob(
 }
 
 async function processMapIdentifiersJob(
+  client: Client,
   opts: WorkerOptions,
   runId: string,
   jobId: string,
@@ -825,12 +853,13 @@ async function processMapIdentifiersJob(
     },
   );
   const mappings = await fetchMtgjsonIdentifierMappings(opts.mtgjsonAllIdentifiersUrl);
-  const updated = publishMtgjsonIdentifierMappings(
+  const updated = await publishMtgjsonIdentifierMappings(
+    client,
     opts.appDatabaseUrl,
     mappings,
     opts.importBatchSize,
   );
-  completeJob(opts.databaseUrl, jobId, "SUCCEEDED", {
+  await completeJob(client, runId, jobId, "SUCCEEDED", {
     processed: mappings.length,
     inserted: updated,
     skipped: mappings.length - updated,
@@ -851,13 +880,13 @@ async function processMapIdentifiersJob(
   return { processed: mappings.length, updated };
 }
 
-async function runOnce(opts: WorkerOptions) {
+async function runOnce(client: Client, opts: WorkerOptions) {
   const runId = randomUUID();
-  psql(
-    opts.databaseUrl,
+  await client.query("SELECT pg_advisory_lock(hashtextextended($1, 1103))", [runId]);
+  await client.query(
     `
-INSERT INTO price_worker_runs (id, worker_id, status, message)
-VALUES (${sqlString(runId)}, ${sqlString(opts.workerId)}, 'RUNNING', 'Pricing worker run started.');
+INSERT INTO price_worker_runs (id, worker_id, status, message, session_owned)
+VALUES (${sqlString(runId)}, ${sqlString(opts.workerId)}, 'RUNNING', 'Pricing worker run started.', TRUE);
 `,
   );
 
@@ -883,7 +912,7 @@ VALUES (${sqlString(runId)}, ${sqlString(opts.workerId)}, 'RUNNING', 'Pricing wo
       },
     );
     const scheduledJobs = enqueueDueScheduledJobs(opts, runId);
-    const jobs = claimQueuedJobs(opts.databaseUrl);
+    const jobs = await claimQueuedJobs(client, runId);
     let processedSnapshots = 0;
     let insertedSnapshots = 0;
     let projectedCards = 0;
@@ -892,8 +921,8 @@ VALUES (${sqlString(runId)}, ${sqlString(opts.workerId)}, 'RUNNING', 'Pricing wo
         job.type !== "MTGJSON_REFRESH_ALL" &&
         job.type !== "MTGJSON_MAP_IDENTIFIERS"
       ) {
-        completeJob(
-          opts.databaseUrl,
+        await completeJob(
+          client, runId,
           job.id,
           "FAILED",
           { processed: 0, inserted: 0, skipped: 0 },
@@ -903,19 +932,21 @@ VALUES (${sqlString(runId)}, ${sqlString(opts.workerId)}, 'RUNNING', 'Pricing wo
       }
       try {
         if (job.type === "MTGJSON_MAP_IDENTIFIERS") {
-          const result = await processMapIdentifiersJob(opts, runId, job.id);
+          const result = await processMapIdentifiersJob(client, opts, runId, job.id);
           processedSnapshots += result.processed;
           projectedCards += result.updated;
         } else {
-          const result = await processRefreshAllJob(opts, runId, job.id);
+          const result = await processRefreshAllJob(client, opts, runId, job.id);
           processedSnapshots += result.processed;
           insertedSnapshots += result.inserted;
           projectedCards += result.projected;
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        completeJob(
-          opts.databaseUrl,
+        // A failed snapshot batch can leave its explicit transaction aborted.
+        await client.query("ROLLBACK");
+        await completeJob(
+          client, runId,
           job.id,
           "FAILED",
           { processed: 0, inserted: 0, skipped: 0 },
@@ -932,8 +963,7 @@ VALUES (${sqlString(runId)}, ${sqlString(opts.workerId)}, 'RUNNING', 'Pricing wo
       }
     }
 
-    psql(
-      opts.databaseUrl,
+    await client.query(
       `
 UPDATE price_worker_runs
 SET status = 'SUCCEEDED',
@@ -956,16 +986,7 @@ WHERE id = ${sqlString(runId)};
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    psql(
-      opts.databaseUrl,
-      `
-UPDATE price_worker_runs
-SET status = 'FAILED',
-    finished_at = now(),
-    error = ${sqlString(message)}
-WHERE id = ${sqlString(runId)};
-`,
-    );
+    await recoverInterruptedRuns(client, runId, message);
     heartbeat(opts.databaseUrl, opts.workerId, "ERROR", message);
     log(opts.databaseUrl, runId, opts.workerId, "error", message);
     throw error;
@@ -992,12 +1013,25 @@ async function main() {
 
   do {
     await waitForPricingDatabase(opts.databaseUrl);
-    if (pricingArchiveCanPauseImports() &&
-        inPricingMaintenanceWindow(new Date()))
-      heartbeat(opts.databaseUrl, opts.workerId, "IDLE",
-        "Pricing import paused for the raw retention maintenance window.");
-    else
-      await runOnce(opts);
+    const client = new Client({ connectionString: psqlDatabaseUrl(opts.databaseUrl) });
+    // This connection owns the claimed jobs. Never reconnect and continue a
+    // previous import after another worker has proved its session ended.
+    client.on("error", () => {
+      console.error("[pricing-worker] Lost the connection that owns the pricing run.");
+      process.exit(1);
+    });
+    await client.connect();
+    try {
+      await recoverInterruptedRuns(client);
+      if (pricingArchiveCanPauseImports() && inPricingMaintenanceWindow(new Date())) {
+        heartbeat(opts.databaseUrl, opts.workerId, "IDLE",
+          "Pricing import paused for the raw retention maintenance window.");
+      } else {
+        await runOnce(client, opts);
+      }
+    } finally {
+      await client.end();
+    }
     if (opts.once) break;
     await sleep(opts.intervalMs);
   } while (true);

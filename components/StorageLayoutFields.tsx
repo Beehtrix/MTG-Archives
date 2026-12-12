@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmAction } from "./feedback/confirmAction";
 import { useEffect, useRef, useState } from "react";
 import {
   MAX_STORAGE_SECTIONS,
@@ -155,7 +156,7 @@ export function StorageLayoutFields({
                   }
                   if (
                     value.sections.length &&
-                    !window.confirm(
+                    !confirmAction(
                       "Replace these draft section settings? Existing card placements will not be changed.",
                     )
                   )

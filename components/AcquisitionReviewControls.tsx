@@ -1,4 +1,6 @@
 "use client";
+
+import { PrintingPicker } from "./PrintingPicker";
 import reviewStyles from "./AcquisitionReview.module.css";
 import {AcquisitionLanguageSelect} from "./AcquisitionLanguageSelect";
 import { acquisitionReviewProgress } from "@/lib/acquisition-processing-status";
@@ -696,51 +698,19 @@ export function AcquisitionPhotoReview({
                 Select an image to compare it above. Save the review to confirm
                 your choice.
               </p>
-              <div
-                className="flex gap-2 overflow-x-auto pb-2"
-                role="group"
-                aria-label="Printing images"
-              >
-                {options.map((card) => (
-                  <label
-                    key={card.id}
-                    className={`shrink-0 w-28 sm:w-36 rounded border-2 p-2 cursor-pointer ${selected?.id === card.id ? "border-[var(--app-accent)] bg-[var(--app-accent-soft)]" : "border-[var(--app-border)]"}`}
-                  >
-                    <input
-                      type="radio"
-                      name={`review-printing-${photoId}`}
-                      checked={selected?.id === card.id}
-                      onChange={() => {
-                        markDirty();
-                        setSelected(card);
-                        setFinish(finishForPrinting(finish as AcquisitionDefaults["finish"], card) ?? "UNKNOWN");
-                        setLanguage(card.lang ?? "");
-                        setMessage("");
-                      }}
-                      aria-label={`${card.name} · ${card.setCode.toUpperCase()} #${card.collectorNumber} (${card.lang ?? "unknown"})`}
-                    />
-                    {active && card.imageUri ? (
-                      <PrintingImage
-                        thumbnail
-                        src={card.imageUri}
-                        alt={`${card.name}, ${card.setCode.toUpperCase()} ${card.collectorNumber}`}
-                      />
-                    ) : (
-                      <div className="aspect-[1000/1397] text-xs">
-                        {card.name}
-                      </div>
-                    )}
-                    <span className="block text-xs break-words mt-1">
-                      {card.setCode.toUpperCase()} #{card.collectorNumber} ·{" "}
-                      {card.lang?.toUpperCase()}
-                      <span className="block">{card.name}</span>
-                      {selected?.id === card.id && (
-                        <strong className="block">Selected</strong>
-                      )}
-                    </span>
-                  </label>
-                ))}
-              </div>
+              <PrintingPicker label="Printing images" radioName={"review-printing-" + photoId} selectedKey={selected?.id} stock={{ scope: "personal" }}
+                onChoose={card => {
+                  markDirty();
+                  setSelected(card);
+                  setFinish(finishForPrinting(finish as AcquisitionDefaults["finish"], card) ?? "UNKNOWN");
+                  setLanguage(card.lang ?? "");
+                  setMessage("");
+                }}
+                options={options.map(card => ({
+                  key: card.id, cardId: card.id, item: card, name: card.name,
+                  setCode: card.setCode, number: card.collectorNumber, language: card.lang,
+                  image: active ? card.imageUri : null,
+                }))} />
               {!options.length && (
                 <p className="text-sm">
                   {matches !== null

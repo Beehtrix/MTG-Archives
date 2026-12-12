@@ -1,62 +1,38 @@
-import { cn, filterButtonClass } from "./filterStyles";
+import { ListPagination } from "./ListPagination";
+import { listPageSizes, type listPageInfo } from "@/lib/list-browse";
 
 export function ServerListPagination({
-  label,
-  path,
-  query,
-  page,
+  label, ariaLabel, path, query, page, pageKey = "page", anchor = "", rememberSize = false, clientNavigation = false,
 }: {
   label: string;
+  ariaLabel?: string;
   path: string;
-  query: Record<string, string | undefined>;
-  page: {
-    page: number;
-    totalPages: number;
-    total: number;
-    from: number;
-    to: number;
-  };
+  query: Record<string, string | string[] | undefined>;
+  page: ReturnType<typeof listPageInfo>;
+  pageKey?: string;
+  anchor?: string;
+  rememberSize?: boolean;
+  clientNavigation?: boolean;
 }) {
-  function href(nextPage: number) {
-    const params = new URLSearchParams(
-      Object.entries(query).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      ),
-    );
-    if (nextPage <= 1) params.delete("page");
-    else params.set("page", String(nextPage));
-    return path + (params.size ? `?${params}` : "");
+  function href(nextPage: number, size?: number) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      for (const entry of Array.isArray(value) ? value : [value]) {
+        if (entry) params.append(key, entry);
+      }
+    }
+    if (nextPage <= 1) params.delete(pageKey);
+    else params.set(pageKey, String(nextPage));
+    if (size !== undefined) {
+      params.set("pageSize", String(size));
+      params.delete("page");
+      params.delete("treePage");
+    }
+    return path + (params.size ? "?" + params.toString() : "") + anchor;
   }
-  const button = cn(filterButtonClass, "shrink-0 whitespace-nowrap");
-  return (
-    <nav
-      aria-label={`${label} pagination`}
-      className="flex flex-wrap items-center gap-2 py-2 text-sm"
-    >
-      <span className="app-muted mr-auto" role="status">
-        {page.from}–{page.to} of {page.total}
-      </span>
-      {page.page > 1 ? (
-        <a className={button} href={href(page.page - 1)}>
-          Previous
-        </a>
-      ) : (
-        <span aria-disabled="true" className={cn(button, "opacity-50")}>
-          Previous
-        </span>
-      )}
-      <span className="whitespace-nowrap">
-        Page {page.page} of {page.totalPages}
-      </span>
-      {page.page < page.totalPages ? (
-        <a className={button} href={href(page.page + 1)}>
-          Next
-        </a>
-      ) : (
-        <span aria-disabled="true" className={cn(button, "opacity-50")}>
-          Next
-        </span>
-      )}
-    </nav>
-  );
+  const sizes = rememberSize
+    ? Object.fromEntries(listPageSizes.map(size => [size, href(1, size)]))
+    : undefined;
+  return <ListPagination label={label} ariaLabel={ariaLabel} page={page}
+    links={{ previous: href(page.page - 1), next: href(page.page + 1), sizes, clientNavigation }} />;
 }

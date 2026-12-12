@@ -54,7 +54,7 @@ test("exact section filters cannot include similarly named sections and retain o
     adminModeActive: false,
     playerId: "owner",
   });
-  assert.deepEqual(where.locationSection, { equals: "Sect 1" });
+  assert.deepEqual(where.locationSectionKey, "sect 1");
   assert.equal(where.currentOwnerId, "owner");
   assert.deepEqual(where.AND[0], { OR: [{ locationId: { in: ["vault"] } }] });
 });
@@ -71,9 +71,7 @@ test("unsectioned filtering adds null/empty alternatives without weakening exist
   });
   assert.equal(where.currentOwnerId, "owner");
   assert.deepEqual(where.AND[0], { OR: [{ locationId: { in: ["vault"] } }] });
-  assert.deepEqual(where.AND[1], {
-    OR: [{ locationSection: null }, { locationSection: "" }],
-  });
+  assert.equal(where.locationSectionKey, null);
   assert.equal(where.locationSection, undefined);
 });
 
@@ -89,7 +87,7 @@ test("clearing inventory filters removes section modes and unknown modes retain 
   );
   assert.deepEqual(
     buildInventoryWhereFromFilters(filters, { adminModeActive: true })
-      .locationSection,
-    { contains: "Sect 1", mode: "insensitive" },
+      .locationSectionKey,
+    { contains: "sect 1" },
   );
 });
