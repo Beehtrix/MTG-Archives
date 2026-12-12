@@ -359,11 +359,31 @@ async function main() {
     ).receiverConfirmedAt,
     confirmed.receiverConfirmedAt,
   );
-  await act(0, accepted.id, "confirm");
-  await assert.rejects(act(1, accepted.id, "cancel"), /administrator/);
   const onward = await offer(0, 2, accepted.requestedCopyId, owned(2)[0].id);
   await act(2, onward.id, "accept");
-  await act(0, accepted.id, "cancel");
+  const involved = [accepted.offeredCopyId, accepted.requestedCopyId, onward.requestedCopyId];
+  const inventoryIds = copies.filter(copy => involved.includes(copy.id)).map(copy => copy.inventoryItemId);
+  const ownership = () => prisma.inventoryItem.findMany({
+    where: { id: { in: inventoryIds } }, orderBy: { id: "asc" },
+    select: { id: true, currentOwnerId: true, locationId: true, quantity: true },
+  });
+  const trades = () => prisma.leagueSeasonTrade.findMany({
+    where: { id: { in: [accepted.id, onward.id] } }, orderBy: { id: "asc" },
+  });
+  const originalOwners = await ownership();
+  assert.equal(originalOwners.length, 3);
+  const originalTrades = await trades();
+  const auditCount = await prisma.inventoryAuditLog.count();
+  await assert.rejects(act(1, accepted.id, "cancel"), /traded onward/);
+  assert.deepEqual(await ownership(), originalOwners);
+  assert.deepEqual(await trades(), originalTrades);
+  await act(0, accepted.id, "confirm");
+  await assert.rejects(act(1, accepted.id, "cancel"), /administrator/);
+  const confirmedTrades = await trades();
+  await assert.rejects(act(0, accepted.id, "cancel"), /traded onward/);
+  assert.deepEqual(await ownership(), originalOwners);
+  assert.deepEqual(await trades(), confirmedTrades);
+  assert.equal(await prisma.inventoryAuditLog.count(), auditCount);
   const onwardCopy = copies.find((c) => c.id === accepted.requestedCopyId)!;
   assert.equal(
     (
