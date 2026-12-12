@@ -326,6 +326,8 @@ jobs:
         run: npx tsx scripts/verify-collector.ts
       - name: Install matching PostgreSQL archive tools
         run: bash scripts/ci-postgres-client.sh
+      - name: Reversible printing identity backfill and replay
+        run: psql 'postgresql://ci:ci@127.0.0.1:5432/import_integrity' -X -v ON_ERROR_STOP=1 -f tests/fixtures/reversible-card-migration.sql
       - name: Read-only pricing queries, event-loop responsiveness and time limits
         run: npx tsx scripts/verify-pricing-db-query.ts
       - name: Combined Card Hunt actions, receipts and physical stock conservation

@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { prisma } from "./prisma";
 import { refreshScryfallPrices, scryfallPricesForWrite } from "./card-price-write";
 import { effectiveCardColors } from "./card-colors";
+import { scryfallCardIdentity, withScryfallCardIdentity } from "./scryfall-card-identity";
 import { searchLocalCardCatalog } from "./local-card-search";
 import {
   formatScryfallError,
@@ -82,12 +83,13 @@ export function cardWriteData(cardData: ScryfallCard) {
   const now = new Date();
   const fingerprint = scryfallFingerprint(cardData);
   const priceTouched = Boolean(cardData.prices);
+  const identity = scryfallCardIdentity(cardData);
   return {
-    oracleId: cardData.oracle_id ?? null,
+    oracleId: identity.oracleId,
     multiverseIds: cardData.multiverse_ids ?? [],
     mtgoId: cardData.mtgo_id ?? null,
     arenaId: cardData.arena_id ?? null,
-    name: cardData.name,
+    name: identity.name,
     printedName: cardData.printed_name ?? null,
     lang: cardData.lang ?? null,
     releasedAt: parseDate(cardData.released_at),
@@ -539,7 +541,7 @@ export async function searchLocalThenScryfallCards(query: string) {
     await upsertScryfallCard(card);
   }
   return {
-    cards: result.data.data,
+    cards: result.data.data.map(withScryfallCardIdentity),
     message: `${result.data.data.length} Scryfall printings found.`,
   };
 }
