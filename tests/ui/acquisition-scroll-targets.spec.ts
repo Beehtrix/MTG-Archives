@@ -75,10 +75,10 @@ for (const width of [1366, 320]) test(`scan jumps clear changing sticky progress
       } catch (error) { if (!closing && epoch === navigation && !cancelled.has(request)) throw error; }
     });
     await page.goto(`/imports/scan?batch=${batch}`);
-    await (await openScanTools(page, "View")).getByRole("button", {name: "2 columns", exact: true}).click();
+    await (await openScanTools(page, "Review")).getByRole("button", {name: "2 columns", exact: true}).click();
     await page.evaluate(() => document.fonts.ready);
     const summary = page.getByRole("region", { name: "Batch progress", exact: true });
-    await openScanTools(page, "Bulk actions");
+    await openScanTools(page, "Review");
     const bulk = page.getByRole("region", { name: "Bulk match review", exact: true });
     await bulk.getByRole("button", { name: "Bulk Confirm Match", exact: true }).click();
     await expect(bulk.getByRole("button", { name: "Confirm 3 selected matches", exact: true })).toBeEnabled();

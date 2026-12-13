@@ -40,7 +40,7 @@ test("Ignore, Undo and Restore preserve saved choices and scans across desktop/p
   const snapshot=()=>database<any>(`const tables=['InventoryItem','Card','AcquisitionPhoto','AcquisitionCaptureSlot','AcquisitionObservation','AcquisitionArtifact'];const result={};for(const table of tables){const q='SELECT count(*)::text AS count,md5(COALESCE(string_agg(row_to_json(t)::text,chr(31) ORDER BY row_to_json(t)::text),repeat(chr(32),0))) AS hash FROM "'+table+'" t';result[table]=await p.$queryRawUnsafe(q);}const originals=[];for(const photo of await p.acquisitionPhoto.findMany({where:{purgedAt:null,ready:true},orderBy:{id:'asc'}})){const bytes=fs.readFileSync(process.env.UPLOADS_DATA_PATH+'/acquisition-v1/'+photo.id+'.original'),digest=crypto.createHash('sha256').update(bytes).digest('hex');if(digest!==photo.digest||bytes.length!==photo.bytes)throw Error('Original changed');originals.push({id:photo.id,digest,bytes:bytes.length});}return{tables:result,originals};`);
   const before=snapshot(),reviewBefore=database<any>(`return p.acquisitionCandidate.findFirstOrThrow({where:{run:{sessionId:${JSON.stringify(batch)}},acquisitionOrder:0},select:{review:true,physicalId:true,countConfirmed:true}});`);
   await page.setViewportSize({width:1366,height:900});await page.goto(`/imports/scan?batch=${batch}`);
-  await (await openScanTools(page, "View")).getByRole('button', {name: '2 columns',exact:true}).click();
+  await (await openScanTools(page, "Review")).getByRole('button', {name: '2 columns',exact:true}).click();
   const first=page.getByTestId('capture-card-1'),second=page.getByTestId('capture-card-2');
   await first.getByRole('button',{name:'Ignore scan',exact:true}).click();await expect(first).toBeHidden();
   await expect(page.getByTestId('scan-review-summary')).toContainText('1 ignored');
@@ -69,7 +69,7 @@ test("Ignore, Undo and Restore preserve saved choices and scans across desktop/p
   await page.reload();await expect(page.getByTestId('scan-review-summary')).toContainText('1 ignored');
   await expect.poll(()=>database<any>(`return p.acquisitionCandidate.findFirstOrThrow({where:{run:{sessionId:${JSON.stringify(batch)}},acquisitionOrder:0},select:{review:true,physicalId:true,countConfirmed:true}});`)).toEqual(reviewBefore);
   const after=snapshot();expect(after).toEqual(before);
-  await openScanTools(page, "Bulk actions");
+  await openScanTools(page, "Review");
   const bulk=page.getByRole('region',{name:'Bulk match review',exact:true});await bulk.getByRole('button',{name:'Bulk Confirm Match',exact:true}).click();
   await expect(bulk.getByRole('button',{name:'Confirm 1 selected match',exact:true})).toBeEnabled();
   await expect(bulk.getByRole('checkbox',{name:`Card 2: ${card.name}`,exact:true})).toHaveCount(0);

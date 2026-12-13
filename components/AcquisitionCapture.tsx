@@ -856,9 +856,23 @@ export function AcquisitionCapture({
     : setupRequirements.some(item => item.key === "destination" && item.state === "done") ? "done" as const : undefined;
   const settingsStatus = setupAttention(["scanner", "storage"]) ? "attention" as const
     : setupRequirements.some(item => item.key === "scanner" && item.state === "done") ? "done" as const : undefined;
+  const [excessPlan, setExcessPlan] = useState<{ total: number; ids: Set<string> } | null>(null);
+  const reportExcess = useCallback((plan: { total: number; ids: string[] } | null) => setExcessPlan(previous => {
+    if (!plan) return previous === null ? previous : null;
+    if (previous && previous.total === plan.total && previous.ids.size === plan.ids.length && plan.ids.every(id => previous.ids.has(id))) return previous;
+    return { total: plan.total, ids: new Set(plan.ids) };
+  }), []);
+  useEffect(() => { setExcessPlan(null); }, [batchId]);
+  const [bulkSelect, setBulkSelect] = useState<{ id: number; photoId: string }>();
+  const bulkRequest = useRef(0);
+  function openBulk(photoId?: string) {
+    setTools("Send to bulk");
+    if (photoId) setBulkSelect({ id: ++bulkRequest.current, photoId });
+    else requestAnimationFrame(() => document.getElementById("scan-bulk")?.focus({ preventScroll: true }));
+  }
   const batchCounts = acquisitionBatchCounts(progress?.slots ?? [], hasDraft);
   const scannerBatch = progress?.providerId === SCANNER_CAPTURE_PROVIDER;
-  const batchProgress = progress ? acquisitionBatchProgress({ phase: progress.phase, scanner: scannerBatch, counts: batchCounts }) : null;
+  const batchProgress = progress ? acquisitionBatchProgress({ phase: progress.phase, scanner: scannerBatch, counts: batchCounts, excess: excessPlan?.total ?? 0 }) : null;
   const newBatchHref = photoInput ? `/imports/scan?input=${photoInput}`
     : scannerBatch && progress ? `/imports/scan?input=scanner&continue=${encodeURIComponent(progress.runId)}#new-scan-batch` : "/imports/scan";
   function showCards(filter: AcquisitionReviewFilter) {
@@ -880,6 +894,7 @@ export function AcquisitionCapture({
       setReviewNavigation(`Card ${next.position + 1} awaiting review.`);
       revealCard(next.position, true);
     } else if (step.kind === "inventory" || step.kind === "waiting") showInventory();
+    else if (step.kind === "bulk") openBulk();
     else {
       setTools("Capture");
       requestAnimationFrame(() => {
@@ -1081,7 +1096,8 @@ export function AcquisitionCapture({
           <ScanToolbar active={tools} onChange={setTools} footer={<>
               {batchProgress && <AcquisitionBatchProgress stage={batchProgress.stage} paused={batchProgress.paused} next={batchProgress.next}
                 counts={batchCounts} filter={reviewFilter} onNext={followNextStep} onFilter={showCards}
-                pages={progress.pagination.pages} nextHref={newBatchHref} scanner={scannerBatch} />}
+                pages={progress.pagination.pages} nextHref={newBatchHref} scanner={scannerBatch}
+                excess={bulkCleanupEnabled ? excessPlan?.total ?? null : null} onBulk={() => openBulk()} onInventory={() => showInventory()} />}
               {pendingIgnore.current && !ignoreBusy && <button type="button" className={button} onClick={() => {
                 const pending = pendingIgnore.current;
                 const slot = progress.slots.find(slot => slot.photos.some(photo => photo.id === pending?.photoId));
@@ -1262,37 +1278,6 @@ export function AcquisitionCapture({
               )}
               {!photoInput && connection}
             </ScanGroup>
-            <ScanGroup label="Batch">
-              {progress.correctionLibrary && progress.correctionLibrary.pendingCount > 0 &&
-                <a className={button} href="/imports/corrections">Manage correction photos</a>}
-              <a className={button} href={`/imports/batches?q=${progress.batchNumber}&view=all`}>Manage batch</a>
-              <div id="scan-defaults" tabIndex={-1}>
-              <AcquisitionBatchDefaults
-                key={`defaults:${batchId}`}
-                batchId={batchId}
-                defaults={progress.defaults}
-                openerChoices={openerChoices}
-                revision={progress.defaultsRevision}
-                refresh={() => void refresh()}
-              />
-              </div>
-              <div className="text-xs">
-                <h3 className="font-semibold">Batch activity and capacity</h3>
-                <div className="mt-2 space-y-1">
-                <p role="status" aria-live="polite">
-                  {uploads.filter((p) => p.status !== "failed").length} uploading ·{" "}
-                  On this page: {readyPhotos} {readyPhotos === 1 ? "photo" : "photos"} saved · {prepared} {prepared === 1 ? "photo" : "photos"} prepared
-                </p>
-                <p className="text-xs text-[var(--app-muted)]">
-                  {progress.providerId === SCANNER_CAPTURE_PROVIDER ? "Check for missed or doubled cards before adding reviewed matches to Inventory." : progress.availableSlots === 0
-                    ? "Batch full. You can still retry or retake a photo."
-                    : progress.availableSlots === null
-                      ? "No capacity limit set. Stop capture when finished."
-                      : `${progress.availableSlots} cards remaining.`}
-                </p>
-                </div>
-              </div>
-            </ScanGroup>
             <ScanGroup label="Review">
               {visibleCount < filteredSlots.length && <button className={button}
                 onClick={() => setVisibleCount(count => count + 12)}>Show next 12 cards</button>}
@@ -1392,8 +1377,12 @@ export function AcquisitionCapture({
                 revealCard(focusedSlot.position, true);
               }}>Review saved cards</a>}
               <div ref={setEditorHost} tabIndex={-1} />
-            </ScanGroup>
-            <ScanGroup label="View">
+              <AcquisitionBulkReview key={`bulk:${batchId}`} batchId={batchId} slots={progress.slots} defaults={progress.defaults} openerChoices={openerChoices} refresh={refresh}
+                blockedPhotos={blockedPhotos} draftsReady={cachedDrafts.ready} canUsePhotos={canUsePhotos}
+                onConfirmed={ids => setSelectedPhotos(previous => [...new Set([...previous, ...ids])])}
+                onInspect={position => { setReviewFilter("all"); revealCard(position - 1); }} />
+              <section aria-label="Display options" className="space-y-2 border-t border-[var(--app-border)] pt-2">
+                <h3 className="text-sm font-semibold">Display</h3>
               <div className="scan-toolbar-options">
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Review layout">
                   {(["focus", "list"] as const).map(layout => <button key={layout} type="button"
@@ -1438,16 +1427,16 @@ export function AcquisitionCapture({
                   onClick={() => chooseReviewScale(100)} aria-label="Reset card size">Reset</button>
               </div>}
               </div>
+              </section>
             </ScanGroup>
-            <ScanGroup label="Bulk actions">
-              <AcquisitionBulkReview key={`bulk:${batchId}`} batchId={batchId} slots={progress.slots} defaults={progress.defaults} openerChoices={openerChoices} refresh={refresh}
-                blockedPhotos={blockedPhotos} draftsReady={cachedDrafts.ready} canUsePhotos={canUsePhotos}
-                onConfirmed={ids => setSelectedPhotos(previous => [...new Set([...previous, ...ids])])}
-                onInspect={position => { setReviewFilter("all"); revealCard(position - 1); }} />
+            {bulkCleanupEnabled && <ScanGroup label="Send to bulk">
+              <div id="scan-bulk" tabIndex={-1}>
               <BulkCleanup actorId={userId} enabled={bulkCleanupEnabled} batchId={batchId} revision={progress.revision} refresh={refresh}
                 blockedPhotos={blockedPhotos} draftsReady={cachedDrafts.ready} canUsePhotos={canUsePhotos}
+                onPlan={reportExcess} selectRequest={bulkSelect}
                 onInspect={position => { setReviewFilter("all"); revealCard(position - 1); }} />
-            </ScanGroup>
+              </div>
+            </ScanGroup>}
             <ScanGroup label="Inventory">
               {cachedDrafts.ready && <a className={primary + " inline-flex max-w-full text-sm whitespace-normal"} href="#scan-inventory" onClick={event => { event.preventDefault(); showInventory(); }}>
                 Add all confirmed cards to Inventory
@@ -1460,6 +1449,41 @@ export function AcquisitionCapture({
                   selected={selectedPhotos} onSelect={setSelectedPhotos} refresh={refresh}
                   onStopCapture={progress.providerId !== SCANNER_CAPTURE_PROVIDER && progress.phase === "CAPTURING" ? () => control("STOP") : undefined} />
               </div>
+            </ScanGroup>
+            <ScanGroup label="Batch">
+              {progress.correctionLibrary && progress.correctionLibrary.pendingCount > 0 &&
+                <a className={button} href="/imports/corrections">Manage correction photos</a>}
+              <a className={button} href={`/imports/batches?q=${progress.batchNumber}&view=all`}>Manage batch</a>
+              <div id="scan-defaults" tabIndex={-1}>
+              <AcquisitionBatchDefaults
+                key={`defaults:${batchId}`}
+                batchId={batchId}
+                defaults={progress.defaults}
+                openerChoices={openerChoices}
+                revision={progress.defaultsRevision}
+                refresh={() => void refresh()}
+              />
+              </div>
+              <div className="text-xs">
+                <h3 className="font-semibold">Batch activity and capacity</h3>
+                <div className="mt-2 space-y-1">
+                <p role="status" aria-live="polite">
+                  {uploads.filter((p) => p.status !== "failed").length} uploading ·{" "}
+                  On this page: {readyPhotos} {readyPhotos === 1 ? "photo" : "photos"} saved · {prepared} {prepared === 1 ? "photo" : "photos"} prepared
+                </p>
+                <p className="text-xs text-[var(--app-muted)]">
+                  {progress.providerId === SCANNER_CAPTURE_PROVIDER ? "Check for missed or doubled cards before adding reviewed matches to Inventory." : progress.availableSlots === 0
+                    ? "Batch full. You can still retry or retake a photo."
+                    : progress.availableSlots === null
+                      ? "No capacity limit set. Stop capture when finished."
+                      : `${progress.availableSlots} cards remaining.`}
+                </p>
+                </div>
+              </div>
+              {!bulkCleanupEnabled && <BulkCleanup actorId={userId} enabled={bulkCleanupEnabled} batchId={batchId} revision={progress.revision} refresh={refresh}
+                blockedPhotos={blockedPhotos} draftsReady={cachedDrafts.ready} canUsePhotos={canUsePhotos}
+                onPlan={reportExcess} selectRequest={bulkSelect}
+                onInspect={position => { setReviewFilter("all"); revealCard(position - 1); }} />}
             </ScanGroup>
           </ScanToolbar>
             {selection && (
@@ -1576,6 +1600,12 @@ export function AcquisitionCapture({
                           <p className="text-sm font-semibold">
                             Added to Inventory
                           </p>
+                        )}
+                        {photo && !slot.committed && !slot.ignored && excessPlan?.ids.has(photo.id) && (
+                          <div className="flex flex-wrap items-center gap-2 rounded border border-orange-500/50 bg-orange-500/10 p-2 text-sm" data-excess-scan>
+                            <span><strong>Excess copy</strong> · beyond your keep limit, so it is headed for a Bulk Box.</span>
+                            <button type="button" className={button + " py-1 text-xs"} onClick={() => openBulk(photo.id)}>Send to bulk</button>
+                          </div>
                         )}
                         {photo && slot.review && !slot.committed && !slot.ignored && (
                           <div className="flex flex-wrap items-center gap-2">

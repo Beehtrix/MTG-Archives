@@ -55,7 +55,7 @@ for (const {width,count} of cases) test(`filtered ${count}-card review reaches a
       await route.fulfill({json: {...record, suggestions: [{printing, reasons: ["Controlled UI fixture"]}]}});
     });
     await page.goto(`/imports/scan?batch=${batch}`);
-    await (await openScanTools(page, "View")).getByRole("button", {name: "2 columns", exact: true}).click();
+    await (await openScanTools(page, "Review")).getByRole("button", {name: "2 columns", exact: true}).click();
     const first = page.getByTestId("capture-card-1"), target = page.getByTestId(`capture-card-${count}`);
     const filter = (await openScanTools(page, "Review")).getByRole("combobox", {name: "Show cards", exact: true});
     await openScanTools(page, "Review"); await filter.selectOption("ready"); await first.scrollIntoViewIfNeeded();
@@ -86,7 +86,7 @@ for (const {width,count} of cases) test(`filtered ${count}-card review reaches a
     // proposal must independently reveal the same off-page physical card.
     await openScanTools(page, "Review"); await filter.selectOption("ready"); await first.scrollIntoViewIfNeeded();
     await expect(target).toHaveCount(0);
-    await openScanTools(page, "Bulk actions");
+    await openScanTools(page, "Review");
     const bulk = page.getByRole("region", {name: "Bulk match review", exact: true});
     await bulk.getByRole("button", {name: "Bulk Confirm Match", exact: true}).click();
     await bulk.getByRole("link", {name: "Inspect or correct", exact: true}).click();

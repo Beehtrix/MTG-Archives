@@ -11,6 +11,7 @@ export type AcquisitionNextStep =
   | { kind: "count"; label: string; detail: string }
   | { kind: "review"; label: string; detail: string }
   | { kind: "inventory"; label: string; detail: string }
+  | { kind: "bulk"; label: string; detail: string }
   | { kind: "waiting"; label: string; detail: string }
   | { kind: "new-batch"; label: string; detail: string };
 
@@ -51,8 +52,11 @@ export function acquisitionBatchProgress(input: {
   phase: string;
   scanner: boolean;
   counts: AcquisitionBatchCounts;
+  /** Confirmed scans beyond the keep limit, from the batch's Excess scans plan. */
+  excess?: number;
 }): { stage: AcquisitionBatchStage; paused: boolean; next: AcquisitionNextStep } {
   const { phase, scanner, counts } = input;
+  const excess = input.excess ?? 0;
   if (phase === "PAUSED") return { stage: "capture", paused: true, next: { kind: "paused", label: "Refill or end the batch",
     detail: "The hopper emptied before the batch finished. Refill and resume, or end the batch to add its saved cards." } };
   if (phase === "DRAFT" || phase === "CAPTURING") {
@@ -65,6 +69,9 @@ export function acquisitionBatchProgress(input: {
     detail: `${plural(counts.toReview, "card")} left to review${counts.ready ? `, ${counts.ready.toLocaleString("en-US")} ready to add` : ""}.` } };
   if (counts.countUncertain) return { stage: "review", paused: false, next: { kind: "count", label: "Confirm the physical count",
     detail: `${plural(counts.countUncertain, "card is", "cards are")} waiting for the physical count.` } };
+  if (counts.ready && excess) return { stage: "inventory", paused: false, next: { kind: "bulk",
+    label: `Pull ${plural(excess, "excess card")} for bulk`,
+    detail: `${excess === 1 ? "This confirmed card is" : "These confirmed cards are"} beyond your keep limit. Pull them into a Bulk Box first, or add everything to Inventory to keep them.` } };
   if (counts.ready) return { stage: "inventory", paused: false, next: { kind: "inventory",
     label: `Add ${plural(counts.ready, "confirmed card")} to Inventory`,
     detail: "You will see the box, section and space before anything is saved." } };

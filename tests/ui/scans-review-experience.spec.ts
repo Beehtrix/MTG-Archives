@@ -32,7 +32,7 @@ for (const width of [1366, 390, 320]) test(`focused comparison and two-column ov
   await page.goto(`/imports/scan?batch=${f.batch}`);
   await (await openScanTools(page, "Review")).getByRole("link", {name: "Review saved cards", exact:true}).click();
   const first=page.getByTestId("capture-card-1"), second=page.getByTestId("capture-card-2");
-  await expect((await openScanTools(page, "View")).getByRole("button",{name:"1 column",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect((await openScanTools(page, "Review")).getByRole("button",{name:"1 column",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(first).toBeVisible(); await expect(second).toBeVisible();
   expect((await second.boundingBox())!.y).toBeGreaterThan((await first.boundingBox())!.y);
   await expect(first.getByRole("img",{name:/Printing:/})).toBeVisible();
@@ -48,12 +48,12 @@ for (const width of [1366, 390, 320]) test(`focused comparison and two-column ov
   await expect(second).toBeVisible(); await expect(first).toBeVisible();
   await (await openScanTools(page, "Review")).getByRole("button",{name:"Previous card",exact:true}).click();
   await expect(first.getByRole("combobox",{name:"Card condition",exact:true})).toHaveValue("LP");
-  await (await openScanTools(page, "View")).getByRole("button", {name: "2 columns",exact:true}).click();
+  await (await openScanTools(page, "Review")).getByRole("button", {name: "2 columns",exact:true}).click();
   await expect(first).toBeVisible(); await expect(second).toBeVisible();
   const a=await first.boundingBox(),b=await second.boundingBox();
   expect(Math.abs(a!.y-b!.y)<5).toBe(true);
   await page.screenshot({path:`test-results/scans-overview-${width}.png`,fullPage:false});
-  await (await openScanTools(page, "View")).getByRole("button",{name:"1 column",exact:true}).click();
+  await (await openScanTools(page, "Review")).getByRole("button",{name:"1 column",exact:true}).click();
   await expect(first.getByRole("combobox",{name:"Card condition",exact:true})).toHaveValue("LP");
   await page.reload(); await first.scrollIntoViewIfNeeded();
   await expect(first.getByRole("combobox",{name:"Card condition",exact:true})).toHaveValue("LP");
@@ -96,7 +96,7 @@ for (const width of [1366, 390, 320]) test(`focused comparison and two-column ov
     await expect(page.getByText("No other cards awaiting review on this page. Check the other saved-card pages.",{exact:true})).toBeVisible();
     await expect(page.getByTestId("capture-card-14")).toBeVisible();
   }
-  const toolbar = await openScanTools(page, "View");
+  const toolbar = await openScanTools(page, "Review");
   await expect(toolbar.getByRole("group", { name: "Review layout" })).toBeVisible();
   await expect(toolbar.getByRole("group", { name: "Review mode" })).toBeVisible();
   await openScanTools(page, "Batch");

@@ -76,7 +76,7 @@ for(const viewport of [{width:1366,height:768},{width:1280,height:720},{width:19
     await page.getByTestId("capture-card-2").getByRole("button",{name:"Confirm and next",exact:true}).click();
     await expect(page.getByTestId("capture-card-3").getByRole("button",{name:"Confirm and next",exact:true})).toBeEnabled();
   });
-  await (await openScanTools(page, "View")).getByRole("button", {name: "2 columns",exact:true}).click();
+  await (await openScanTools(page, "Review")).getByRole("button", {name: "2 columns",exact:true}).click();
   await (await openScanTools(page, "Review")).getByRole("link", {name: "Review saved cards",exact:true}).click();
   const second=page.getByTestId("capture-card-2");
   const columns=await Promise.all([first,second].map(card=>card.boundingBox()));
@@ -107,7 +107,7 @@ test("pending two-column reviews keep Confirm and Correct visible on a laptop",a
       evidence:{geometry:{status:"MISSING"},rotation:null,observations:[],...record.evidence,identifiers:{...record.evidence?.identifiers,languages:["fr"]}}}});
   });
   await page.goto(`/imports/scan?batch=${f.batch}`);
-  await (await openScanTools(page, "View")).getByRole("button", {name: "2 columns",exact:true}).click();
+  await (await openScanTools(page, "Review")).getByRole("button", {name: "2 columns",exact:true}).click();
   await (await openScanTools(page, "Review")).getByRole("link", {name: "Review saved cards",exact:true}).click();
   for(const number of [1,2]){
     const card=page.getByTestId(`capture-card-${number}`);
