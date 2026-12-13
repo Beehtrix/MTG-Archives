@@ -32,17 +32,15 @@ BEGIN
 END $$;
 
 CREATE FUNCTION inventory_front_color_mask(colors jsonb, faces jsonb)
-RETURNS smallint LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
-DECLARE
-  mask smallint := inventory_filter_color_mask(colors, false);
-  front_face jsonb := faces -> 0;
-BEGIN
-  IF mask <> 0 OR front_face IS NULL THEN RETURN mask; END IF;
-  mask := inventory_filter_color_mask(front_face -> 'colors', false);
-  IF mask <> 0 THEN RETURN mask; END IF;
-  RETURN inventory_filter_color_mask(coalesce(nullif(front_face -> 'colorIndicator','null'::jsonb),
-                                              front_face -> 'color_indicator'), false);
-END $$;
+RETURNS smallint LANGUAGE sql IMMUTABLE PARALLEL SAFE
+-- A parsed SQL body binds the helper when installed and preserves its
+-- dependency when pg_dump restores with an empty search path.
+RETURN coalesce(
+  nullif(inventory_filter_color_mask(colors, false), 0),
+  nullif(inventory_filter_color_mask(faces -> 0 -> 'colors', false), 0),
+  inventory_filter_color_mask(coalesce(nullif(faces -> 0 -> 'colorIndicator', 'null'::jsonb),
+                                      faces -> 0 -> 'color_indicator'), false)
+);
 
 ALTER TABLE "Card"
   ADD COLUMN "inventoryColorMask" smallint GENERATED ALWAYS AS (inventory_front_color_mask(colors, "cardFaces")) STORED,
