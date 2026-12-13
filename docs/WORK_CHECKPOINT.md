@@ -1,3 +1,7 @@
+## Current - Physical deck deletion undo, December 12, 2026
+
+The sole laptop worker continues #1167 on feature/1167-physical-deck-undo, stacked on League undo #1283 at bad0ebce. Capture the deck storage, returned copies and any merged stacks with the deck receipt. Restore checks changed or newly reserved stock, historical references and current authority. The local review and PostgreSQL results belong in the PR. Inventory and location contents are covered separately by #1282. Cleanup #1281 passed all ten checks and desktop and phone review and is awaiting individual review.
+
 ## Current - League deck deletion undo, December 12, 2026
 
 The sole laptop worker is continuing #1167 on feature/1167-league-deck-undo from 9f303336. The League deck list offers the same five-minute deletion undo as the ordinary Deck Library. Restore checks membership, current authority and the original monthly slot. Recorded match decks stay locked. The inventory bulk undo is tracked in #1282. Returning stock from a deleted physical deck remains open. Hosted PostgreSQL and desktop and phone qualification are pending.

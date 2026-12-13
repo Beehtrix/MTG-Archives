@@ -49,7 +49,7 @@ export async function latestDeletedLot(db: Pick<PrismaClient, "$queryRaw">, acto
   return row;
 }
 
-async function checkDetachedTrades(tx: Tx, links: DetachedLinks) {
+export async function checkDetachedTrades(tx: Tx, links: DetachedLinks) {
   const tradeIds = links.Trade.map(row => row.id);
   if (links.TradeLine.length) {
     const lines = await tx.tradeLine.findMany({ where: { id: { in: links.TradeLine.map(row => row.id) } }, select: { tradeId: true } });

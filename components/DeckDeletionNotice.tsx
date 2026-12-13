@@ -21,7 +21,7 @@ export function DeckDeletionNotice({ receipt }: { receipt: Receipt | null }) {
     <div ref={notice} tabIndex={-1} role="status" className="rounded border border-zinc-700 p-3">
       {receipt && receipt.token !== expiredToken ? (
         <form action={undoDeckDeletion} className="flex flex-wrap items-center gap-3">
-          <span>Deleted {receipt.name}. You have five minutes to restore this deck list.</span>
+          <span>Deleted {receipt.name}. You have five minutes to undo this deletion.</span>
           <input type="hidden" name="token" value={receipt.token} />
           <SubmitButton className="rounded border px-3 py-2" pendingLabel="Restoring?">Undo deck deletion</SubmitButton>
         </form>

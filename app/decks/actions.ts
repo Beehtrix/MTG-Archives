@@ -3,6 +3,9 @@ import { bulkReservations } from "@/lib/bulk-cleanup-service";
 import { selectedDeckStock } from "@/lib/deck-committed-printings";
 
 import { captureDeckList, DeckUndoConflict, restoreDeckList } from "@/lib/deck-list-undo";
+import { DeckStorageConflict, prepareDeckStorage } from "@/lib/deck-storage-undo";
+import { captureLocationLinks, LocationDeletionError } from "@/lib/unused-location-undo";
+import { InventoryDeleteUndoError } from "@/lib/inventory-delete-links";
 import { addDeckPrinting } from "@/lib/deck-add-printing";
 
 import { commitInventoryToDeckRow, deckMoveAuditMetadata, rejectLeagueInventoryCommitment } from "@/lib/deck-commit-row";
@@ -44,7 +47,6 @@ import {
   matchesDeckCardPrinting,
 } from "@/lib/deck-commitments";
 import {
-  findSystemDeckLocation,
   getDeckCommittedSummary,
   returnCommittedInventoryFromDeckTx,
 } from "@/lib/deck-inventory";
@@ -437,6 +439,7 @@ export async function deleteDeck(fd: FormData) {
     const { playerId: ownerPlayerId } = await tx.user.findUniqueOrThrow({
       where: { id: deck.ownerUserId }, select: { playerId: true },
     });
+    const storage = await prepareDeckStorage(tx, deckId, ownerPlayerId, destinationLocationId);
     const committedQuantity = ownerPlayerId
       ? (await getDeckCommittedSummary(tx, { deckId, ownerPlayerId })).committedQuantity
       : 0;
@@ -450,7 +453,7 @@ export async function deleteDeck(fd: FormData) {
         "Type DELETE to confirm returning committed inventory and deleting this deck.",
       );
     }
-    const token = await captureDeckList(tx, deckId, user.id, adminMode);
+    const token = await captureDeckList(tx, deckId, user.id, adminMode, storage?.id);
     if (ownerPlayerId && committedQuantity > 0) {
       await returnCommittedInventoryFromDeckTx(tx, {
         actorUserId: user.id,
@@ -460,28 +463,30 @@ export async function deleteDeck(fd: FormData) {
         destinationLocationId,
         destinationLocationSection: formString(fd, "destinationLocationSection"),
         mode: "returned_from_deck_for_delete",
+        beforeReturn: storage?.beforeReturn,
         reason: `Returned committed inventory before deleting deck “${deck.name}”.`,
       });
     }
-    const deckLocation = ownerPlayerId
-      ? await findSystemDeckLocation(tx, { deckId, ownerPlayerId })
-      : await tx.inventoryLocation.findUnique({ where: { deckId }, select: { id: true } });
-    if (deckLocation) {
-      await tx.$queryRaw`SELECT id FROM "InventoryLocation" WHERE id = ${deckLocation.id} FOR UPDATE`;
+    if (storage) {
+      if (!token) throw new DeckStorageConflict("The deck storage changed before deletion.");
       const remaining = await tx.inventoryItem.count({
-        where: { locationId: deckLocation.id, quantity: { gt: 0 } },
+        where: { locationId: storage.id, quantity: { gt: 0 } },
       });
       if (remaining > 0) {
         throw new Error(
           "Cannot delete deck while committed inventory remains in its deck location.",
         );
       }
-      await tx.inventoryLocation.delete({ where: { id: deckLocation.id } });
+      const finishLinks = await captureLocationLinks(tx, storage.id);
+      await tx.inventoryLocation.delete({ where: { id: storage.id } });
+      await storage.finish(token, await finishLinks());
     }
     await tx.deck.delete({ where: { id: deckId } });
     return token;
-  });
+  }, { timeout: 30_000 });
   revalidatePath("/decks");
+  revalidatePath("/inventory");
+  revalidatePath("/locations");
   const league = deck.commanderLeagueDeck?.league;
   const deletedQuery = undoToken ? '?deletedDeck=' + encodeURIComponent(undoToken) : '';
   if (league?.members.length) {
@@ -496,17 +501,20 @@ export async function undoDeckDeletion(fd: FormData) {
   const scope = await getAccessScope(user);
   let deckId: string;
   try {
-    deckId = await prisma.$transaction(tx => restoreDeckList(tx, user.id, formString(fd, "token"), scope?.mode === "admin"));
+    deckId = await prisma.$transaction(tx => restoreDeckList(tx, user.id, formString(fd, "token"), scope?.mode === "admin"), { timeout: 30_000 });
   } catch (error) {
     // Missing catalog rows and reused IDs are conflicts. The transaction rolls
     // back the entire restore, including its receipt, on either condition.
     const constraint = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2010"
       && ["23503", "23505"].includes(String(error.meta?.code));
-    if (error instanceof DeckUndoConflict || constraint) redirect("/decks?deckUndo=unavailable");
+    if (error instanceof DeckUndoConflict || error instanceof DeckStorageConflict || error instanceof LocationDeletionError ||
+        error instanceof InventoryDeleteUndoError || constraint) redirect("/decks?deckUndo=unavailable");
     throw error;
   }
   revalidatePath("/decks");
   revalidatePath('/decks/' + deckId);
+  revalidatePath("/inventory");
+  revalidatePath("/locations");
   const leagueDeck = await prisma.commanderLeagueDeck.findUnique({
     where: { archiveDeckId: deckId }, select: { leagueId: true },
   });
