@@ -221,3 +221,16 @@ test("indexed text uses individual values inside the original inventory scope", 
     some: {field: "oracle", value: {contains: "flying", mode: "insensitive"}},
   }}}]});
 });
+
+test("one literal wildcard searches indexed lines and other patterns retain RE2", () => {
+  for (const [raw, indexed] of [
+    ["o:/draw.*card/", true],
+    ["o:/draw.*two.*card/", false],
+    ["o:/draw.+card/", false],
+    ["o:/draw.*skip/", false],
+  ] as const) {
+    const compiled = compileLocalScryfallQuery(raw);
+    assert(compiled.ok);
+    assert.equal(Boolean(compiled.cardFilter), indexed, raw);
+  }
+});

@@ -810,7 +810,9 @@ function indexedTerm(node: Extract<QueryNode, { kind: "term" }>): Prisma.CardWhe
       // literal runs as a LIKE pattern. Keep other regex syntax with RE2,
       // including letters with special Unicode case-fold mappings.
       const runs = value.split(".*");
-      if (runs.length < 2 || runs.some(run => !/^[A-Za-z0-9 -]+$/.test(run) || /[iks]/i.test(run))) return undefined;
+      if (runs.length !== 2 || runs.some(run => !/^[A-Za-z0-9 -]+$/.test(run) || /[iks]/i.test(run))) {
+        return undefined;
+      }
       return { queryTexts: { some: {
         OR: [{ field, NOT: { value: { contains: "\n" } } }, { field: field + ":line" }],
         value: { contains: runs.join("%"), mode: "insensitive" },
