@@ -373,7 +373,7 @@ test("vault creation, multi-selection fill, advisory overflow, refreshed occupan
     await expect(binderChecked).toHaveCount(4);
     await page.getByRole("button", { name: "Close", exact: true }).click();
     await page.getByRole("button", { name: "Table View", exact: true }).click();
-    await page.getByRole("button", { name: "Next page", exact: true }).click();
+    await page.getByRole("link", { name: "Next page", exact: true }).click();
     await expect(selected).toHaveCount(2);
     await expect(checked).toHaveCount(0);
     await page.goto("/imports");

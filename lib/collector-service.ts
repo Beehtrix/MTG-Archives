@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import {
-  collectorDetail,
+  prepareCollectorDetail,
+  priceCollectorDetail,
   collectorProgress,
   collectorWishlistTargets,
   type CollectorCard,
@@ -31,9 +32,14 @@ export async function readCollectorProgress(db: Pick<Prisma.TransactionClient, "
   return collectorProgress(cards, await readCollectorInventory(db, ownerId, set), ownerId);
 }
 
-export async function readCollectorDetail(db: Pick<Prisma.TransactionClient, "inventoryItem">,
-  ownerId: string, set: string, cards: CollectorCard[], options: Parameters<typeof collectorDetail>[3]) {
-  return collectorDetail(cards, await readCollectorInventory(db, ownerId, set), ownerId, options);
+export async function readCollectorDetail(db: Pick<Prisma.TransactionClient, "inventoryItem" | "card">,
+  ownerId: string, set: string, cards: CollectorCard[], options: Parameters<typeof prepareCollectorDetail>[3],
+  preferredProvider = "scryfall") {
+  const page = prepareCollectorDetail(cards, await readCollectorInventory(db, ownerId, set), ownerId, options);
+  if (preferredProvider === "scryfall") return priceCollectorDetail(page);
+  const ids = [...new Set([...page.printings.values()].flat().map(entry => entry.card.id))];
+  const local = await db.card.findMany({ where: { scryfallId: { in: ids } }, select: { scryfallId: true, prices: true } });
+  return priceCollectorDetail(page, preferredProvider, new Map(local.flatMap(card => card.scryfallId ? [[card.scryfallId, card.prices] as const] : [])));
 }
 
 type CollectorWishlistSelection = {scope: "all"} | {scope: "one"; targetId: string};

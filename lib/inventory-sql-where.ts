@@ -8,6 +8,7 @@ const columns = {
     sourceType: 'i."sourceType"::text', language: "i.language", condition: "i.condition" },
   card: { id: "c.id", name: "c.name", searchName: 'c."searchName"', setCode: 'c."setCode"', collectorNumber: 'c."collectorNumber"',
     typeLine: 'c."typeLine"', oracleText: 'c."oracleText"', setName: 'c."setName"', rarity: "c.rarity", manaValue: 'c."manaValue"' },
+  text: { field: "qt.field", value: "qt.value" },
   location: { id: "l.id", ownerPlayerId: 'l."ownerPlayerId"', name: "l.name", normalizedName: 'l."normalizedName"',
     type: "l.type", kind: "l.kind::text", active: "l.active", visibility: "l.visibility::text" },
   player: { id: 'i."currentOwnerId"' },
@@ -61,6 +62,18 @@ export function inventorySqlWhere(where: unknown, entity: Entity = "item"): Frag
     if (key === "AND" || key === "OR") {
       const terms = Array.isArray(value) ? value : [value];
       return combine(terms.map(term => inventorySqlWhere(term, entity)), key === "AND" ? " AND " : " OR ");
+    }
+    if ((entity === "text" || entity === "card") && key === "NOT" && object(value)) {
+      const inner = inventorySqlWhere(value, entity);
+      return inner && Prisma.sql`NOT (${inner})`;
+    }
+    if (entity === "card" && key === "queryTexts" && object(value) && Object.keys(value).length === 1) {
+      const operation = Object.keys(value)[0];
+      if (operation !== "some" && operation !== "none") return null;
+      const match = inventorySqlWhere(value[operation], "text");
+      if (!match) return null;
+      const ids = Prisma.sql`SELECT qt."cardId" FROM "CardQueryText" qt WHERE ${match}`;
+      return operation === "some" ? Prisma.sql`c.id IN (${ids})` : Prisma.sql`c.id NOT IN (${ids})`;
     }
     if (Object.hasOwn(columns[entity], key)) {
       // Every identifier here is a source constant from the column map.

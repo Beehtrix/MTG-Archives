@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { deleteInventoryStack } from "../../lib/inventory-delete";
 import { bulkDeleteInventoryItems } from "../../lib/inventory-locations";
-import { latestDeletedLot, prepareDeletedLotUndo, restoreDeletedLot } from "../../lib/inventory-delete-undo";
+import { latestDeletedLot, prepareDeletedLotsUndo, restoreDeletedLot } from "../../lib/inventory-delete-undo";
 
 assert.ok(["/inventory_delete_fixture", "/inventory_delete_undo_fixture"].includes(new URL(process.env.DATABASE_URL!).pathname));
 const db = new PrismaClient(), owner = randomUUID(), other = randomUUID(), cardId = randomUUID();
@@ -57,7 +57,7 @@ async function run() {
   assert.equal((await db.trade.findUniqueOrThrow({ where: { id: tradeId } })).offeredInventoryItemId, itemId);
   assert.equal(await db.inventoryAuditLog.count({ where: { inventoryItemId: itemId, changeType: "inventory_delete_undone" } }), 1);
   const selectedStack = { actorUserId: owner, allowedOwnerId: owner, itemIds: [itemId],
-    scope: "selected" as const, reason: "Delete selected card", prepareSelectedStackUndo: prepareDeletedLotUndo };
+    scope: "selected" as const, reason: "Delete selected card", prepareRemovalUndo: prepareDeletedLotsUndo };
   await assert.rejects(bulkDeleteInventoryItems(db, { ...selectedStack, allowedOwnerId: other }));
   assert.deepEqual(await lot(), before);
   const shortcut = await bulkDeleteInventoryItems(db, { ...selectedStack, sourceLocationId: loc });
@@ -69,6 +69,45 @@ async function run() {
   assert.equal(await db.inventoryAuditLog.count({ where: {
     changeType: "bulk_inventory_delete_selected", inventoryItemId: itemId,
   } }), 1);
+  const secondLot = await db.inventoryItem.create({ data: {
+    id: randomUUID(), currentOwnerId: owner, cardId, condition: "LP", locationId: loc, locationSection: "Lower", quantity: 4,
+  } });
+  await db.inventoryLocation.update({ where: { id: loc }, data: { storageLayout: { capacity: 8, sections: [] } } });
+  const sharedTrade = await db.trade.update({ where: { id: tradeId }, data: { requestedInventoryItemId: secondLot.id } });
+  for (const scope of ["selected", "matching", "location"] as const) {
+    await bulkDeleteInventoryItems(db, { actorUserId: owner, allowedOwnerId: owner, scope,
+      sourceLocationId: scope === "location" ? loc : undefined,
+      itemIds: scope === "selected" ? [itemId, secondLot.id] : undefined,
+      where: scope === "selected" ? undefined : { locationId: loc },
+      prepareRemovalUndo: prepareDeletedLotsUndo });
+    const receipt = await latestDeletedLot(db, owner, owner);
+    assert.equal(receipt.stackCount, 2);
+    assert.equal(receipt.quantity, 7);
+    assert.equal(await db.inventoryItem.count({ where: { locationId: loc } }), 0);
+    const detached = await db.trade.findUniqueOrThrow({ where: { id: tradeId } });
+    assert.equal(detached.offeredInventoryItemId, null);
+    assert.equal(detached.requestedInventoryItemId, null);
+    // Each individual lot fits in six available spaces, but the seven copies together do not.
+    await assert.rejects(db.$transaction(async tx => {
+      await tx.acquisitionSession.create({ data: { createdByUserId: owner, ownerPlayerId: owner, locationId: loc,
+        section: "Other", scannerReserved: 2, requestKey: randomUUID(), requestPayload: "fixture", placement: {}, policy: {} } });
+      await restoreDeletedLot(tx, owner, owner, receipt.token);
+    }), /original storage is full/);
+    assert.equal(await db.inventoryItem.count({ where: { locationId: loc } }), 0);
+    await undo(receipt.token);
+    assert.deepEqual(await lot(), before);
+    assert.deepEqual(await db.inventoryItem.findUniqueOrThrow({ where: { id: secondLot.id } }), secondLot);
+    assert.deepEqual(await db.trade.findUniqueOrThrow({ where: { id: tradeId } }), sharedTrade);
+    await assert.rejects(undo(receipt.token), /no longer available/);
+  }
+  const peerLot = await db.inventoryItem.create({ data: { currentOwnerId: other, cardId, condition: "NM", quantity: 1 } });
+  await bulkDeleteInventoryItems(db, { actorUserId: other, itemIds: [itemId, peerLot.id], prepareRemovalUndo: prepareDeletedLotsUndo });
+  const adminReceipt = await latestDeletedLot(db, other, null);
+  assert.equal(await latestDeletedLot(db, other, other), undefined);
+  await assert.rejects(undo(adminReceipt.token, other, other), /no longer available/);
+  await undo(adminReceipt.token, other, null);
+  assert.deepEqual(await db.inventoryItem.findUniqueOrThrow({ where: { id: peerLot.id } }), peerLot);
+  console.log("PASS bulk selected, matching and location deletion restore exact lots, both distinct trade slots, current authority and replay guards");
   await remove(other);
   const elevated = (await latestDeletedLot(db, other, null)).token;
   await assert.rejects(undo(elevated, other, other), /no longer available/);
@@ -91,7 +130,7 @@ async function main() {
       await db.importBatchItem.deleteMany({ where: { importBatchId: batchId } });
       await db.importBatch.deleteMany({ where: { id: batchId } });
       await db.inventoryAuditLog.deleteMany({ where: { changedByUserId: { in: [owner, other] } } });
-      await db.inventoryItem.deleteMany({ where: { currentOwnerId: owner } });
+      await db.inventoryItem.deleteMany({ where: { cardId } });
       await db.inventoryLocation.deleteMany({ where: { id: loc } });
       await db.card.deleteMany({ where: { id: cardId } });
       await db.user.deleteMany({ where: { id: { in: [owner, other] } } });

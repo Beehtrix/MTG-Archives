@@ -47,7 +47,7 @@ async function authorize(
     !actor.adminMode ||
     !user?.isActive ||
     user.forcePasswordChange ||
-    !isAdminUser(user, user.player)
+    !isAdminUser(user)
   )
     throw new Error(
       "Catalog maintenance requires an active administrator in Admin Mode",

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { scryfallCardIdentity } from "./scryfall-card-identity";
+import { formatSelectedPrice, selectPreferredCardPrice } from "./price-history";
 
 export const collectorCardSchema = z.object({
   id: z.string().min(1), oracle_id: z.string().min(1).optional(), name: z.string().min(1),
@@ -114,8 +115,9 @@ export function collectorWishlistTargets(
 
 const PAGE_SIZE = 50;
 const byCardName = new Intl.Collator("en", {numeric: true});
-export function collectorDetail(cards: CollectorCard[], owned: CollectorOwned[], ownerId: string,
-  {mode, page, missingOnly}: {mode: CollectorMode; page: number; missingOnly: boolean}): CollectorDetail {
+type DetailOptions = {mode: CollectorMode; page: number; missingOnly: boolean};
+export function prepareCollectorDetail(cards: CollectorCard[], owned: CollectorOwned[], ownerId: string,
+  {mode, page, missingOnly}: DetailOptions) {
   const targets = collectorTally(cards, owned, ownerId)[mode];
   const rows = Array.from(targets.values()).filter(row => !missingOnly || row.quantity === 0);
   rows.sort((a, b) => byCardName.compare(a.name, b.name) ||
@@ -125,16 +127,36 @@ export function collectorDetail(cards: CollectorCard[], owned: CollectorOwned[],
   const current = Math.min(page, pages);
   const pageRows = rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const visible = new Map(pageRows.map(row => [row.id, row]));
+  const printings = new Map<string, {card: CollectorCard; finish: CollectorCard["finishes"][number]}[]>();
   for (const card of cards.filter(eligibleCollectorCard)) {
     for (const finish of card.finishes) {
       const row = visible.get(mode === "grouped" ? groupKey(card) : card.id + ":" + finish);
       if (!row) continue;
-      const price = card.prices?.[finish === "nonfoil" ? "usd" : finish === "foil" ? "usd_foil" : "usd_etched"];
-      (row.catalogPrintings ??= []).push([card.set.toUpperCase(), card.collector_number && "#" + card.collector_number,
-        collectorFinishLabels[finish], price ? "$" + price : "Price unavailable"].filter(Boolean).join(" "));
+      const entries = printings.get(row.id) ?? [];
+      entries.push({card, finish});
+      printings.set(row.id, entries);
       if (mode === "variants") row.scryfallId = card.id;
     }
   }
-  return {rows: pageRows,
-    progress: count(targets), page: current, pages, matches: rows.length};
+  return { detail: {rows: pageRows, progress: count(targets), page: current, pages, matches: rows.length}, printings };
+}
+
+export function priceCollectorDetail({detail, printings}: ReturnType<typeof prepareCollectorDetail>,
+  preferredProvider = "scryfall", localPrices: ReadonlyMap<string, unknown> = new Map()): CollectorDetail {
+  return { ...detail, rows: detail.rows.map(row => ({
+    ...row,
+    catalogPrintings: printings.get(row.id)?.map(({card, finish}) => {
+      const local = localPrices.get(card.id);
+      const prices = { ...(local && typeof local === "object" ? local : {}), ...card.prices };
+      const price = selectPreferredCardPrice([], prices, {
+        preferredProvider, finish: finish === "nonfoil" ? "normal" : finish, strictFinish: true,
+      });
+      return [card.set.toUpperCase(), card.collector_number && "#" + card.collector_number,
+        collectorFinishLabels[finish], price ? formatSelectedPrice(price) : "Price unavailable"].filter(Boolean).join(" ");
+    }),
+  })) };
+}
+
+export function collectorDetail(cards: CollectorCard[], owned: CollectorOwned[], ownerId: string, options: DetailOptions) {
+  return priceCollectorDetail(prepareCollectorDetail(cards, owned, ownerId, options));
 }

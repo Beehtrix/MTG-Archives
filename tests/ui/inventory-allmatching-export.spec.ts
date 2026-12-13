@@ -43,7 +43,7 @@ test("all-matching Inventory export includes filtered entries beyond the visible
     await page.waitForURL(/\/dashboard/);
     await page.goto("/inventory?displayMode=exact&pageSize=10&cardName=Forest");
     await expect(page.locator(".inventory-results tbody tr")).toHaveCount(10);
-    await expect(page.getByRole("button", { name: "Next page", exact: true })).toBeEnabled();
+    await expect(page.getByRole("link", { name: "Next page", exact: true })).toBeEnabled();
     await page.getByRole("button", { name: "Select all matching filters" }).click();
     await expect(page.locator(".inventory-selection-context").filter({ hasText: "All 12 matching entries" })).toContainText("12 physical copies");
     await page.locator("summary").filter({ hasText: "More actions" }).click();

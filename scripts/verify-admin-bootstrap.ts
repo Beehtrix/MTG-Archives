@@ -26,7 +26,7 @@ async function main() {
     assert.equal(await db.user.count(), 1);
     assert.equal(await db.player.count(), 1);
     assert.equal(await db.initialAdminProvisioning.count(), 1);
-    assert.ok(user.player?.isAdmin);
+    assert.equal(user.player?.isAdmin, false);
     assert.equal(user.role, "ADMIN");
     assert.equal(user.forcePasswordChange, true);
     assert.ok(await bcrypt.compare(options.password, user.passwordHash));

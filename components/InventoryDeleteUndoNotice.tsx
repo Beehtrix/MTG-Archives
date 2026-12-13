@@ -11,7 +11,7 @@ async function undo(form: FormData) {
   const user = await requireLogin();
   const scope = await getAccessScope(user);
   try {
-    await prisma.$transaction(tx => restoreDeletedLot(tx, user.id, scope?.mode === "admin" ? null : user.playerId ?? "", String(form.get("token") ?? "")));
+    await prisma.$transaction(tx => restoreDeletedLot(tx, user.id, scope?.mode === "admin" ? null : user.playerId ?? "", String(form.get("token") ?? "")), { timeout: 30_000 });
   } catch (error) {
     if (error instanceof InventoryDeleteUndoError || error instanceof DeckTradeWriteError) return error.message;
     if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2003", "P2034"].includes(error.code)) return "The inventory or its references changed after deletion.";

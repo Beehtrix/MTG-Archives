@@ -173,7 +173,7 @@ async function authorize(
     !user?.isActive ||
     user.forcePasswordChange ||
     !(
-      (actor.adminMode && isAdminUser(user, user.player)) ||
+      (actor.adminMode && isAdminUser(user)) ||
       (user.playerId === ownerPlayerId && user.player?.active)
     )
   )

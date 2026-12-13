@@ -30,16 +30,11 @@ import {
 import { formatScryfallError, getCardByScryfallIdResult } from "@/lib/scryfall";
 import { revalidatePath } from "next/cache";
 import { InventoryDeleteUndoNotice } from "@/components/InventoryDeleteUndoNotice";
-import { prepareDeletedLotUndo } from "@/lib/inventory-delete-undo";
+import { prepareDeletedLotsUndo } from "@/lib/inventory-delete-undo";
 import { cleanupZeroQuantityInventory, deleteInventoryItem } from "./actions";
-import { SubmitButton } from "@/components/feedback/SubmitButton";
+import { ZeroQuantityCleanupForm } from "@/components/ZeroQuantityCleanupForm";
 import { InventoryAdvancedSearch } from "@/components/InventoryAdvancedSearch";
 import { InventoryQuickCardNameSearch } from "@/components/InventoryQuickCardNameSearch";
-import {
-  cn,
-  filterPrimaryButtonClass,
-  filterSelectClass,
-} from "@/components/filterStyles";
 import {
   ensureDefaultLocation,
   getInventoryExactPrintings,
@@ -71,6 +66,7 @@ import {
 } from "@/lib/inventory-related-cards";
 import { getActiveLocationTypes } from "@/lib/location-types";
 import { addDeckCard } from "@/app/decks/actions";
+import { listPageSize } from "@/lib/list-browse";
 
 export default async function InventoryPage({
   searchParams,
@@ -111,10 +107,7 @@ export default async function InventoryPage({
 
   const displayMode: "exact" | "grouped" =
     p.displayMode === "grouped" ? "grouped" : "exact";
-  const pageSizeOptions = [10, 25, 50, 100, 250];
-  const initialPageSize = pageSizeOptions.includes(Number(p.pageSize))
-    ? Number(p.pageSize)
-    : 50;
+  const initialPageSize = listPageSize(p.pageSize, user?.listPageSize ?? 50);
   const initialBrowsingMode: "paginated" | "infinite" =
     p.browse === "infinite" ? "infinite" : "paginated";
   const sortField = p.sort || "cardName";
@@ -739,7 +732,7 @@ export default async function InventoryPage({
         };
       }
       const result = await bulkDeleteInventoryItems(prisma, {
-        prepareSelectedStackUndo: prepareDeletedLotUndo,
+        prepareRemovalUndo: prepareDeletedLotsUndo,
         skipProtectedStacks: true,
         actorUserId: actionUser.id,
         itemIds: selectionMode === "all" ? undefined : itemIds,
@@ -1067,26 +1060,7 @@ export default async function InventoryPage({
             Zero-quantity rows are hidden from inventory. Current zero-quantity
             rows: {zeroQuantityCount}.
           </p>
-          <form
-            action={cleanupZeroQuantityInventory}
-            className="flex flex-wrap gap-2 items-end"
-          >
-            <label className="text-sm flex-1 min-w-64">
-              Cleanup reason
-              <input
-                name="reason"
-                defaultValue="Admin cleanup of zero-quantity inventory items."
-                className={cn(filterSelectClass, "mt-1 w-full")}
-              />
-            </label>
-            <SubmitButton
-              pendingLabel="Cleaning up…"
-              className={filterPrimaryButtonClass}
-              disabled={zeroQuantityCount === 0}
-            >
-              Clean up zero-quantity inventory items
-            </SubmitButton>
-          </form>
+          <ZeroQuantityCleanupForm action={cleanupZeroQuantityInventory} disabled={zeroQuantityCount === 0} />
         </details>
       ) : null}
       <InventoryWorkspace
@@ -1181,6 +1155,7 @@ export default async function InventoryPage({
             pageHrefBase={pageHrefBase}
             infiniteApiPath="/api/inventory/list"
             initialPageSize={initialPageSize}
+            persistPageSize={Boolean(user)}
             initialBrowsingMode={initialBrowsingMode}
             initialSortField={String(sortField)}
             initialSortDirection={sortDirection}

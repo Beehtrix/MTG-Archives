@@ -231,17 +231,13 @@ export function registerArchiveTools(
       },
     },
     (input) =>
-      withSetCatalog(false, input.set, async (tx, user, catalog) => ({
-        set: input.set,
-        checkedAt: catalog.checkedAt,
-        ...(await readCollectorDetail(
-          tx,
-          player(user),
-          input.set,
-          catalog.cards,
-          input,
-        )),
-      })),
+      withSetCatalog(false, input.set, async (tx, user, catalog) => {
+        const { preferredPriceProvider } = await tx.user.findUniqueOrThrow({
+          where: { id: user.id }, select: { preferredPriceProvider: true },
+        });
+        const detail = await readCollectorDetail(tx, player(user), input.set, catalog.cards, input, preferredPriceProvider);
+        return { set: input.set, checkedAt: catalog.checkedAt, ...detail };
+      }),
   );
   server.registerTool(
     "wish_for_missing_set_cards",

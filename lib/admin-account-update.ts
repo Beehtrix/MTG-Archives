@@ -39,7 +39,6 @@ type AccountEdit = {
 
 const accountAccess = {
   id: true, username: true, role: true, isActive: true, forcePasswordChange: true, playerId: true,
-  player: { select: { isAdmin: true } },
 } satisfies Prisma.UserSelect;
 
 export async function updateAdminAccount(db: PrismaClient, actorId: string, targetId: string, edit: AccountEdit) {
@@ -49,18 +48,19 @@ export async function updateAdminAccount(db: PrismaClient, actorId: string, targ
     // Read the actor and remaining administrators after taking the lock.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(734021, 1)::text`;
     const actor = await tx.user.findUnique({ where: { id: actorId }, select: accountAccess });
-    if (!actor?.isActive || actor.forcePasswordChange || !isAdminUser(actor, actor.player))
+    if (!actor?.isActive || actor.forcePasswordChange || !isAdminUser(actor))
       return "Active administrator access is required to save an account.";
     const target = await tx.user.findUnique({ where: { id: targetId }, select: accountAccess });
     if (!target) return "This account is no longer available.";
     if (targetId === actorId && !edit.isActive)
       return "You cannot deactivate your own account. Ask another active administrator to make this change.";
-    const demoting = target.role === UserRole.ADMIN && edit.role !== UserRole.ADMIN;
-    if (target.isActive && isAdminUser(target, target.player) &&
-        (demoting || !edit.isActive || !isAdminUser(edit, target.player))) {
-      const others = await tx.user.findMany({ where: { id: { not: targetId }, isActive: true }, select: accountAccess });
-      if (!others.some(user => isAdminUser(user, user.player)))
-        return "Keep at least one active administrator. Activate or promote another account first.";
+    if (target.isActive && !target.forcePasswordChange && isAdminUser(target) &&
+        (!edit.isActive || edit.forcePasswordChange || !isAdminUser(edit))) {
+      const other = await tx.user.findFirst({ where: {
+        id: { not: targetId }, role: UserRole.ADMIN, isActive: true, forcePasswordChange: false,
+      }, select: { id: true } });
+      if (!other)
+        return "Keep at least one active administrator who can use admin tools. Have another administrator complete sign-in first.";
     }
     const duplicate = await tx.user.findFirst({ where: {
       id: { not: targetId },

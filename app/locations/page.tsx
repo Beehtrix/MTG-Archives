@@ -34,6 +34,8 @@ import { Nav } from "@/components/Nav";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { getAccessScope, getCurrentUser, requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { InventoryDeleteUndoNotice } from "@/components/InventoryDeleteUndoNotice";
+import { prepareDeletedLotsUndo } from "@/lib/inventory-delete-undo";
 import { StorageMoveUndoNotice } from "@/components/StorageMoveUndoNotice";
 import { LocationEditForm, LocationParentUndoForm } from "@/components/LocationParentUndoForm";
 import { latestLocationParentMove, lockLocationForEdit, LocationParentUndoError,
@@ -642,6 +644,7 @@ export default async function LocationsPage({
         matchedPhysicalCards: preview._sum.quantity ?? 0,
       });
       const result = await bulkDeleteInventoryItems(prisma, {
+        prepareRemovalUndo: prepareDeletedLotsUndo,
         actorUserId: ctx.user.id,
         where: { locationId },
         sourceLocationId: locationId,
@@ -922,6 +925,7 @@ export default async function LocationsPage({
           </a>
         </div>
       </header>
+      <InventoryDeleteUndoNotice actorId={user.id} ownerId={adminModeActive ? null : user.playerId ?? ""} />
       <StorageMoveUndoNotice actorId={user.id} ownerId={adminModeActive ? null : user.playerId ?? ""} />
       <nav className="locations-view-nav" aria-label="Location views">
         <a

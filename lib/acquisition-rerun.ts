@@ -24,7 +24,7 @@ function dto(row: AcquisitionRecognitionRerun): AcquisitionRerunStatus {
 async function authorized(tx: Prisma.TransactionClient, actor: AcquisitionActor, scope: AcquisitionRerunScope) {
   const user = await tx.user.findUnique({where: {id: actor.userId}, include: {player: true}});
   if (!user?.isActive || user.forcePasswordChange ||
-      (scope === "ALL" ? !(actor.adminMode && isAdminUser(user, user.player)) : !user.player?.active))
+      (scope === "ALL" ? !(actor.adminMode && isAdminUser(user)) : !user.player?.active))
     throw new RerunAuthorizationError("Capture recognition rerun unavailable");
   return user;
 }

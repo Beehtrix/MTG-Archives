@@ -10,7 +10,7 @@ export class ConnectorAuthorizationError extends Error {
 async function validGrant(db: Db, grant: ScanConnectorGrant | null, scopes = "scans:read") {
   if (!grant || grant.revokedAt || grant.expiresAt.getTime() <= Date.now()) throw new ConnectorAuthorizationError(scopes);
   const user = await db.user.findUnique({where: {id: grant.userId}, include: {player: true}});
-  const admin = isAdminUser(user, user?.player);
+  const admin = isAdminUser(user);
   if (!user?.isActive || user.forcePasswordChange || (!user.player?.active && !admin) ||
     connectorSecurityKey(user, admin) !== grant.securityKey || grant.scopes.includes("scans:all-users") && !admin)
     throw new ConnectorAuthorizationError(scopes);
@@ -39,7 +39,7 @@ export async function createConnectorAuthorization(db: PrismaClient, userId: str
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR SHARE`;
     const user = await tx.user.findUnique({where: {id: userId}, include: {player: true}});
-    const admin = isAdminUser(user, user?.player);
+    const admin = isAdminUser(user);
     if (!user?.isActive || user.forcePasswordChange || (!user.player?.active && !admin)) throw new ConnectorAuthorizationError();
     if (permission.allUsers && (!admin || !permission.adminMode || !request.scopes.includes("scans:all-users")))
       throw new ConnectorAuthorizationError("scans:read scans:all-users");

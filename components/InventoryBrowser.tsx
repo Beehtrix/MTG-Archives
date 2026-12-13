@@ -1,4 +1,6 @@
 "use client";
+
+import { showCompletedInventoryDeletion } from "./InventoryDeleteUndoForm";
 import { storageSectionKey } from "@/lib/storage-layout";
 
 import { CardDetailDrawer } from "./CardDetailDrawer";
@@ -19,7 +21,8 @@ import {
   useState,
 } from "react";
 import { saveListPageSize } from "@/app/list-preferences/actions";
-import { listPageSizes } from "@/lib/list-browse";
+import { listPageInfo } from "@/lib/list-browse";
+import { ListPagination, ListPageSizeSelect } from "./ListPagination";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CardHunt } from "./CardHunt";
 import { CardHandoffDialog } from "./CardHandoffDialog";
@@ -1712,12 +1715,12 @@ export function InventoryBrowser({
   currentPage = 1,
   totalPages = 1,
   hasNextPage = false,
-  hasPreviousPage = false,
   pageHrefBase,
   sortActionPath,
   showPricing = true,
   infiniteApiPath,
   initialPageSize,
+  persistPageSize = false,
   initialBrowsingMode,
   initialSortField = "cardName",
   initialSortDirection = "asc",
@@ -1761,6 +1764,7 @@ export function InventoryBrowser({
   showPricing?: boolean;
   infiniteApiPath?: string;
   initialPageSize: number;
+  persistPageSize?: boolean;
   initialBrowsingMode: "paginated" | "infinite";
   initialSortField?: string;
   initialSortDirection?: "asc" | "desc";
@@ -1847,7 +1851,8 @@ export function InventoryBrowser({
   const [viewMode, setViewMode] = useCardView(wishEditor ? "wishlistViewMode" : "inventoryViewMode");
   const { moveOnlyWithSpace } = useWorkflowDefaults();
   const [savedSize, saveCardSize] = useViewPreference(sizeStorageKey);
-  const sizeParam = useSearchParams().get("cardSize");
+  const searchParams = useSearchParams();
+  const sizeParam = searchParams.get("cardSize");
   const explicitSize = wishEditor && sizeParam;
   function setCardSize(value: CollectionCardSize) {
     saveCardSize(value);
@@ -1889,18 +1894,18 @@ export function InventoryBrowser({
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveError, setMoveError] = useState("");
   const selectionAnchor = useRef<string | null>(null);
-  const [deleteReview, setDeleteReview] = useState<{ subject: string; typed: boolean; canUndo: boolean } | null>(null);
+  const [deleteReview, setDeleteReview] = useState<{ subject: string; typed: boolean } | null>(null);
   const [deletePhrase, setDeletePhrase] = useState("");
   const deleteDecision = useRef<((confirmed: boolean) => void) | null>(null);
   const deleteDialog = useInventoryModal(Boolean(deleteReview));
   const confirmedDeleteForm = useRef<HTMLFormElement | null>(null);
   useEffect(() => () => deleteDecision.current?.(false), []);
-  const confirmRemoval = useCallback((subject: string, typed = false, canUndo = false) => {
+  const confirmRemoval = useCallback((subject: string, typed = false) => {
     if (deleteDecision.current) return Promise.resolve(false);
     return new Promise<boolean>(resolve => {
       deleteDecision.current = resolve;
       setDeletePhrase("");
-      setDeleteReview({ subject, typed, canUndo });
+      setDeleteReview({ subject, typed });
     });
   }, []);
   function finishRemovalReview(confirmed: boolean) {
@@ -1919,6 +1924,7 @@ export function InventoryBrowser({
     "all" | "85" | "fill" | "custom"
   >("all");
   const [pageSize, setPageSize] = useState(initialPageSize);
+  const [savingPageSize, setSavingPageSize] = useState(false);
   const [browsingMode, setBrowsingMode] = useState<"paginated" | "infinite">(
     initialBrowsingMode,
   );
@@ -1991,17 +1997,11 @@ export function InventoryBrowser({
     );
   }
 
-  const pageHref = useCallback(
-    (page: number) => {
-      const params = new URLSearchParams(
-        pageHrefBase ||
-          (typeof window !== "undefined" ? window.location.search : ""),
-      );
-      params.set("page", String(Math.max(1, page)));
-      return `${typeof window !== "undefined" ? window.location.pathname : ""}?${params.toString()}`;
-    },
-    [pageHrefBase],
-  );
+  function pageHref(page: number) {
+    const params = new URLSearchParams(pageHrefBase ?? searchParams.toString());
+    params.set("page", String(Math.max(1, page)));
+    return `?${params.toString()}`;
+  }
 
   const selectionAvailable =
     displayMode === "exact" && capabilities.canBulkSelect;
@@ -2230,8 +2230,7 @@ export function InventoryBrowser({
         : selectionMode === "all"
           ? `${entriesCount} matching inventory entries containing ${cardsCount} total cards`
           : `${entriesCount} selected inventory entries containing ${cardsCount} total cards`;
-      const singleStack = selectionMode === "selected" && itemIds.length === 1;
-      if (!(await confirmRemoval(subject, entriesCount >= 100 || selectionMode === "all", singleStack))) {
+      if (!(await confirmRemoval(subject, entriesCount >= 100 || selectionMode === "all"))) {
         setMessage("Deletion cancelled.");
         return;
       }
@@ -2259,18 +2258,12 @@ export function InventoryBrowser({
           setMessage(result.message);
           return;
         }
-        setMessage(
-          `Deleted ${result.deletedCards} cards across ${result.deletedEntries} inventory entries.${skippedProtectedMessage(result.protectedEntries)}`,
-        );
+        const confirmation = `Deleted ${result.deletedCards} cards across ${result.deletedEntries} inventory entries.${skippedProtectedMessage(result.protectedEntries)}`;
+        setMessage(confirmation);
         clearSelection();
         if (input?.itemIds) setSelected(null);
-        if (result.undoAvailable) {
-          const saved = new URL(window.location.href);
-          saved.searchParams.set("stockUndo", "deleted");
-          window.location.replace(saved);
-        } else {
-          router.refresh();
-        }
+        if (result.undoAvailable) showCompletedInventoryDeletion(confirmation);
+        else router.refresh();
       } catch {
         setMessage("Could not verify the deletion. Refresh Inventory to check the remaining cards.");
       } finally {
@@ -2303,6 +2296,10 @@ export function InventoryBrowser({
     if (next.displayMode) params.set("displayMode", next.displayMode);
     params.delete("page");
     rememberScrollPosition();
+    if (next.pageSize) {
+      window.location.replace(`?${params.toString()}`);
+      return;
+    }
     router.replace(`${window.location.pathname}?${params.toString()}`, {
       scroll: false,
     });
@@ -2734,7 +2731,7 @@ export function InventoryBrowser({
         <dialog ref={deleteDialog} aria-label="Review inventory deletion" className="action-review-dialog space-y-4"
           onCancel={event => { event.preventDefault(); finishRemovalReview(false); }}>
           <h2 className="text-xl font-semibold">Delete inventory?</h2>
-          <p>{deleteReview.canUndo ? `Remove ${deleteReview.subject}? You can undo your latest individual deletion for five minutes.` : `This permanently removes ${deleteReview.subject}.`}</p>
+          <p>Remove {deleteReview.subject}? You can undo your latest deletion for five minutes.</p>
           {deleteReview.typed && <label className="block">Type DELETE to confirm
             <input className={cn(filterInputClass, "mt-1 block w-full")} value={deletePhrase} autoComplete="off"
               onChange={event => setDeletePhrase(event.target.value)} />
@@ -2859,28 +2856,23 @@ export function InventoryBrowser({
           ) : null}
           <label className="inline-flex max-w-full items-center gap-2">
             <span className={filterLabelClass}>Page size:</span>
-            <select
-              aria-label={wishlistMode ? "Wishlist page size" : "Inventory page size"}
+            <ListPageSizeSelect
+              ariaLabel={wishlistMode ? "Wishlist page size" : "Inventory page size"}
               value={pageSize}
-              onChange={async (event) => {
-                const next = Number(event.target.value);
-                if (wishEditor) {
+              disabled={savingPageSize}
+              onChange={async next => {
+                if (wishEditor || persistPageSize) {
+                  setSavingPageSize(true);
                   try { await saveListPageSize(next); }
                   catch { setMessage("Could not save the page size. Try again."); return; }
+                  finally { setSavingPageSize(false); }
                 }
                 setPageSize(next);
                 setPagination({ pageIndex: 0, pageSize: next });
                 setLoadedRows(rows);
                 updateBrowseQuery({ pageSize: next });
               }}
-              className={filterSelectClass}
-            >
-              {(wishEditor ? listPageSizes : [10, 25, 50, 100, 250]).map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-            </select>
+            />
           </label>
           <label className="inline-flex max-w-full items-center gap-2">
             <span className={filterLabelClass}>Browsing mode:</span>
@@ -3621,26 +3613,14 @@ export function InventoryBrowser({
         </div>
       )}
       {browsingMode === "paginated" ? (
-        <div className="flex gap-2 items-center">
-          <button
-            onClick={() => pageHref && router.push(pageHref(currentPage - 1))}
-            disabled={!hasPreviousPage}
-            className={cn(filterButtonClass, "px-2 py-1")}
-          >
-            Previous page
-          </button>
-          <span>
-            {totalMatchingCount} matching {wishlistMode ? (totalMatchingCount === 1 ? "wish" : "wishes") : (totalMatchingCount === 1 ? "card" : "cards")} · Page {currentPage} of{" "}
-            {totalPages || 1}
-          </span>
-          <button
-            onClick={() => pageHref && router.push(pageHref(currentPage + 1))}
-            disabled={!hasNextPage}
-            className={cn(filterButtonClass, "px-2 py-1")}
-          >
-            Next page
-          </button>
-        </div>
+        <ListPagination
+          label={wishlistMode ? "Wishlist" : "Inventory"}
+          page={{ ...listPageInfo(totalMatchingCount, currentPage, pageSize), page: currentPage, totalPages: totalPages || 1 }}
+          summary={`${totalMatchingCount} matching ${wishlistMode ? (totalMatchingCount === 1 ? "wish" : "wishes") : (totalMatchingCount === 1 ? "card" : "cards")} · Page ${currentPage} of ${totalPages || 1}`}
+          previousLabel="Previous page"
+          nextLabel="Next page"
+          links={{ previous: pageHref(currentPage - 1), next: pageHref(currentPage + 1) }}
+        />
       ) : (
         <div
           ref={infiniteSentinelRef}
@@ -4591,7 +4571,7 @@ export function InventoryBrowser({
                       // Open the review before starting the form action. Its transition
                       // cannot wait on a dialog that is itself part of that transition.
                       event.preventDefault();
-                      if (await confirmRemoval(`${editing.cardName} from inventory`, false, true) && form.isConnected) {
+                      if (await confirmRemoval(`${editing.cardName} from inventory`) && form.isConnected) {
                         confirmedDeleteForm.current = form;
                         form.requestSubmit();
                       }

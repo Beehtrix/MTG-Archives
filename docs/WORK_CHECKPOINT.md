@@ -1,3 +1,63 @@
+## Current - Approved integration, December 13, 2026
+
+Brian authorized all fourteen PRs #1281 through #1294 for main. The integration branch `integration/main-1281-1294` preserves every approved head. The deck deletion, price paging and quantity paging follow-ups have been merged into their respective parent branches. The application and migration files match the locally qualified cumulative build 2fdd0cbf. Final Compose recovery documentation and its one-shot CI drill are also included. The integration PR records combined CI and the resulting main revision. After merge reconcile #1111, #1136, #1153, #1167, #1172, #1180, #1192, #1267 and #1276. The grouped and filtered performance criteria keep #1111 open. The installed Compose Manager change for #1180 is documented in docs/UNRAID_UPDATES.md.
+
+## Current - Owner Inventory quantity paging, December 12, 2026
+
+The sole laptop worker is extending [#1111](https://github.com/sefaction/MTG-Archives/issues/1111) on `perf/1111-owner-quantity-pages`, based on the owner totals in [#1291](https://github.com/sefaction/MTG-Archives/pull/1291) at b9ad19ea. The quantity page reuses the same stock freshness checks and totals. The branch adds two sort indexes and tests tied quantities across finishes, both directions, page boundaries and changes during stock transactions. The PR tracks current-head CI, upgrade, scale, write costs and both layouts. Filtered and grouped quantity sorts retain their existing readers.
+
+## Current - Inventory color filters, December 12, 2026
+
+The sole laptop worker is continuing [#1111](https://github.com/sefaction/MTG-Archives/issues/1111) on `perf/1111-inventory-color-filters` from `9f303336`. The bounded SQL reader now applies structured Colors and Color identity filters before grouping eligible lots. The migration derives both fields from the catalog. The application evaluator remains available for unusual legacy JSON. The PR tracks ordinary upgrade, owner/admin/public results, color modes and front-face changes, scale timings, both layouts and current-head CI. Other Inventory sorting and filtering work remains on the tracker.
+
+## Current - Mixed Inventory search, December 12, 2026
+
+The sole laptop worker owns the remaining [#1192](https://github.com/sefaction/MTG-Archives/issues/1192) search work on `perf/1192-mixed-inventory-search` from main `9f303336`. Signed-in and public Inventory share indexed text and rarity conditions, residual color evaluation and same-line wildcard matching. The migration backfills individual lines of multiline catalog text and refreshes them when card data changes. Sixteen focused tests passed. [PR #1292](https://github.com/sefaction/MTG-Archives/pull/1292) tracks PostgreSQL parity, the three reported search timings at 150,000 copies, both layouts, current-head CI and the local review revision. The existing regex engine and cache bounds are retained. Production and physical resources are outside this batch.
+
+## Current - Owner Inventory name pages, December 12, 2026
+
+The sole laptop worker is continuing [#1111](https://github.com/sefaction/MTG-Archives/issues/1111) on `perf/1111-owner-page-index` from `9f303336`. The ordinary unfiltered owner name page reads indexed printing/finish rows and exact totals. Changes to stock record the affected printings. The page uses live SQL if a concurrent change prevents a consistent indexed read. Public, admin-wide, filtered and grouped-name views keep their existing predicates and behavior. PostgreSQL verification covers upgrade, concurrent stock changes, transfer, finish, rename, rollback and empty results. Larger-scale HTTP timings, local desktop/phone and current-head CI are tracked in the PR. The broader performance issue remains open.
+
+## Current - Worker startup after long migrations, December 12, 2026
+
+The sole laptop worker owns #1180 on `fix/1180-compose-migrations` from `9f303336`. The normal Compose startup runs schema deployment before web health polling starts. Standalone web startup still verifies the schema. The installed Compose Manager change and migration recovery are documented in [normal updates](UNRAID_UPDATES.md). [PR #1290](https://github.com/sefaction/MTG-Archives/pull/1290) tracks exact-head CI and individual review. With the normal web health deadline, an isolated 140-second migration finished before web started. One Compose start made web healthy and brought all four dependent worker services up in 173 seconds. The acquisition, catalog and notification roles ran their real commands. A database readiness probe occupied the recognition role. A failed migration held web and all four workers, and a repaired retry restarted them with the existing fixture data intact. The cumulative test image is a42f8188. The disposable stack and volume have been retired. Installation changes and deployment remain separate.
+
+## Current - Zero-quantity Inventory cleanup, December 12, 2026
+
+Sole laptop worker on fix/1172-bounded-zero-cleanup refreshed onto main at 9f303336 for #1172. Scan candidate IDs in pages, lock and recheck each page, bulk-insert its full audits and remove its eligible lots atomically. Preserve trade reservations and report success or a retry at the maintenance form. Local scale, desktop/phone and hosted checks are pending.
+
+## Current - Undo bulk Inventory removals, December 12, 2026
+
+Sole laptop worker on feature/1167-bulk-stock-delete-undo from 9f303336 for #1167. Inventory selection, matching results and location contents share an actor-scoped undo receipt for the lots actually removed. Preserve historical links, storage capacity, current authority and retry safety. Exact-head PostgreSQL and browser verification are pending. Physical and League deck deletion remains separate.
+
+## Current - Physical deck deletion undo, December 12, 2026
+
+The sole laptop worker continues #1167 on feature/1167-physical-deck-undo, stacked on League undo #1283 at bad0ebce. Capture the deck storage, returned copies and any merged stacks with the deck receipt. Restore checks changed or newly reserved stock, historical references and current authority. The local review and PostgreSQL results belong in the PR. Inventory and location contents are covered separately by #1282. Cleanup #1281 passed all ten checks and desktop and phone review and is awaiting individual review.
+
+## Current - League deck deletion undo, December 12, 2026
+
+The sole laptop worker is continuing #1167 on feature/1167-league-deck-undo from 9f303336. The League deck list offers the same five-minute deletion undo as the ordinary Deck Library. Restore checks membership, current authority and the original monthly slot. Recorded match decks stay locked. The inventory bulk undo is tracked in #1282. Returning stock from a deleted physical deck remains open. Hosted PostgreSQL and desktop and phone qualification are pending.
+
+## Current - Collector pricing and Inventory pagination, December 12, 2026
+
+The sole laptop worker is implementing #1276 on feature/1276-collector-inventory-parity from 9f303336. Collector prices each visible finish using the viewer's provider and the shared money formatter. Inventory uses the common pager and saves the signed-in viewer's page size, including its existing 250-row choice. The migration extends the account constraint. The 31 focused Collector and filter tests passed. CI and local desktop and phone verification are pending.
+
+## Current - Inventory price paging, December 12, 2026
+
+The sole laptop worker is continuing #1111 on perf/1111-inventory-price-pages, based on grouped paging PR #1286 at 6257bb26. Sort using the chosen provider, exact finish and currency, and apply USD range filters before grouping. Historical quotes with ambiguous JavaScript coercion or key order retain the application reader. SQL equivalence, scale, local browser checks and current-head CI are tracked in the PR.
+
+## Current - Grouped Inventory paging, December 12, 2026
+
+The sole laptop worker resumed #1111 from 9f303336 on perf/1111-inventory-grouped-pages. The shared reader now groups printings by Oracle identity or normalized name and finish before paging in PostgreSQL. The expanded comparison covers printing membership and order for the owner, admin and public paths. Hosted checks and the design-size benchmark are pending. Price sorting and the cost of cold loads and totals remain on the issue.
+
+## Current - Administrator role upgrade, December 12, 2026
+
+Brian chose to keep existing admin access and label those accounts Admin. The sole laptop worker is implementing #1153 and #1267 on fix/1153-authoritative-admin-roles from 9f303336. The migration captures preexisting username candidates and converts player grants. Web startup consumes the candidates once under the account lock. Subsequent authorization uses the stored role. The guard checks for another active administrator who can use admin tools before removing that access. Hosted checks and the local upgrade and browser results are tracked in the PR.
+
+## Current - Wishlist deck-needs query, December 12, 2026
+
+The sole laptop worker resumed #1136 on perf/1136-wishlist-deck-plan from 9f303336. On the local restored collection with two manual wishes, the original deck-needs query took 8,881 ms and repeated a stock aggregation 17,460 times. Grouping stock at physical deck locations and joining exact, Oracle and fallback-name matches reduced that query to 62 ms. All 408 rows matched in both directions within one database snapshot. Current-head CI and full Wishlist HTTP measurements remain pending.
+
 ## Current - Approved remaining PR integration, December 12, 2026
 
 Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.
