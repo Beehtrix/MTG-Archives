@@ -41,8 +41,8 @@ for (const width of [1366, 390, 320]) test(`300-card review, both modes and comp
     await (await openScanTools(page, "View")).getByRole("button", {name: "2 columns", exact: true}).click();
     const first = page.getByTestId("capture-card-1"), uncertain = page.getByTestId("capture-card-2"), last = page.getByTestId("capture-card-300");
     const summary = page.getByTestId("scan-review-summary"), filter = page.getByRole("combobox", { name: "Show cards", exact: true });
-    await expect(summary).toContainText("2 pending review or reconciliation");
-    await expect(summary).toContainText("298 ready to preview");
+    await expect(summary).toHaveAttribute("data-awaiting", "2");
+    await expect(summary).toContainText("298 ready to add");
     await expect(uncertain).toContainText("Confirm the physical count in reconciliation.");
     await expect(uncertain.getByRole("checkbox", { name: "Select card 2 for Inventory", exact: true })).toBeDisabled();
     await filter.selectOption("ready"); await expect(page.locator('[data-testid^="capture-card-"]')).toHaveCount(12);
