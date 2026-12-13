@@ -10,6 +10,8 @@ import type {
 } from "@/lib/acquisition-commit";
 import { captureUuid } from "@/lib/acquisition-browser-queue";
 import { acquisitionSlotReviewState } from "@/lib/acquisition-review-display";
+import { SCANNER_CAPTURE_PROVIDER } from "@/lib/scanner-run-protocol";
+import { ActionRequirements, type ActionRequirement } from "./ActionRequirements";
 import {
   filterButtonClass as button,
   filterPrimaryButtonClass as primary,
@@ -42,6 +44,7 @@ export function AcquisitionCommitControls({
   canUsePhotos,
   previewRequest,
   onDestinationChange,
+  onStopCapture,
 }: {
   progress: Progress;
   locations: StorageLocation[];
@@ -53,6 +56,8 @@ export function AcquisitionCommitControls({
   canUsePhotos: (ids: string[]) => boolean;
   previewRequest?: {id: number; all: boolean};
   onDestinationChange?: (locationId: string, section: string) => void;
+  /** Stops an open photo capture so its cards can be added. */
+  onStopCapture?: () => Promise<void> | void;
 }) {
   const { scanOnlyWithSpace } = useWorkflowDefaults();
   const [locationId, setLocationId] = useState(progress.locationId),
@@ -90,6 +95,44 @@ export function AcquisitionCommitControls({
   const stopped = ["STOPPING", "COMPLETE", "CANCELLED"].includes(
     progress.phase,
   );
+  const scannerBatch = progress.providerId === SCANNER_CAPTURE_PROVIDER;
+  // A paused counted scanner batch must be ended before Inventory addition.
+  // This is the same "End batch with saved cards" action as the Capture panel.
+  async function endPausedBatch() {
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/scanners/runs?run=${encodeURIComponent(progress.runId)}`, { cache: "no-store" });
+      const run = await response.json() as { runId?: string; status?: string; reconciliation?: unknown; error?: string };
+      if (!response.ok || !run.runId) throw new Error(run.error ?? "Could not check the scanner batch. Try again.");
+      if (!run.reconciliation || !["DRAINED", "ERROR"].includes(run.status ?? ""))
+        throw new Error("Confirm the physical count in the capture controls first, then end the batch.");
+      const ended = await fetch("/api/scanners/runs", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "end", runId: run.runId }) });
+      if (!ended.ok) throw new Error((await ended.json().catch(() => ({}))).error ?? "The batch could not be ended. Try again from the capture controls.");
+      await refresh();
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function stopCapture() {
+    if (!onStopCapture) return;
+    setBusy(true); setError("");
+    try { await onStopCapture(); } finally { setBusy(false); }
+  }
+  const requirements: ActionRequirement[] = [];
+  if (!stopped) requirements.push(progress.phase === "PAUSED"
+    ? { key: "batch", state: "blocked", label: "This batch is paused", summary: "End this paused batch to add its cards to Inventory.",
+      detail: "The hopper emptied before the batch finished. End the batch to add its saved cards, or refill and resume scanning from the capture controls.",
+      fix: { label: busy ? "Ending batch…" : "End batch with saved cards", disabled: busy || retrying, onClick: () => void endPausedBatch() } }
+    : progress.phase === "DRAFT" ? { key: "batch", state: "blocked", label: "Capture has not started", summary: "Start capture before adding cards to Inventory.", detail: "Start capture and add cards first." }
+    : scannerBatch ? { key: "batch", state: "waiting", label: "The scanner is still running",
+      detail: "Cards can be added when this scan finishes. You can stop it early from the capture controls." }
+    : { key: "batch", state: "blocked", label: "Capture is still open", summary: "Stop capture to add cards to Inventory.",
+      detail: "Stop capture when you are ready to add cards. Uploads already in progress can finish.",
+      ...(onStopCapture ? { fix: { label: "Stop capture", disabled: busy, onClick: () => void stopCapture() } } : {}) });
+  if (!locationId) requirements.push({ key: "destination", state: "blocked", label: "Choose a box for these cards", summary: "Choose a box before adding cards to Inventory.",
+    detail: "Use Change destination below." });
+  if (!draftsReady) requirements.push({ key: "drafts", state: "blocked", label: "Allow browser storage", summary: "Allow browser storage to add cards to Inventory.",
+    detail: "Inventory selection is waiting for browser draft access. Allow browser storage and reload." });
   const sameSelection =
     JSON.stringify([...selected].sort()) ===
     JSON.stringify([...previewSelection].sort());
@@ -186,6 +229,7 @@ export function AcquisitionCommitControls({
         {progress.slots.filter((s) => s.committed).length} already added
       </p>}
       <p className="text-lg" data-testid="inventory-destination">Save to <strong>{locations.find(location => location.id === locationId)?.name ?? "Choose a box"}</strong>{" → "}<strong>{section || "No section"}</strong></p>
+      <ActionRequirements label="Before adding to Inventory" action="add cards to Inventory" items={requirements} hideDone />
       {busy && !retrying && <p role="status">Preparing your confirmation…</p>}
       <details><summary className="cursor-pointer text-sm">Choose specific cards instead</summary>
       <div className="flex flex-wrap gap-2 mt-2">
@@ -215,18 +259,10 @@ export function AcquisitionCommitControls({
       <button className={button + " mt-2"} disabled={busy || retrying || selectedBlocked || !stopped || !selected.length || !locationId}
         onClick={()=>void prepare()}>Preview selected cards</button>
       </details>
-      {!draftsReady && <p role="status" className="text-sm">Inventory selection is waiting for browser draft access. Allow browser storage and reload; individual reviews can still be saved.</p>}
       {skipped > 0 && <p role="status" className="text-sm">{skipped} reviewed {skipped === 1 ? "card is" : "cards are"} excluded because of unsaved corrections. Save or cancel them to include them.</p>}
       {!allConfirmed && physicalPending > 0 && <p role="status" className="text-sm">{physicalPending} saved reviews remain pending. Check their review or physical reconciliation explanations before continuing.</p>}
       {selectedBlocked && selected.length > 0 && !retrying && <p role="status" className="text-sm">Selected cards include unsaved corrections or pending review or reconciliation. Resolve them before adding, or clear the selection and select ready cards.</p>}
       {retrying && <p role="status" className="text-sm">Recover the original Inventory addition before changing its selection or destination. Retry uses the same saved reviews and request.</p>}
-      {!stopped && (
-        <p className="text-sm">
-          Stop capture when you are ready to add cards. Uploads already in
-          progress can finish.
-
-        </p>
-      )}
       {!stopped && <p className="text-sm"><a className="underline" href="#scan-capture">Go to capture controls</a></p>}
       <details open={!locationId}>
       <summary className="cursor-pointer text-sm">Change destination</summary>
