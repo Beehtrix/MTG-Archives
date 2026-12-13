@@ -193,10 +193,13 @@ test("inventory constraint filters only locally stored candidate cards", async (
     baseWhere,
     "t:creature m=x",
   );
-  assert.deepEqual(receivedWhere, baseWhere);
+  const compiled = compileLocalScryfallQuery("t:creature m=x");
+  assert(compiled.ok && compiled.candidateFilter);
+  assert.deepEqual(receivedWhere, { AND: [baseWhere, { card: compiled.candidateFilter }] });
+  assert.deepEqual(compiled.metadata.columns, ["id", "manaCost", "cardFaces"]);
   assert.equal(result.error, undefined);
   assert.deepEqual(result.where.cardId, { in: [endlessOne.id] });
-  assert.equal(result.where.currentOwnerId, "owner-1");
+  assert.deepEqual(result.where, { ...receivedWhere as object, cardId: { in: [endlessOne.id] } });
 });
 
 test("hot entries survive bounded query-cache eviction, including parse errors", () => {

@@ -1,3 +1,7 @@
+## Current - Mixed Inventory search, December 12, 2026
+
+The sole laptop worker owns the remaining [#1192](https://github.com/sefaction/MTG-Archives/issues/1192) search work on `perf/1192-mixed-inventory-search` from main `9f303336`. Signed-in and public Inventory share indexed text and rarity conditions, residual color evaluation and same-line wildcard matching. The migration backfills individual lines of multiline catalog text and refreshes them when card data changes. Fifteen focused tests passed. The PR tracks PostgreSQL parity, the three reported search timings at 150,000 copies, both layouts, current-head CI and the local review revision. The existing regex engine and cache bounds are retained. Production and physical resources are outside this batch.
+
 ## Current - Approved remaining PR integration, December 12, 2026
 
 Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.

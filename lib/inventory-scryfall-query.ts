@@ -27,6 +27,8 @@ type CompiledQuery =
       matches: (card: any) => boolean;
       metadata: QueryMetadataProjection;
       cardFilter?: Prisma.CardWhereInput;
+      candidateFilter?: Prisma.CardWhereInput;
+      residualMatches?: (card: any) => boolean;
     }
   | { ok: false; error: string };
 
@@ -609,6 +611,11 @@ function hasField(card: any, rawField: string) {
   return Array.isArray(value) ? value.length > 0 : Boolean(value);
 }
 
+function rarityValue(value: string) {
+  const aliases: Record<string, string> = { c: "common", u: "uncommon", r: "rare", m: "mythic" };
+  return Object.hasOwn(aliases, value.toLowerCase()) ? aliases[value.toLowerCase()] : value;
+}
+
 function matchTerm(card: any, term: Extract<QueryNode, { kind: "term" }>) {
   const { field, operator, value } = term;
   if (DIRECTIVE_FIELDS.has(field)) return true;
@@ -704,15 +711,7 @@ function matchTerm(card: any, term: Extract<QueryNode, { kind: "term" }>) {
   const expression = term.expression;
   if (expression)
     return textValues(card, field).some((text) => expression.test(text));
-  const normalizedValue =
-    field === "rarity"
-      ? ((
-          { c: "common", u: "uncommon", r: "rare", m: "mythic" } as Record<
-            string,
-            string
-          >
-        )[value.toLowerCase()] ?? value)
-      : value;
+  const normalizedValue = field === "rarity" ? rarityValue(value) : value;
   if (
     [
       "set",
@@ -766,29 +765,57 @@ function compileRegexTerms(node: QueryNode): void {
   }
 }
 
-// Only replace the evaluator when the whole expression has an equivalent SQL predicate.
-function indexedCardFilter(node: QueryNode): Prisma.CardWhereInput | undefined {
+type SearchPlan = { filter?: Prisma.CardWhereInput; residual?: QueryNode };
+
+function planSearch(node: QueryNode): SearchPlan {
+  if (node.kind === "term") {
+    const filter = indexedTerm(node);
+    return filter ? { filter } : { residual: node };
+  }
   if (node.kind === "not") {
-    const child = indexedCardFilter(node.child);
-    return child ? { NOT: child } : undefined;
+    const child = planSearch(node.child);
+    return child.filter && !child.residual ? { filter: { NOT: child.filter } } : { residual: node };
   }
-  if (node.kind === "and" || node.kind === "or") {
-    const filters: Prisma.CardWhereInput[] = [];
-    for (const child of node.children) {
-      const filter = indexedCardFilter(child);
-      if (!filter) return undefined;
-      filters.push(filter);
-    }
-    return node.kind === "and" ? { AND: filters } : { OR: filters };
+  const children = node.children.map(planSearch);
+  const filters = children.flatMap(child => child.filter ? [child.filter] : []);
+  const remaining = children.flatMap(child => child.residual ? [child.residual] : []);
+  if (node.kind === "or") {
+    // Every alternative must supply a necessary condition. If any arm is
+    // approximate, evaluate the original OR to preserve branch membership.
+    return {
+      filter: filters.length === children.length ? { OR: filters } : undefined,
+      residual: remaining.length ? node : undefined,
+    };
   }
-  if (node.kind !== "term") return undefined;
+  return {
+    filter: filters.length > 1 ? { AND: filters } : filters[0],
+    residual: remaining.length > 1 ? { kind: "and", children: remaining } : remaining[0],
+  };
+}
+
+function indexedTerm(node: Extract<QueryNode, { kind: "term" }>): Prisma.CardWhereInput | undefined {
+  if (node.field === "rarity" && [":", "=", "!="].includes(node.operator)) {
+    const literal = rarityValue(node.value).replace(/[\\_%]/g, "\\$&");
+    const equals = { rarity: { equals: literal, mode: "insensitive" as const } };
+    return node.operator === "!=" ? { NOT: equals } : equals;
+  }
   const field = node.field === "fulloracle" ? "oracle" : node.field;
   if (!["name", "type", "oracle", "flavor"].includes(field)) return undefined;
   let value = node.value;
   let operator = node.operator;
   if (node.expression) {
     value = value.slice(1, -1);
-    if (!/^[A-Za-z0-9 -]+$/.test(value)) return undefined;
+    if (!/^[A-Za-z0-9 -]+$/.test(value)) {
+      // RE2 dot excludes LF. Search one indexed line at a time and bind the
+      // literal runs as a LIKE pattern. Keep other regex syntax with RE2,
+      // including letters with special Unicode case-fold mappings.
+      const runs = value.split(".*");
+      if (runs.length < 2 || runs.some(run => !/^[A-Za-z0-9 -]+$/.test(run) || /[iks]/i.test(run))) return undefined;
+      return { queryTexts: { some: {
+        OR: [{ field, NOT: { value: { contains: "\n" } } }, { field: field + ":line" }],
+        value: { contains: runs.join("%"), mode: "insensitive" },
+      } } };
+    }
     operator = ":";
   }
   if (![":", "=", "!="].includes(operator)) return undefined;
@@ -831,11 +858,14 @@ export function compileLocalScryfallQuery(
         : entry.kind === "not"
           ? fields(entry.child)
           : entry.children.flatMap(fields);
+    const { filter, residual } = planSearch(node);
     result = {
       ok: true,
       matches: (card) => evaluate(card, node),
-      metadata: queryMetadataForFields(fields(node)),
-      cardFilter: indexedCardFilter(node),
+      metadata: queryMetadataForFields(fields(residual ?? node)),
+      cardFilter: residual ? undefined : filter,
+      candidateFilter: residual ? filter : undefined,
+      residualMatches: residual ? card => evaluate(card, residual) : undefined,
     };
   } catch (error: any) {
     result = {
@@ -876,19 +906,20 @@ export async function constrainInventoryWhereToScryfallQuery(
     };
   if (compiled.cardFilter)
     return { where: { AND: [where, { card: compiled.cardFilter }] }, error: undefined };
+  const candidateWhere = compiled.candidateFilter ? { AND: [where, { card: compiled.candidateFilter }] } : where;
   const candidates = (await prisma.inventoryItem.findMany({
-    where,
+    where: candidateWhere,
     distinct: ["cardId"],
     select: { cardId: true },
   })) as Array<{ cardId: string }>;
   const matchingCardIds = await matchingInventoryQueryCardIds(
     prisma,
     candidates.map((candidate) => candidate.cardId),
-    compiled.matches,
+    compiled.residualMatches ?? compiled.matches,
     compiled.metadata,
   );
   return {
-    where: { ...where, cardId: { in: matchingCardIds } },
+    where: { ...candidateWhere, cardId: { in: matchingCardIds } },
     error: undefined as string | undefined,
   };
 }
