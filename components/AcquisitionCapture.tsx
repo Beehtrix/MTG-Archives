@@ -836,10 +836,10 @@ export function AcquisitionCapture({
     if (destination) {
       if (refreshingCapacity) setupRequirements.push({ key: "space", state: "waiting", label: "Refreshing free space" });
       else if (!capacityReady) setupRequirements.push(capacityError
-        ? { key: "space", state: "blocked", label: "Free space could not be checked", detail: capacityError,
+        ? { key: "space", state: "blocked", label: "Free space could not be checked", summary: "Check free space again before starting.", detail: capacityError,
           fix: { label: "Try again", onClick: () => { setCapacityRevision(value => value + 1); refreshCapacity(() => router.refresh()); } } }
         : { key: "space", state: "waiting", label: "Checking free space" });
-      else if (remaining === 0) setupRequirements.push({ key: "space", state: "blocked", label: "No free space here",
+      else if (remaining === 0) setupRequirements.push({ key: "space", state: "blocked", label: "No free space here", summary: "Choose a destination with free space to start.",
         detail: "This destination has no remaining space. Choose another box or section, or make room first.",
         fix: { label: "Change destination", onClick: chooseDestination } });
       else setupRequirements.push({ key: "space", state: "done",

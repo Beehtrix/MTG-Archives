@@ -85,6 +85,7 @@ test("scan setup and paused Inventory addition explain their blockers",async({pa
     const inventory=await openScanTools(page,"Inventory");
     const blocker=inventory.getByRole("list",{name:"Before adding to Inventory"});
     await expect(blocker).toContainText("This batch is paused");
+    await expect(inventory).toContainText("End this paused batch to add its cards to Inventory.");
     await expect(inventory.getByRole("button",{name:"Prepare all confirmed cards",exact:true})).toBeDisabled();
     await expect(inventory.getByRole("link",{name:"Go to capture controls",exact:true})).toBeVisible();
     for(const width of [1366,390]) {await page.setViewportSize({width,height:900});await blocker.scrollIntoViewIfNeeded();

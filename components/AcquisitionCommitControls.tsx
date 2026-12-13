@@ -120,18 +120,18 @@ export function AcquisitionCommitControls({
   }
   const requirements: ActionRequirement[] = [];
   if (!stopped) requirements.push(progress.phase === "PAUSED"
-    ? { key: "batch", state: "blocked", label: "This batch is paused",
+    ? { key: "batch", state: "blocked", label: "This batch is paused", summary: "End this paused batch to add its cards to Inventory.",
       detail: "The hopper emptied before the batch finished. End the batch to add its saved cards, or refill and resume scanning from the capture controls.",
       fix: { label: busy ? "Ending batch…" : "End batch with saved cards", disabled: busy || retrying, onClick: () => void endPausedBatch() } }
-    : progress.phase === "DRAFT" ? { key: "batch", state: "blocked", label: "Capture has not started", detail: "Start capture and add cards first." }
+    : progress.phase === "DRAFT" ? { key: "batch", state: "blocked", label: "Capture has not started", summary: "Start capture before adding cards to Inventory.", detail: "Start capture and add cards first." }
     : scannerBatch ? { key: "batch", state: "waiting", label: "The scanner is still running",
       detail: "Cards can be added when this scan finishes. You can stop it early from the capture controls." }
-    : { key: "batch", state: "blocked", label: "Capture is still open",
+    : { key: "batch", state: "blocked", label: "Capture is still open", summary: "Stop capture to add cards to Inventory.",
       detail: "Stop capture when you are ready to add cards. Uploads already in progress can finish.",
       ...(onStopCapture ? { fix: { label: "Stop capture", disabled: busy, onClick: () => void stopCapture() } } : {}) });
-  if (!locationId) requirements.push({ key: "destination", state: "blocked", label: "Choose a box for these cards",
+  if (!locationId) requirements.push({ key: "destination", state: "blocked", label: "Choose a box for these cards", summary: "Choose a box before adding cards to Inventory.",
     detail: "Use Change destination below." });
-  if (!draftsReady) requirements.push({ key: "drafts", state: "blocked", label: "Allow browser storage",
+  if (!draftsReady) requirements.push({ key: "drafts", state: "blocked", label: "Allow browser storage", summary: "Allow browser storage to add cards to Inventory.",
     detail: "Inventory selection is waiting for browser draft access. Allow browser storage and reload." });
   const sameSelection =
     JSON.stringify([...selected].sort()) ===
