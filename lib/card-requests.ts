@@ -226,10 +226,62 @@ export function evaluateCardRequestLines(
   return { evaluated, issues };
 }
 
+/** Public copies the owner lists now for each line, with per-line problems. */
+export async function readPublicRequestAvailability(
+  db: Pick<PrismaClient, "card" | "inventoryItem">,
+  ownerPlayerId: string,
+  lines: Array<Pick<CardRequestLineInput, "cardId" | "finish" | "anyPrinting" | "quantity">>,
+) {
+  const cards = await db.card.findMany({
+    where: { id: { in: [...new Set(lines.map((line) => line.cardId))] } },
+    select: { id: true, name: true, oracleId: true, setCode: true, collectorNumber: true },
+  });
+  const oracleIds = [...new Set(cards.flatMap((card) => (card.oracleId ? [card.oracleId] : [])))];
+  const anyPrintingNames = [
+    ...new Set(
+      lines.flatMap((line) => {
+        const card = cards.find((entry) => entry.id === line.cardId);
+        return line.anyPrinting && card && !card.oracleId ? [card.name] : [];
+      }),
+    ),
+  ];
+  const stock = cards.length
+    ? await db.inventoryItem.findMany({
+        where: {
+          AND: [
+            buildPublicInventoryWhere({ owner: ownerPlayerId }),
+            { quantity: { gt: 0 } },
+            {
+              OR: [
+                { cardId: { in: cards.map((card) => card.id) } },
+                ...(lines.some((line) => line.anyPrinting) && oracleIds.length
+                  ? [{ card: { oracleId: { in: oracleIds } } }]
+                  : []),
+                ...(anyPrintingNames.length ? [{ card: { name: { in: anyPrintingNames } } }] : []),
+              ],
+            },
+          ],
+        },
+        select: { cardId: true, foilStatus: true, quantity: true, card: { select: { name: true, oracleId: true } } },
+      })
+    : [];
+  return evaluateCardRequestLines(lines as CardRequestLineInput[], cards, stock);
+}
+
 type CardRequestStore = Pick<
   PrismaClient,
-  "$queryRaw" | "user" | "card" | "inventoryItem" | "cardRequest" | "publicSubmissionThrottle"
+  "$queryRaw" | "$transaction" | "user" | "card" | "inventoryItem" | "cardRequest" | "publicSubmissionThrottle"
 >;
+
+export type CreatedCardRequest = {
+  id: string;
+  ownerUserId: string;
+  reference: string;
+  guestName: string;
+  cardCount: number;
+};
+
+type Notifier = (tx: Prisma.TransactionClient, request: CreatedCardRequest) => Promise<unknown>;
 
 function failure(
   status: 400 | 403 | 404 | 409 | 429,
@@ -247,6 +299,8 @@ export async function submitCardRequest(
     body: unknown;
     clientAddress: string | null;
     now?: number;
+    /** Tell the owner, inside the same transaction as the saved request. */
+    notify?: Notifier;
   },
 ): Promise<CardRequestOutcome> {
   const now = input.now ?? Date.now();
@@ -283,40 +337,7 @@ export async function submitCardRequest(
   if (lines.length > CARD_REQUEST_LIMITS.maxLines)
     return failure(400, "invalid", `A request can hold at most ${CARD_REQUEST_LIMITS.maxLines} different cards.`);
 
-  const cards = await db.card.findMany({
-    where: { id: { in: [...new Set(lines.map((line) => line.cardId))] } },
-    select: { id: true, name: true, oracleId: true, setCode: true, collectorNumber: true },
-  });
-  const oracleIds = [...new Set(cards.flatMap((card) => (card.oracleId ? [card.oracleId] : [])))];
-  const anyPrintingNames = [
-    ...new Set(
-      lines.flatMap((line) => {
-        const card = cards.find((entry) => entry.id === line.cardId);
-        return line.anyPrinting && card && !card.oracleId ? [card.name] : [];
-      }),
-    ),
-  ];
-  const stock = cards.length
-    ? await db.inventoryItem.findMany({
-        where: {
-          AND: [
-            buildPublicInventoryWhere({ owner: owner.playerId }),
-            { quantity: { gt: 0 } },
-            {
-              OR: [
-                { cardId: { in: cards.map((card) => card.id) } },
-                ...(lines.some((line) => line.anyPrinting) && oracleIds.length
-                  ? [{ card: { oracleId: { in: oracleIds } } }]
-                  : []),
-                ...(anyPrintingNames.length ? [{ card: { name: { in: anyPrintingNames } } }] : []),
-              ],
-            },
-          ],
-        },
-        select: { cardId: true, foilStatus: true, quantity: true, card: { select: { name: true, oracleId: true } } },
-      })
-    : [];
-  const { evaluated, issues } = evaluateCardRequestLines(lines, cards, stock);
+  const { evaluated, issues } = await readPublicRequestAvailability(db, owner.playerId, lines);
   if (issues.length)
     return failure(
       409,
@@ -331,29 +352,32 @@ export async function submitCardRequest(
   for (let attempt = 0; ; attempt += 1) {
     const reference = newCardRequestReference();
     try {
-      await db.cardRequest.create({
-        data: {
-          ownerUserId: owner.id,
-          reference,
-          guestName: body.name,
-          note: body.note || null,
-          lineCount: lines.length,
-          cardCount,
-          lines: {
-            create: evaluated.map(({ line, card, available }, position) => ({
-              position,
-              cardId: line.cardId,
-              anyPrinting: line.anyPrinting,
-              finish: line.anyPrinting ? null : line.finish,
-              quantity: line.quantity,
-              cardName: card!.name,
-              setCode: card!.setCode,
-              collectorNumber: card!.collectorNumber,
-              availableAtSubmit: available,
-            })),
+      await db.$transaction(async (tx) => {
+        const created = await tx.cardRequest.create({
+          data: {
+            ownerUserId: owner.id,
+            reference,
+            guestName: body.name,
+            note: body.note || null,
+            lineCount: lines.length,
+            cardCount,
+            lines: {
+              create: evaluated.map(({ line, card, available }, position) => ({
+                position,
+                cardId: line.cardId,
+                anyPrinting: line.anyPrinting,
+                finish: line.anyPrinting ? null : line.finish,
+                quantity: line.quantity,
+                cardName: card!.name,
+                setCode: card!.setCode,
+                collectorNumber: card!.collectorNumber,
+                availableAtSubmit: available,
+              })),
+            },
           },
-        },
-        select: { id: true },
+          select: { id: true },
+        });
+        await input.notify?.(tx, { id: created.id, ownerUserId: owner.id, reference, guestName: body.name, cardCount });
       });
       await purgeExpiredCardRequestData(db, now).catch(() => undefined);
       return { ok: true, reference, lineCount: lines.length, cardCount };

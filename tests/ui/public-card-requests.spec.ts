@@ -16,11 +16,13 @@ async function resetFixture() {
   await db.publicSubmissionThrottle.deleteMany({});
   await db.inventoryItem.update({ where: { id: prefix + "bolt-nonfoil" }, data: { quantity: 2 } });
   await db.user.update({ where: { username: "card-request-store" }, data: { publicCardRequestsEnabled: false } });
+  await db.notification.deleteMany({});
+  await db.notificationPreference.deleteMany({});
 }
 
-async function login(page: Page) {
+async function login(page: Page, username = "card-request-store") {
   await page.goto("/login");
-  await page.getByLabel(/username or email/i).fill("card-request-store");
+  await page.getByLabel(/username or email/i).fill(username);
   await page.getByLabel(/^password$/i).fill("card-request-fixture-only");
   await page.getByRole("button", { name: /^log in$/i }).click();
   await page.waitForURL(/\/dashboard/);
@@ -59,6 +61,8 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 
       await sharing.getByRole("button", { name: "Save Inventory sharing" }).click();
       await expect(page.getByText("Inventory sharing saved.")).toBeVisible();
       await expect(toggle).toBeChecked();
+      // Turning requests on also turns on email for them; the owner can change it later.
+      expect((await db.notificationPreference.findFirstOrThrow({ where: { category: "card_requests" } })).emailEnabled).toBe(true);
 
       // The guest picks cards; quantities stop at what is listed and explain why.
       await guest.goto(storePath + "?sort=cardName");
@@ -139,6 +143,56 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 
       await detail.getByRole("button", { name: "Add Sol Ring to your request" }).click();
       await expect(detail.getByText("1 requested")).toBeVisible();
       await expect(detail.getByRole("button", { name: /^Wishlist from/ })).toHaveCount(0);
+
+      // The owner gets a notification and works the request from the inbox.
+      await page.goto("/notifications");
+      const notice = page.getByText("Card request from Alex");
+      await expect(notice).toBeVisible();
+      await expect(page.getByText(`3 cards · reference ${reference}`)).toBeVisible();
+      await page.goto("/card-requests");
+      await expect(page.getByRole("link", { name: /^New\s*1$/ })).toHaveAttribute("aria-current", "page");
+      const listed = page.locator(`[data-card-request="${reference}"]`);
+      await expect(listed).toContainText("Alex");
+      await expect(listed).toContainText("1 Lightning Bolt, 1 Sol Ring, 1 Counterspell");
+      await expect(listed).toContainText("Picking up Saturday");
+      await listed.click();
+      await expect(page.getByRole("heading", { name: "Request from Alex" })).toBeVisible();
+      await expect(page.locator("[data-card-request-status]")).toHaveText("New");
+      // A copy sold after the request: the owner sees the shortfall before pulling.
+      await db.inventoryItem.update({ where: { id: prefix + "ring" }, data: { quantity: 0 } });
+      await page.reload();
+      await expect(page.getByText("1 card has fewer public copies now than requested.")).toBeVisible();
+      const ringLine = page.locator('[data-card-request-line="Sol Ring"]');
+      await expect(ringLine.getByRole("cell").nth(2)).toContainText("0");
+      await page.screenshot({ path: `test-results/card-requests-detail-${viewport.width}.png`, fullPage: true });
+      await db.inventoryItem.update({ where: { id: prefix + "ring" }, data: { quantity: 4 } });
+      await page.getByText("Show as a card list").click();
+      await expect(page.locator("#card-request-list-text")).toHaveValue("1 Lightning Bolt (M10) 146\n1 Sol Ring (C21) 263\n1 Counterspell");
+      await page.getByRole("button", { name: "Start gathering" }).click();
+      await expect(page.getByRole("status").filter({ hasText: "Request moved to in progress." })).toBeVisible();
+      await page.getByRole("button", { name: "Mark done" }).click();
+      await expect(page.locator("[data-card-request-status]")).toHaveText("Done");
+      expect((await db.cardRequest.findUniqueOrThrow({ where: { reference } })).closedAt).not.toBeNull();
+      await page.getByRole("link", { name: "Back to done requests" }).click();
+      await expect(page.getByRole("link", { name: /^Done\s*1$/ })).toHaveAttribute("aria-current", "page");
+      await expect(page.locator(`[data-card-request="${reference}"]`)).toBeVisible();
+      if (viewport.width < 640) {
+        const ownerOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(ownerOverflow).toBeLessThanOrEqual(1);
+      }
+      await page.screenshot({ path: `test-results/card-requests-inbox-${viewport.width}.png` });
+
+      // Another member cannot open it.
+      const memberContext = await browser.newContext({ viewport });
+      const member = await memberContext.newPage();
+      await login(member, "card-request-member");
+      // The loading screen streams first, so the status is 200; the page itself is not found.
+      await member.goto(`/card-requests/${saved.id}`);
+      await expect(member.getByRole("heading", { name: "404" })).toBeVisible();
+      await expect(member.getByText(/Alex|Picking up Saturday|Lightning Bolt/)).toHaveCount(0);
+      await member.goto("/card-requests");
+      await expect(member.locator(`[data-card-request="${reference}"]`)).toHaveCount(0);
+      await memberContext.close();
 
       if (viewport.width < 640) {
         const overflow = await guest.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

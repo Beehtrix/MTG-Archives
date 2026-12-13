@@ -31,6 +31,7 @@ async function savePreferences(form: FormData) {
       {
         trades: form.get("emailTrades") === "on",
         wishlistDigest: form.get("emailWishlist") === "on",
+        cardRequests: form.get("emailCardRequests") === "on",
       },
       tx,
     ),
@@ -137,6 +138,14 @@ export default async function EmailSettingsPage({
               defaultChecked={preferences.wishlistDigest}
             />{" "}
             Email wishlist digests
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              name="emailCardRequests"
+              defaultChecked={preferences.cardRequests}
+            />{" "}
+            Email new card requests from visitors
           </label>
           <p className="app-muted text-xs">
             Email mirrors stored notifications. The matching in-app category

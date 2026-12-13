@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 import { z } from "zod";
 
 export const EMAIL_TRANSPORT = "email";
-export const EMAIL_CATEGORIES = ["trades", "wishlist_digest"] as const;
+export const EMAIL_CATEGORIES = ["trades", "wishlist_digest", "card_requests"] as const;
 export type EmailConfig = {
   host: string;
   port: number;
@@ -130,13 +130,17 @@ export function buildNotificationEmail(
       ? "MTG Archives test email"
       : category === "trades"
         ? "MTG Archives trade activity"
-        : "MTG Archives wishlist digest";
+        : category === "card_requests"
+          ? "MTG Archives card request"
+          : "MTG Archives wishlist digest";
   const summary =
     category === "test"
       ? "Your MTG Archives email delivery is working."
       : category === "trades"
         ? "There is new activity on one of your trades. Sign in to review the update."
-        : "There is new interest in your cards. Sign in to review your wishlist activity.";
+        : category === "card_requests"
+          ? "A visitor sent you a card request from your public collection link. Sign in to review it."
+          : "There is new interest in your cards. Sign in to review your wishlist activity.";
   let url = new URL("/notifications", appUrl);
   if (
     href?.startsWith("/") &&

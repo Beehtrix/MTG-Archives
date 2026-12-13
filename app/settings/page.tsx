@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import Link from "next/link";
 import { ImportBrowserViewPreferences } from "@/components/AccountViewPreferences";
 import { AccountSettingsNav } from "@/components/AccountSettingsNav";
 import { revalidatePath } from "next/cache";
@@ -84,6 +85,13 @@ export default async function SettingsPage({
       await tx.user.update({ where: { id: actor.id }, data: { publicInventoryHidePricing: hidePricing, publicCardRequestsEnabled: acceptRequests } });
       if (before.publicInventoryHidePricing !== hidePricing)
         await tx.inventoryAuditLog.create({ data: { changedByUserId: actor.id, changeType: "public_inventory_pricing_updated", beforeJson: { publicInventoryHidePricing: before.publicInventoryHidePricing }, afterJson: { publicInventoryHidePricing: hidePricing } } });
+      // New requests are emailed by default; an existing choice is kept.
+      if (acceptRequests && !before.publicCardRequestsEnabled)
+        await tx.notificationPreference.upsert({
+          where: { userId_category: { userId: actor.id, category: "card_requests" } },
+          update: {},
+          create: { userId: actor.id, category: "card_requests", emailEnabled: true },
+        });
       if (before.publicCardRequestsEnabled !== acceptRequests)
         await tx.inventoryAuditLog.create({ data: { changedByUserId: actor.id, changeType: "public_card_requests_updated", beforeJson: { publicCardRequestsEnabled: before.publicCardRequestsEnabled }, afterJson: { publicCardRequestsEnabled: acceptRequests } } });
     });
@@ -558,6 +566,7 @@ export default async function SettingsPage({
           <p className="text-sm app-muted">Removes prices from the table, column choices and card details on this link. Your private Inventory pricing stays available.</p>
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="acceptCardRequests" defaultChecked={user.publicCardRequestsEnabled} />Let visitors send me card requests</label>
           <p className="text-sm app-muted">Visitors to this link can pick cards and quantities and send you the list with their name. Requests don’t hold any cards. Off by default.</p>
+          {user.publicCardRequestsEnabled ? <p className="text-sm app-muted">New requests appear in <Link className="underline" href="/card-requests">Card requests</Link> and your notifications. Email is set in <Link className="underline" href="/settings/email">Email notifications</Link>.</p> : null}
           <SubmitButton pendingLabel="Saving…" className={filterPrimaryButtonClass}>Save Inventory sharing</SubmitButton>
         </form>
       </section>
