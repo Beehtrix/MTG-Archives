@@ -9,6 +9,20 @@ import { prisma } from "@/lib/prisma";
 
 const statuses: CardRequestStatus[] = ["NEW", "IN_PROGRESS", "DONE", "DECLINED"];
 
+/** Open a request as a Card Hunt; a new request moves to In progress. */
+export async function openCardRequestHunt(form: FormData) {
+  const user = await requireLogin();
+  const id = String(form.get("requestId") ?? "");
+  const request = id ? await prisma.cardRequest.findFirst({ where: { id, ownerUserId: user.id }, select: { status: true } }) : null;
+  if (!request) redirect(`${CARD_REQUESTS_PATH}`);
+  if (request.status === "NEW") {
+    await setCardRequestStatus(prisma, user.id, id, "IN_PROGRESS");
+    revalidatePath(CARD_REQUESTS_PATH);
+    revalidatePath(cardRequestHref(id));
+  }
+  redirect(`/card-hunt?request=${encodeURIComponent(id)}`);
+}
+
 export async function changeCardRequestStatus(form: FormData) {
   const user = await requireLogin();
   const id = String(form.get("requestId") ?? "");
