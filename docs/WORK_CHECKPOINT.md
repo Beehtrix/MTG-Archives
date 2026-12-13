@@ -1,3 +1,7 @@
+## Current - Inventory price paging, December 12, 2026
+
+The sole laptop worker is continuing #1111 on perf/1111-inventory-price-pages, based on grouped paging PR #1286 at 6257bb26. Sort using the chosen provider, exact finish and currency, and apply USD range filters before grouping. Historical quotes with ambiguous JavaScript coercion or key order retain the application reader. SQL equivalence, scale, local browser checks and current-head CI are tracked in the PR.
+
 ## Current - Grouped Inventory paging, December 12, 2026
 
 The sole laptop worker resumed #1111 from 9f303336 on perf/1111-inventory-grouped-pages. The shared reader now groups printings by Oracle identity or normalized name and finish before paging in PostgreSQL. The expanded comparison covers printing membership and order for the owner, admin and public paths. Hosted checks and the design-size benchmark are pending. Price sorting and the cost of cold loads and totals remain on the issue.
