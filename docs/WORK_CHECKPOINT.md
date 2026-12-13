@@ -1,3 +1,7 @@
+## Current - Owner Inventory quantity paging, December 12, 2026
+
+The sole laptop worker is extending [#1111](https://github.com/sefaction/MTG-Archives/issues/1111) on `perf/1111-owner-quantity-pages`, based on the owner totals in [#1291](https://github.com/sefaction/MTG-Archives/pull/1291) at b9ad19ea. The quantity page reuses the same stock freshness checks and totals. The branch adds two sort indexes and tests tied quantities across finishes, both directions, page boundaries and changes during stock transactions. The PR tracks current-head CI, upgrade, scale, write costs and both layouts. Filtered and grouped quantity sorts retain their existing readers.
+
 ## Current - Owner Inventory name pages, December 12, 2026
 
 The sole laptop worker is continuing [#1111](https://github.com/sefaction/MTG-Archives/issues/1111) on `perf/1111-owner-page-index` from `9f303336`. The ordinary unfiltered owner name page reads indexed printing/finish rows and exact totals. Changes to stock record the affected printings. The page uses live SQL if a concurrent change prevents a consistent indexed read. Public, admin-wide, filtered and grouped-name views keep their existing predicates and behavior. PostgreSQL verification covers upgrade, concurrent stock changes, transfer, finish, rename, rollback and empty results. Larger-scale HTTP timings, local desktop/phone and current-head CI are tracked in the PR. The broader performance issue remains open.
