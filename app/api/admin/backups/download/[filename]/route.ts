@@ -11,7 +11,7 @@ export async function GET(
 ) {
   const user = await getCurrentUser();
   const adminModeActive = user ? await isAdminModeEnabled(user) : false;
-  if (!user || !isAdminUser(user, user.player) || !adminModeActive) {
+  if (!user || !isAdminUser(user) || !adminModeActive) {
     return NextResponse.redirect(
       new URL("/dashboard?auth=admin-mode", request.url),
       303,

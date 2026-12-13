@@ -7,7 +7,7 @@ import { refreshAllCachedCardMetadata } from "@/lib/card-metadata-refresh";
 async function requireApiAdminMode() {
   const user = await getCurrentUser();
   const adminModeActive = user ? await isAdminModeEnabled(user) : false;
-  return Boolean(user && isAdminUser(user, user.player) && adminModeActive);
+  return Boolean(user && isAdminUser(user) && adminModeActive);
 }
 
 export async function POST(request: Request) {

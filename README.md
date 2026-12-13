@@ -81,7 +81,7 @@ See `.env.example` for the full list. Important settings:
 - `BACKUP_RETENTION_DAYS` and `BACKUP_RETENTION_COUNT` optionally prune old `mtg-archives-backup-*.tar.gz` files after successful backup creation.
 - `COOKIE_SECURE=false` is appropriate for HTTP/LAN deployments; set it to `true` behind HTTPS.
 - `RUN_SEED_ON_START=false` keeps startup free of demo data.
-- `ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` control bootstrap admin creation.
+- `ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` control bootstrap admin creation. On the first update from a version with username or player-based admin access, existing administrators keep that access and receive the Admin account role. Afterward, changing the role in Admin takes effect for that account. At least one active administrator who has completed the required password change must remain.
 
 The `notification-worker` uses the main application database to turn recorded
 trade-wishlist activity into hourly local notification digests and to process

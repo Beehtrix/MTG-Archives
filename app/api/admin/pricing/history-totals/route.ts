@@ -6,7 +6,7 @@ export async function GET() {
   const user = await getCurrentUser();
   if (!user)
     return Response.json({ error: "Log in required." }, { status: 401 });
-  if (!isAdminUser(user, user.player) || !(await isAdminModeEnabled(user)))
+  if (!isAdminUser(user) || !(await isAdminModeEnabled(user)))
     return Response.json({ error: "Admin mode required." }, { status: 403 });
   try {
     return Response.json(await getPricingHistoryTotals(), {

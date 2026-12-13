@@ -32,9 +32,9 @@ export type BatchDashboard = {
 export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: AcquisitionActor, raw: unknown): Promise<BatchDashboard> {
   const query = batchDashboardQuery.parse(raw);
   const user = await db.user.findUnique({where: {id: actor.userId}, include: {player: true}});
-  if (!user?.isActive || user.forcePasswordChange || !(actor.adminMode && isAdminUser(user, user.player) || user.player?.active))
+  if (!user?.isActive || user.forcePasswordChange || !(actor.adminMode && isAdminUser(user) || user.player?.active))
     throw new Error("Capture batches unavailable");
-  const owner = actor.adminMode && isAdminUser(user, user.player) ? Prisma.sql`TRUE` : Prisma.sql`s."ownerPlayerId"=${user.playerId}`;
+  const owner = actor.adminMode && isAdminUser(user) ? Prisma.sql`TRUE` : Prisma.sql`s."ownerPlayerId"=${user.playerId}`;
   const search = `%${query.q.replace(/[\\%_]/g, char => "\\" + char)}%`;
   const filter = query.view === "trash" ? Prisma.sql`trashed` : query.view === "cancelled" ? Prisma.sql`NOT trashed AND cancelled` :
     query.view === "closed" ? Prisma.sql`NOT trashed AND NOT cancelled AND NOT pending` :

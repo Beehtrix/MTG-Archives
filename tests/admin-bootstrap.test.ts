@@ -13,8 +13,9 @@ function fixture(
   let locks = 0;
   let provisioned = false;
   const tx = {
-    $queryRaw: async () => {
-      locks++;
+    $queryRaw: async (sql: TemplateStringsArray) => {
+      if (sql[0].includes("pg_advisory_xact_lock")) locks++;
+      return [];
     },
     initialAdminProvisioning: {
       findUnique: async () => provisioned ? { id: 1 } : null,
@@ -69,7 +70,7 @@ test("bootstrap creates a new admin and owner atomically with a hashed temporary
     true,
   );
   assert.equal(created.player.create.name, "administrator");
-  assert.equal(created.player.create.isAdmin, true);
+  assert.equal(created.player.create.isAdmin, undefined);
 });
 
 test("bootstrap leaves every existing account field unchanged, including disabled or non-admin accounts", async () => {

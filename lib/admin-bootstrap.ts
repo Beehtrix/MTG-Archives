@@ -17,6 +17,12 @@ export async function bootstrapAdmin(
   return db.$transaction(async (tx) => {
     // All web replicas share the same first-install decision.
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(734021, 1)::text`;
+    const legacy = await tx.$queryRaw<{ userId: string; username: string }[]>`DELETE FROM "LegacyAdminRoleCandidate" RETURNING "userId", username`;
+    const configuredName = options.username.toLowerCase();
+    const promoted = legacy.filter(row => row.username.toLowerCase() === configuredName);
+    if (promoted.length) {
+      await tx.user.updateMany({ where: { id: { in: promoted.map(row => row.userId) } }, data: { role: UserRole.ADMIN } });
+    }
     if (await tx.initialAdminProvisioning.findUnique({ where: { id: 1 } }))
       return { created: false as const };
     // Also preserve an account restored or created after migrations ran.
@@ -61,7 +67,6 @@ export async function bootstrapAdmin(
             name,
             displayName: ownerDisplayName,
             active: true,
-            isAdmin: true,
             color: "#0ea5e9",
           },
         },

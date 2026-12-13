@@ -139,7 +139,15 @@ model InitialAdminProvisioning {
   id Int @id
 }
 
+// Only accounts present when upgrading from the legacy admin policy are candidates.
+model LegacyAdminRoleCandidate {
+  userId   String @id
+  username String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
 model User {
+  legacyAdminRoleCandidate LegacyAdminRoleCandidate?
   handoffRejections CardHandoffRejection[]
   storageMoveUndo StorageMoveUndo?
   deletedDeckReceipt DeckListUndo? @relation("DeckUndoActor")
