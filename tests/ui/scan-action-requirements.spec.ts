@@ -81,6 +81,11 @@ test("scan setup and paused Inventory addition explain their blockers",async({pa
     expect((await page.request.post("/api/scanner-agent/runs",{headers,data:{action:"finish",...claim,outcome:{outcome:"SOURCE_EXHAUSTED",
       imageCount:2,elapsedMs:100,knownPhysicalItems:null,sourceExhausted:"REPORTED_EMPTY",nativeError:null}}})).ok()).toBe(true);
     await expect(scanner).toContainText("Hopper emptied early. 1 card remains in this batch.");
+    // The progress strip names the paused stage and its one next step.
+    const strip=page.getByRole("region",{name:"Batch progress",exact:true});
+    await expect(strip.locator("[data-next-step]")).toHaveAttribute("data-next-step","paused");
+    await expect(strip.getByRole("link",{name:"Refill or end the batch",exact:true})).toBeVisible();
+    await expect(strip.getByTestId("scan-review-summary")).toContainText("2 to review");
     // The paused batch blocks Inventory addition and offers the end action in place.
     const inventory=await openScanTools(page,"Inventory");
     const blocker=inventory.getByRole("list",{name:"Before adding to Inventory"});
@@ -97,6 +102,19 @@ test("scan setup and paused Inventory addition explain their blockers",async({pa
     await expect(inventory.getByRole("button",{name:"Prepare all confirmed cards",exact:true})).toBeEnabled();
     const phase=database("console.log((await p.acquisitionSession.findUniqueOrThrow({where:{id:"+JSON.stringify(run.sessionId)+"},select:{phase:true}})).phase);").trim();
     expect(phase).toBe("COMPLETE");
+    // Once ended, the next step is reviewing; counts filter the saved cards.
+    await expect(strip).toHaveAttribute("data-stage","review");
+    const nextStep=strip.getByRole("link",{name:"Review next card",exact:true});
+    await expect(nextStep).toBeVisible();
+    await nextStep.click();
+    await expect(page.getByTestId("capture-card-1")).toBeFocused();
+    await strip.getByRole("button",{name:"2 to review"}).click();
+    await expect(strip.getByRole("button",{name:"2 to review"})).toHaveAttribute("aria-pressed","true");
+    await expect((await openScanTools(page,"Review")).getByRole("combobox",{name:"Show cards",exact:true})).toHaveValue("awaiting");
+    for(const width of [1366,390]) {await page.setViewportSize({width,height:900});
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      await page.screenshot({path:"test-results/scan-batch-progress-"+width+".png"});}
+    await page.setViewportSize({width:1366,height:900});
   } catch (error) { primaryFailed = true; primaryError = error; throw error; } finally {
     const cleanupErrors: unknown[] = [];
     let cleanupSQL: string;

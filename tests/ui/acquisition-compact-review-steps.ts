@@ -76,10 +76,10 @@ export async function checkAcquisitionCompactReview(page: Page) {
     .click();
   await expect(card).toContainText("Review saved. Not yet added to Inventory.");
   await expect(card).toContainText("Stop capture before continuing.");
-  await expect(page.getByTestId("scan-review-summary")).toContainText("0 ready to preview");
+  await expect(page.getByTestId("scan-review-summary")).toContainText("0 ready to add");
   await page.getByRole("button", { name: "Stop capture", exact: true }).click();
   await expect(page.getByTestId("scan-review-summary")).toContainText(
-    "1 ready to preview",
+    "1 ready to add",
   );
   await page
     .getByRole("combobox", { name: "Show cards", exact: true })

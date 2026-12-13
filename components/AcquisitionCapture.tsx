@@ -22,6 +22,8 @@ import { COUNTED_SCANNER_DEVICE } from "@/lib/scanner-counted-profile";
 import { useWorkflowDefaults } from "./WorkflowDefaults";
 import { StorageDestinationPicker } from "./StorageDestinationPicker";
 import { ActionRequirements, type ActionRequirement } from "./ActionRequirements";
+import { AcquisitionBatchProgress } from "./AcquisitionBatchProgress";
+import { acquisitionBatchCounts, acquisitionBatchProgress, type AcquisitionNextStep } from "@/lib/acquisition-batch-progress";
 import {
   AcquisitionBatchDefaults,
   AcquisitionPhotoReview,
@@ -854,6 +856,39 @@ export function AcquisitionCapture({
     : setupRequirements.some(item => item.key === "destination" && item.state === "done") ? "done" as const : undefined;
   const settingsStatus = setupAttention(["scanner", "storage"]) ? "attention" as const
     : setupRequirements.some(item => item.key === "scanner" && item.state === "done") ? "done" as const : undefined;
+  const batchCounts = acquisitionBatchCounts(progress?.slots ?? [], hasDraft);
+  const scannerBatch = progress?.providerId === SCANNER_CAPTURE_PROVIDER;
+  const batchProgress = progress ? acquisitionBatchProgress({ phase: progress.phase, scanner: scannerBatch, counts: batchCounts }) : null;
+  const newBatchHref = photoInput ? `/imports/scan?input=${photoInput}`
+    : scannerBatch && progress ? `/imports/scan?input=scanner&continue=${encodeURIComponent(progress.runId)}#new-scan-batch` : "/imports/scan";
+  function showCards(filter: AcquisitionReviewFilter) {
+    setReviewFilter(filter);
+    setFocusedSlotId(null);
+    setVisibleCount(12);
+    setTools(null);
+    requestAnimationFrame(() => {
+      const review = document.getElementById("scan-review");
+      scrollScanTarget(review);
+      review?.focus({ preventScroll: true });
+    });
+  }
+  function followNextStep(step: AcquisitionNextStep) {
+    if (step.kind === "review") {
+      const next = nextAwaitingAcquisitionSlot(progress?.slots ?? [], -1, hasDraft);
+      if (!next) { showCards("awaiting"); return; }
+      setReviewFilter("all");
+      setReviewNavigation(`Card ${next.position + 1} awaiting review.`);
+      revealCard(next.position, true);
+    } else if (step.kind === "inventory" || step.kind === "waiting") showInventory();
+    else {
+      setTools("Capture");
+      requestAnimationFrame(() => {
+        const capture = document.getElementById("scan-capture");
+        capture?.scrollIntoView({ block: "nearest" });
+        capture?.focus({ preventScroll: true });
+      });
+    }
+  }
   const canAdd =
     progress?.phase === "CAPTURING" &&
     progress.destinationCurrent &&
@@ -1042,12 +1077,11 @@ export function AcquisitionCapture({
                 </p>
               </div>
             </div>
-            <p className="text-xs tabular-nums" data-testid="scan-review-summary">
-              {reviewCounts.ready} ready to preview ·{" "}
-               {reviewCounts.awaiting} pending review or reconciliation · {reviewCounts.added} added · {reviewCounts.ignored} ignored
-            </p>
             <p className="text-sm font-medium" data-testid="saved-batch-defaults">Batch defaults: {progress.defaults.finish.toLowerCase()} · {progress.defaults.condition ?? "condition unset"} · {progress.defaults.language?.toUpperCase()??"language from printing evidence"} · Original opener: {acquisitionOpenerName(progress.defaults.openerPlayerId, openerChoices)}</p>
           <ScanToolbar active={tools} onChange={setTools} footer={<>
+              {batchProgress && <AcquisitionBatchProgress stage={batchProgress.stage} paused={batchProgress.paused} next={batchProgress.next}
+                counts={batchCounts} filter={reviewFilter} onNext={followNextStep} onFilter={showCards}
+                pages={progress.pagination.pages} nextHref={newBatchHref} scanner={scannerBatch} />}
               {pendingIgnore.current && !ignoreBusy && <button type="button" className={button} onClick={() => {
                 const pending = pendingIgnore.current;
                 const slot = progress.slots.find(slot => slot.photos.some(photo => photo.id === pending?.photoId));
@@ -1447,6 +1481,7 @@ export function AcquisitionCapture({
           <div className="flex flex-col gap-4">
             <section
               id="scan-review"
+              tabIndex={-1}
               className={panel + " scroll-mt-[var(--scan-scroll-offset,14rem)] " + reviewStyles.workspace}
             >
               <div className="inline-flex flex-wrap items-center justify-between gap-3 mr-3 mb-2 align-middle">
