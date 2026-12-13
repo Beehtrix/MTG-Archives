@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
-import { readInventoryOwnerNamePage } from "../../lib/inventory-owner-name-page";
+import { readInventoryOwnerPage } from "../../lib/inventory-owner-page";
 import { readInventoryGroupPageInApplication } from "../../lib/read-inventory-group-page";
 import { parseInventoryFilters } from "../../lib/inventory-filters";
 
@@ -15,19 +15,21 @@ const card = prefix + "-card";
 const filters = parseInventoryFilters({});
 
 async function compare(owner: string) {
-  for (const direction of ["asc", "desc"] as const) {
-    for (const skip of [0, 1, 99]) {
-      const reference = await readInventoryGroupPageInApplication(db, {
-        where: { currentOwnerId: owner, quantity: { gt: 0 } }, filters,
-        displayMode: "exact", grouping: "printing", sort: "cardName", direction, skip, take: 2,
-      });
-      const indexed = await readInventoryOwnerNamePage(db, owner, direction, skip, 2);
-      assert.ok(indexed);
-      assert.equal(indexed.totalCopies, reference.totalCopies);
-      assert.equal(indexed.totalGroups, reference.totalGroups);
-      assert.equal(indexed.firstName, reference.firstName);
-      assert.deepEqual(indexed.groups.map(g => [g.cardId, g.foilStatus, g._sum.quantity, g._count._all]),
-        reference.groups.map(g => [g.cardId, g.foilStatus, g._sum.quantity, g._count._all]));
+  for (const sort of ["cardName", "quantity"] as const) {
+    for (const direction of ["asc", "desc"] as const) {
+      for (const skip of [0, 1, 99]) {
+        const reference = await readInventoryGroupPageInApplication(db, {
+          where: { currentOwnerId: owner, quantity: { gt: 0 } }, filters,
+          displayMode: "exact", grouping: "printing", sort, direction, skip, take: 2,
+        });
+        const indexed = await readInventoryOwnerPage(db, owner, sort, direction, skip, 2);
+        assert.ok(indexed);
+        assert.equal(indexed.totalCopies, reference.totalCopies);
+        assert.equal(indexed.totalGroups, reference.totalGroups);
+        assert.equal(indexed.firstName, reference.firstName);
+        assert.deepEqual(indexed.groups.map(g => [g.cardId, g.foilStatus, g._sum.quantity, g._count._all]),
+          reference.groups.map(g => [g.cardId, g.foilStatus, g._sum.quantity, g._count._all]));
+      }
     }
   }
 }
@@ -42,7 +44,8 @@ async function main() {
     id: prefix + id, currentOwnerId: owner, cardId: card + n, quantity, condition: "NM",
   });
   await db.inventoryItem.createMany({data: [stock("1",a,0,3),stock("2",a,0,5),stock("3",a,1,2),
-    {...stock("4",a,0,7),foilStatus:"FOIL"},stock("5",b,2,11),stock("6",a,2,0)]});
+    {...stock("4",a,0,7),foilStatus:"FOIL"},stock("5",b,2,11),stock("6",a,2,0),
+    {...stock("7",a,0,7),foilStatus:"ETCHED"},stock("8",a,2,7)]});
   await compare(a); await compare(b);
 
   // Hold a stock change open while another writer commits a different lot of
@@ -70,7 +73,7 @@ async function main() {
   await assert.rejects(db.$transaction(async tx=>{
     await tx.inventoryItem.updateMany({where:{currentOwnerId:a},data:{quantity:0}});
     await tx.card.update({where:{id:card+"0"},data:{name:"Rolled back"}});
-    const empty = await readInventoryOwnerNamePage(tx,a,"asc",0,2);
+    const empty = await readInventoryOwnerPage(tx,a,"quantity","asc",0,2);
     assert.equal(empty?.totalCopies,0);
     throw Error("intentional rollback");
   }), /intentional rollback/);
@@ -82,13 +85,13 @@ async function main() {
   await db.inventoryItem.update({where:{id:prefix+"1"},data:{quantity:18}});
   await db.$transaction(async tx => {
     await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
-    assert.equal(await readInventoryOwnerNamePage(tx,b,"asc",0,2), null);
+    assert.equal(await readInventoryOwnerPage(tx,b,"quantity","asc",0,2), null);
   });
   await compare(b);
   await db.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('inventory-page:'||${b},0))`;
     await db.inventoryItem.update({where:{id:prefix+"1"},data:{quantity:19}});
-    assert.equal(await readInventoryOwnerNamePage(db,b,"asc",0,2), null);
+    assert.equal(await readInventoryOwnerPage(db,b,"quantity","asc",0,2), null);
   });
   await compare(b);
   await db.inventoryItem.deleteMany({where:{currentOwnerId:a}});
