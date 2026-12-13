@@ -27,8 +27,11 @@ type CompiledQuery =
       matches: (card: any) => boolean;
       metadata: QueryMetadataProjection;
       cardFilter?: Prisma.CardWhereInput;
-      candidateFilter?: Prisma.CardWhereInput;
-      residualMatches?: (card: any) => boolean;
+      candidate?: {
+        filter: Prisma.CardWhereInput;
+        metadata: QueryMetadataProjection;
+        matches: (card: any) => boolean;
+      };
     }
   | { ok: false; error: string };
 
@@ -864,10 +867,13 @@ export function compileLocalScryfallQuery(
     result = {
       ok: true,
       matches: (card) => evaluate(card, node),
-      metadata: queryMetadataForFields(fields(residual ?? node)),
+      metadata: queryMetadataForFields(fields(node)),
       cardFilter: residual ? undefined : filter,
-      candidateFilter: residual ? filter : undefined,
-      residualMatches: residual ? card => evaluate(card, residual) : undefined,
+      candidate: filter && residual ? {
+        filter,
+        metadata: queryMetadataForFields(fields(residual)),
+        matches: card => evaluate(card, residual),
+      } : undefined,
     };
   } catch (error: any) {
     result = {
@@ -908,7 +914,8 @@ export async function constrainInventoryWhereToScryfallQuery(
     };
   if (compiled.cardFilter)
     return { where: { AND: [where, { card: compiled.cardFilter }] }, error: undefined };
-  const candidateWhere = compiled.candidateFilter ? { AND: [where, { card: compiled.candidateFilter }] } : where;
+  const candidate = compiled.candidate;
+  const candidateWhere = candidate ? { AND: [where, { card: candidate.filter }] } : where;
   const candidates = (await prisma.inventoryItem.findMany({
     where: candidateWhere,
     distinct: ["cardId"],
@@ -917,8 +924,8 @@ export async function constrainInventoryWhereToScryfallQuery(
   const matchingCardIds = await matchingInventoryQueryCardIds(
     prisma,
     candidates.map((candidate) => candidate.cardId),
-    compiled.residualMatches ?? compiled.matches,
-    compiled.metadata,
+    candidate?.matches ?? compiled.matches,
+    candidate?.metadata ?? compiled.metadata,
   );
   return {
     where: { ...candidateWhere, cardId: { in: matchingCardIds } },

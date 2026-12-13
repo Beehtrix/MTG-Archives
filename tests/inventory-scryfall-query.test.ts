@@ -194,9 +194,10 @@ test("inventory constraint filters only locally stored candidate cards", async (
     "t:creature m=x",
   );
   const compiled = compileLocalScryfallQuery("t:creature m=x");
-  assert(compiled.ok && compiled.candidateFilter);
-  assert.deepEqual(receivedWhere, { AND: [baseWhere, { card: compiled.candidateFilter }] });
-  assert.deepEqual(compiled.metadata.columns, ["id", "manaCost", "cardFaces"]);
+  assert(compiled.ok && compiled.candidate);
+  assert.deepEqual(receivedWhere, { AND: [baseWhere, { card: compiled.candidate.filter }] });
+  assert.deepEqual(compiled.candidate.metadata.columns, ["id", "manaCost", "cardFaces"]);
+  assert(compiled.metadata.columns.includes("typeLine"));
   assert.equal(result.error, undefined);
   assert.deepEqual(result.where.cardId, { in: [endlessOne.id] });
   assert.deepEqual(result.where, { ...receivedWhere as object, cardId: { in: [endlessOne.id] } });
