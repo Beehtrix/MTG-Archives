@@ -14,7 +14,8 @@ Normal installed image references use:
 These application services use `pull_policy: always`. Private `.env` values
 `WEB_IMAGE`, `ACQUISITION_RECOGNITION_IMAGE`, `ACQUISITION_VISUAL_IMAGE` and
 `IMAGE_TAG` must agree with that normal channel. Download the published release
-before restarting; application migrations run through the normal web entrypoint.
+before restarting. Compose runs database migrations before starting the web
+health check. The web entrypoint also verifies the schema on standalone starts.
 Verify actual running image revisions after updating. Image availability and
 source merge are distinct from the installed version.
 
@@ -25,6 +26,47 @@ Qualification must not silently leave release-specific digests or `sha-*` tags
 in the active normal configuration.
 
 Upgrading an installation with accounts automatically records initial administrator provisioning. A renamed administrator keeps their account, and existing installations can start with `SEED_ADMIN_PASSWORD` unset. A fresh database requires a private temporary seed password before its first startup.
+
+## Existing Compose Manager installations and long migrations
+
+An older installed `compose.yaml` starts the web health check while database
+indexes are still building. A local update took 133 seconds and crossed its
+130-second health deadline. Compose can leave the web-dependent workers in
+the Created state even after the site comes up.
+
+Once the matching web image is published, make this one-time change **before
+the next update** if the installed project lacks a `migrate` service. Save
+private recovery copies of the installed Compose file and its private `.env`.
+In the project's installed `compose.yaml`:
+
+1. Copy the `migrate` service from the [flat Unraid template](../docker-compose.unraid.flat.yml).
+   Give it the installed web service's normal image, pull policy, application
+   database URL mapping and network access to that database. Preserve any
+   database TLS certificate mounts or secrets needed by that connection.
+   The job only needs database access.
+2. In the existing `web.depends_on`, retain every dependency and add
+   `migrate: {condition: service_completed_successfully}`. Convert existing
+   list entries such as `- postgres` to `postgres: {condition: service_started}`
+   when the installed file uses list syntax. Keep the existing worker health
+   checks and dependencies. All other installed service settings, replica
+   counts and private environment values carry forward.
+3. In the installed project directory, run `docker compose config --quiet`.
+   Check the resolved configuration privately so the web and migration job
+   use the same application database, network and normal web image. Keep
+   an exact record of the previous images for rollback.
+4. Use the normal stop, pull/update and start sequence. During an index
+   build, `docker compose logs migrate` shows progress. After startup,
+   `docker compose ps -a` should show `migrate` exited with code 0, web
+   healthy and the configured workers running. Verify actual image revisions.
+
+If an update with the older configuration has already timed out, wait for
+web to become healthy and run `docker compose up -d` once to start the
+waiting workers. If migration fails, preserve the migration log and use the
+recovery steps below. With the one-shot service, use
+`docker compose run --rm --no-deps migrate sh` for the recovery shell.
+After repair, run `docker compose up -d` to retry the job and dependent
+services. A rollback to an image predating the migration service requires
+the matching previous Compose file and a database compatible with that image.
 
 ## One-time repair of an older installed pin
 

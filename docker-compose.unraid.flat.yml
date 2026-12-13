@@ -49,6 +49,16 @@ services:
     volumes:
       - ${REDIS_DATA_PATH:?REDIS_DATA_PATH must be set in .env}:/data
 
+  migrate:
+    image: ${WEB_IMAGE:-ghcr.io/sefaction/mtg-archives-web:${IMAGE_TAG:-main}}
+    pull_policy: always
+    restart: "no"
+    command: ["sh", "scripts/deploy-database.sh", "--compose"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://mtginventory:mtginventory@postgres:5432/mtginventory?schema=public}
+    depends_on:
+      - postgres
+
   web:
     image: ${WEB_IMAGE:-ghcr.io/sefaction/mtg-archives-web:${IMAGE_TAG:-main}}
     pull_policy: always
@@ -105,8 +115,12 @@ services:
       - ${BACKUPS_DATA_PATH:?BACKUPS_DATA_PATH must be set in .env}:${BACKUP_DIR:-/app/backups}
       - ${SCRYFALL_DATA_PATH:?SCRYFALL_DATA_PATH must be set in .env}:${SCRYFALL_CONTAINER_DATA_PATH:-/app/data/scryfall}
     depends_on:
-      - postgres
-      - pricing-postgres
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_started
+      pricing-postgres:
+        condition: service_started
     healthcheck:
       test:
         - CMD-SHELL
