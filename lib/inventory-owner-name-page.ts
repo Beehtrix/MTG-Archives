@@ -21,14 +21,14 @@ export async function readInventoryOwnerNamePage(db: Pick<PrismaClient, "$queryR
     SELECT o.copies, o.groups, p.* FROM inventory_page_owner o
     LEFT JOIN LATERAL (
       SELECT name,card_id,finish,finish_order,copies AS group_copies,lots
-      FROM inventory_page_printing WHERE owner_id=o.owner_id AND indexable AND o.groups>${skip}
+      FROM inventory_page_printing WHERE owner_id=${owner} AND indexable AND o.groups>${skip}
       ORDER BY name COLLATE inventory_natural_order ${order},card_id COLLATE inventory_natural_order,
         finish_order,card_id LIMIT ${take} OFFSET ${skip}
     ) p ON true
     WHERE o.owner_id=${owner}
       AND o.generation=coalesce((SELECT generation FROM inventory_page_catalog WHERE singleton),0)
-      AND NOT EXISTS (SELECT FROM inventory_page_dirty WHERE owner_id=o.owner_id)
-      AND NOT EXISTS (SELECT FROM inventory_page_printing WHERE owner_id=o.owner_id AND NOT indexable)
+      AND NOT EXISTS (SELECT FROM inventory_page_dirty WHERE owner_id=${owner})
+      AND NOT EXISTS (SELECT FROM inventory_page_printing WHERE owner_id=${owner} AND NOT indexable)
     ORDER BY p.name COLLATE inventory_natural_order ${order},p.card_id COLLATE inventory_natural_order,
       p.finish_order,p.card_id`;
   let rows = await read();

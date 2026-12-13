@@ -141,4 +141,8 @@ INSERT INTO inventory_page_printing(owner_id,card_id,finish,name,copies,lots)
 UPDATE inventory_page_owner o SET copies=t.copies,groups=t.groups
 FROM (SELECT owner_id,sum(copies) AS copies,count(*) AS groups FROM inventory_page_printing GROUP BY owner_id) t
 WHERE o.owner_id=t.owner_id;
+-- Plan the first upgraded page against the newly backfilled owner and printing
+-- counts, before autovacuum has had a chance to collect their statistics.
+ANALYZE inventory_page_owner;
+ANALYZE inventory_page_printing;
 COMMIT;
