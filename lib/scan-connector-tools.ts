@@ -25,7 +25,7 @@ export async function connectorBatch(db:PrismaClient,access:Awaited<ReturnType<t
 export async function listConnectorBatches(db:PrismaClient,token:string,input:{allUsers:boolean;afterBatchNumber:number;throughBatchNumber?:number}){
   let access=await connectorAccess(db,token);
   if(input.allUsers){
-    if(!isAdminUser(access.user,access.user.player))throw new Error("All-user review requires an administrator account");
+    if(!isAdminUser(access.user))throw new Error("All-user review requires an administrator account");
     access=await connectorAccess(db,token,["scans:read","scans:all-users"]);
   }
   const owner=input.allUsers?Prisma.sql`TRUE`:Prisma.sql`s."ownerPlayerId"=${access.user.playerId}`;

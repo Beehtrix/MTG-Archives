@@ -35,7 +35,7 @@ function AnonymousNavigation({
 
 export async function Nav({ deckHunt = false, sectionNavigation, scope }: { deckHunt?: boolean; sectionNavigation?: ReactNode; scope?: NavigationScope } = {}) {
   const user = await getRenderUser();
-  const userIsAdmin = isAdminUser(user, user?.player);
+  const userIsAdmin = isAdminUser(user);
   const adminModeActive = await isAdminModeEnabled(user);
   const appName = process.env.NEXT_PUBLIC_APP_NAME || "MTG Inventory";
   const unreadNotificationCount = user

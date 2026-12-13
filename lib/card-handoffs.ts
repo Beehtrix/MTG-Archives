@@ -33,7 +33,7 @@ async function actorFor(db: Db, actor: HandoffActor) {
     where: { id: actor.userId },
     include: { player: true },
   });
-  const admin = actor.adminMode && isAdminUser(user, user?.player);
+  const admin = actor.adminMode && isAdminUser(user);
   if (
     !user?.isActive ||
     user.forcePasswordChange ||

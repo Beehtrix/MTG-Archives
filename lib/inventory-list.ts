@@ -1,4 +1,5 @@
 import { readInventoryGroupPage } from "@/lib/read-inventory-group-page";
+import { listPageSize } from "./list-browse";
 import type { InventoryRow } from "@/components/InventoryBrowser";
 import { inventoryRowFacts } from "@/lib/inventory-row-facts";
 import { selectInventoryCardPrice } from "@/lib/inventory-price";
@@ -26,8 +27,6 @@ import {
   buildRelatedCardMetadataByScryfallId,
   enrichAllPartsWithLocalCardMetadata,
 } from "@/lib/inventory-related-cards";
-
-const pageSizeOptions = [10, 25, 50, 100, 250];
 
 function rowsFromDisplayItems({
   displayItems,
@@ -193,9 +192,7 @@ export async function readInventoryList(params: URLSearchParams, user: CurrentUs
   const p = Object.fromEntries(params);
   const displayMode: "exact" | "grouped" =
     p.displayMode === "grouped" ? "grouped" : "exact";
-  const pageSize = pageSizeOptions.includes(Number(p.pageSize))
-    ? Number(p.pageSize)
-    : 50;
+  const pageSize = listPageSize(p.pageSize, user.listPageSize ?? 50);
   const page = Math.max(1, Number(p.page || "1") || 1);
   const sortField = p.sort || "cardName";
   const sortDirection: "asc" | "desc" =

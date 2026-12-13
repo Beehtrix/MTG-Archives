@@ -46,25 +46,11 @@ test("login treats username and email identifiers case-insensitively", () => {
   );
 });
 
-test("shared admin policy preserves configured username casing, roles and Player administration", () => {
-  const prior = process.env.ADMIN_USERNAME;
-  process.env.ADMIN_USERNAME = "CaseAdmin";
-  try {
-    assert.equal(isAdminUser({ username: "caseADMIN", role: "PLAYER" }), true);
-    assert.equal(isAdminUser({ username: "ordinary", role: "ADMIN" }), true);
-    assert.equal(
-      isAdminUser({ username: "ordinary", role: "PLAYER" }, { isAdmin: true }),
-      true,
-    );
-    assert.equal(
-      isAdminUser({ username: "ordinary", role: "PLAYER" }, { isAdmin: false }),
-      false,
-    );
-    assert.equal(isAdminUser(null, null), false);
-  } finally {
-    if (prior === undefined) delete process.env.ADMIN_USERNAME;
-    else process.env.ADMIN_USERNAME = prior;
-  }
+test("only the stored role grants administrator access", () => {
+  const legacy = { username: process.env.ADMIN_USERNAME || "admin", player: { isAdmin: true }, role: "PLAYER" as const };
+  assert.equal(isAdminUser(legacy), false);
+  assert.equal(isAdminUser({ ...legacy, role: "ADMIN" }), true);
+  assert.equal(isAdminUser(null), false);
 });
 
 test("admin user management prevents case-only username duplicates", () => {

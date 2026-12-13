@@ -29,7 +29,7 @@ export async function authorizeCorrectionLibrary(tx: Tx, actor: AcquisitionActor
   action: string, exampleId?: string) {
   const user = await tx.user.findUnique({ where: { id: actor.userId }, include: { player: true } });
   if (!user?.isActive || user.forcePasswordChange || !(user.playerId === ownerPlayerId && user.player?.active ||
-    actor.adminMode && isAdminUser(user, user.player))) throw new Error("Capture correction library unavailable");
+    actor.adminMode && isAdminUser(user))) throw new Error("Capture correction library unavailable");
   if (user.playerId !== ownerPlayerId) {
     await ensureCorrectionAccount(tx, ownerPlayerId);
     await tx.correctionLibraryAccess.create({ data: { ownerPlayerId, actorId: actor.userId, action, exampleId } });

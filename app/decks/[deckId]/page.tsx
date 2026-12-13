@@ -958,7 +958,7 @@ export default async function DeckDetailPage({
                   <p className="text-sm text-zinc-300">
                     Delete deck list “{deck.name}”.{" "}
                     {committedSummary.committedQuantity > 0
-                      ? `This deck currently contains ${committedSummary.committedQuantity} committed physical cards in ${committedSummary.committedEntries} inventory entries. Choose a location to return them to before deletion.`
+                      ? `This deck currently contains ${committedSummary.committedQuantity} committed physical cards in ${committedSummary.committedEntries} inventory entries. Choose a location to return them to before deletion. For five minutes, undo can restore this deck and its cards if the returned stock is still available.`
                       : "No committed physical inventory is currently in this deck location."}
                   </p>
                   {committedSummary.committedQuantity > 0 ? (

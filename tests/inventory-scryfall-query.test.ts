@@ -193,10 +193,14 @@ test("inventory constraint filters only locally stored candidate cards", async (
     baseWhere,
     "t:creature m=x",
   );
-  assert.deepEqual(receivedWhere, baseWhere);
+  const compiled = compileLocalScryfallQuery("t:creature m=x");
+  assert(compiled.ok && compiled.candidate);
+  assert.deepEqual(receivedWhere, { AND: [baseWhere, { card: compiled.candidate.filter }] });
+  assert.deepEqual(compiled.candidate.metadata.columns, ["id", "manaCost", "cardFaces"]);
+  assert(compiled.metadata.columns.includes("typeLine"));
   assert.equal(result.error, undefined);
   assert.deepEqual(result.where.cardId, { in: [endlessOne.id] });
-  assert.equal(result.where.currentOwnerId, "owner-1");
+  assert.deepEqual(result.where, { ...receivedWhere as object, cardId: { in: [endlessOne.id] } });
 });
 
 test("hot entries survive bounded query-cache eviction, including parse errors", () => {
@@ -217,4 +221,17 @@ test("indexed text uses individual values inside the original inventory scope", 
   assert.deepEqual(result.where, { AND: [where, { card: { queryTexts: {
     some: {field: "oracle", value: {contains: "flying", mode: "insensitive"}},
   }}}]});
+});
+
+test("one literal wildcard searches indexed lines and other patterns retain RE2", () => {
+  for (const [raw, indexed] of [
+    ["o:/draw.*card/", true],
+    ["o:/draw.*two.*card/", false],
+    ["o:/draw.+card/", false],
+    ["o:/draw.*skip/", false],
+  ] as const) {
+    const compiled = compileLocalScryfallQuery(raw);
+    assert(compiled.ok);
+    assert.equal(Boolean(compiled.cardFilter), indexed, raw);
+  }
 });

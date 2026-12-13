@@ -1,3 +1,5 @@
+import { readInventorySqlPage } from "../lib/inventory-sql-page";
+import { parseInventoryFilters } from "../lib/inventory-filters";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Prisma, PrismaClient } from "@prisma/client";
@@ -17,11 +19,11 @@ async function main() {
       const peer = await tx.player.create({data: {name: tag+"-peer", displayName: tag+"-peer"}});
       const base = {name: "Quiet Artifact", setCode: "tst", collectorNumber: "1", typeLine: "Artifact", rarity: "common"};
       const cards = await Promise.all([
-        tx.card.create({data: {...base, printedText: "Printed flying", rawScryfallJson: {flavor_text: "A quiet relic."}}}),
+        tx.card.create({data: {...base, printedText: "Printed flying. Draw one card.", colors: ["r"], rawScryfallJson: {flavor_text: "A quiet relic."}}}),
         tx.card.create({data: {...base, cardFaces: [{name:"Hidden Face", oracleText:"Flying over water."}],
           rawScryfallJson: {card_faces:[{name:"Ignored Face",oracle_text:"Ignored oracle"}]}}}),
         tx.card.create({data: {...base, rawScryfallJson: {card_faces:[{oracle_text:"Legacy_100% flying"}]}}}),
-        tx.card.create({data: {...base, oracleText: "Reach", cardFaces: [],
+        tx.card.create({data: {...base, oracleText: "Reach. Draw\na card.", cardFaces: [],
           rawScryfallJson: {card_faces:[{name:"Ignored Face"}]}}}),
       ]);
       for (const card of cards) await tx.inventoryItem.create({data: {currentOwnerId: owner.id, cardId: card.id, quantity: 1, condition: "NM"}});
@@ -37,8 +39,28 @@ async function main() {
         const actual = await tx.inventoryItem.findMany({where, select: {cardId:true}});
         assert.deepEqual(actual.map(row => row.cardId).sort(), expected, query);
       }
+      for (const query of ["o:flying c:r", "o:flying r:c", "o:/draw.*card/", "-o:/draw.*card/",
+        "o:flying c:r OR o:reach", "-(o:flying c:r)", "(o:flying c:r OR c:g)", "o:reach OR r!=m"]) {
+        const compiled = compileLocalScryfallQuery(query);
+        assert(compiled.ok, query);
+        const expected = cards.filter(compiled.matches).map(card => card.id).sort();
+        const { where } = await constrainInventoryWhereToScryfallQuery(tx, scope, query);
+        const actual = await tx.inventoryItem.findMany({where, select: {cardId:true}});
+        assert.deepEqual(actual.map(row => row.cardId).sort(), expected, query);
+        const page = await readInventorySqlPage(tx, {
+          where, filters: parseInventoryFilters({}), displayMode: "exact", grouping: "printing",
+          sort: "cardName", direction: "asc", take: 50, skip: 0,
+        });
+        assert(page, query);
+        assert.deepEqual(page.groups.map(row => row.cardId).sort(), expected, query);
+      }
+      await tx.card.update({where:{id:cards[3].id},data:{oracleText:"Reminder\nDraw one card."}});
+      const lineQuery = await constrainInventoryWhereToScryfallQuery(tx, scope, "o:/draw.*card/");
+      assert.equal(await tx.inventoryItem.count({where:{AND:[lineQuery.where, {cardId:cards[3].id}]}}),1);
+      await tx.card.update({where:{id:cards[3].id},data:{oracleText:"Draw one\ncard."}});
+      assert.equal(await tx.inventoryItem.count({where:{AND:[lineQuery.where, {cardId:cards[3].id}]}}),0);
       await tx.card.update({where:{id:cards[0].id},data:{printedText:"Vigilance",rawScryfallJson:Prisma.DbNull}});
-      assert.equal(await tx.cardQueryText.count({where:{cardId:cards[0].id, value:"Printed flying"}}),0);
+      assert.equal(await tx.cardQueryText.count({where:{cardId:cards[0].id, value:"Printed flying. Draw one card."}}),0);
       assert.equal(await tx.cardQueryText.count({where:{cardId:cards[0].id, value:"Vigilance"}}),1);
       await tx.inventoryItem.deleteMany({where:{cardId:foreign.id}});
       await tx.card.delete({where:{id:foreign.id}});

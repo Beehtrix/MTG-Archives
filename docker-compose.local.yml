@@ -30,6 +30,13 @@ services:
     volumes: !override
       - ./.local-data/redis:/data
 
+  migrate:
+    image: mtg-archives-web:local
+    build:
+      context: ${MTG_REVIEW_BUILD_CONTEXT:-.}
+      dockerfile: ./Dockerfile
+    pull_policy: build
+
   web:
     image: mtg-archives-web:local
     build:

@@ -13,7 +13,7 @@ import {
 import { commitAcquisitionCards, previewAcquisitionCommit } from "../lib/acquisition-commit-service";
 
 // Full row content, including future columns; no volatile-table exclusions.
-async function fingerprints(db: PrismaClient) {
+async function fingerprints(db: Pick<PrismaClient,"$queryRaw">, omitMarker?: { owner: string; card: string }) {
   const tables = await db.$queryRaw<{ tablename: string }[]>`
     SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`;
   const result: Record<string, { count: number; hash: string }> = {};
@@ -22,7 +22,8 @@ async function fingerprints(db: PrismaClient) {
     const [row] = await db.$queryRaw<{ count: number; hash: string }[]>(Prisma.sql`
       SELECT count(*)::int AS count,
         md5(coalesce(string_agg(md5(to_jsonb(t)::text), '' ORDER BY md5(to_jsonb(t)::text)), '')) AS hash
-      FROM ${table} t`);
+      FROM ${table} t ${tablename === "inventory_page_dirty" && omitMarker
+        ? Prisma.sql`WHERE (t.owner_id,t.card_id) <> (${omitMarker.owner},${omitMarker.card})` : Prisma.empty}`);
     result[tablename] = row;
   }
   return result;
@@ -89,6 +90,7 @@ export async function verifyAcquisitionManualWriter(
     assert.equal(preview.destination.remaining, 1);
     assert.equal(preview.overfill, 0);
     const protectedRows = await fingerprints(db);
+    let manualSnapshot: Awaited<ReturnType<typeof fingerprints>> | undefined;
 
     let signalHeld!: () => void, releaseWriter!: () => void;
     const held = new Promise<void>(resolve => { signalHeld = resolve; });
@@ -109,6 +111,7 @@ export async function verifyAcquisitionManualWriter(
         notes: "Manual writer conservation", actingUserId: actor.userId,
         reason: "Manual single-card inventory add.",
       });
+      manualSnapshot = await fingerprints(tx);
       signalHeld();
       await release;
       return result;
@@ -145,9 +148,12 @@ export async function verifyAcquisitionManualWriter(
       const manual = await writing;
       assert.match(String(await capturing), /preview changed/);
       const afterStale = await fingerprints(db);
+      assert.deepEqual(afterStale, manualSnapshot, "stale capture must preserve the complete manual writer state");
+      const otherRows = await fingerprints(db, { owner: ownerPlayerId, card: cardId });
+      assert.equal(afterStale.inventory_page_dirty.count, protectedRows.inventory_page_dirty.count + 1);
       for (const table of Object.keys(protectedRows)) {
         if (!["InventoryItem", "InventoryAuditLog", "InventoryLocation"].includes(table))
-          assert.deepEqual(afterStale[table], protectedRows[table], `stale commit changed ${table}`);
+          assert.deepEqual(otherRows[table], protectedRows[table], `unexpected manual write to ${table}`);
       }
       const manualRow = await db.inventoryItem.findUniqueOrThrow({ where: { id: manual.inventory.id } });
       const manualAudit = await db.inventoryAuditLog.findMany({ where: { inventoryItemId: manualRow.id } });

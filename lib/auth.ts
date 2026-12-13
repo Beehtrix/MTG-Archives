@@ -36,7 +36,7 @@ export type AccessScope =
 
 
 export async function isAdminModeEnabled(user?: CurrentUser | null) {
-  if (!isAdminUser(user, user?.player)) return false;
+  if (!isAdminUser(user)) return false;
   return (await cookies()).get(ADMIN_MODE_COOKIE_NAME)?.value === "1";
 }
 
@@ -44,7 +44,7 @@ export function resolveAccessScope(
   user: CurrentUser,
   adminModeEnabled: boolean,
 ): AccessScope {
-  const userIsAdmin = isAdminUser(user, user.player);
+  const userIsAdmin = isAdminUser(user);
   if (userIsAdmin && adminModeEnabled) {
     return {
       mode: "admin",
@@ -70,7 +70,7 @@ export async function getAccessScope(user?: CurrentUser | null) {
 
 export async function setAdminMode(enabled: boolean) {
   const user = await requireLogin();
-  if (!isAdminUser(user, user.player)) {
+  if (!isAdminUser(user)) {
     throw new Error("You do not have permission to use admin mode.");
   }
   const cookieStore = await cookies();
@@ -89,7 +89,7 @@ export async function setAdminMode(enabled: boolean) {
 
 export async function requireAdminMode() {
   const user = await requireLogin();
-  if (!isAdminUser(user, user.player)) redirect("/dashboard?auth=denied");
+  if (!isAdminUser(user)) redirect("/dashboard?auth=denied");
   if (!(await isAdminModeEnabled(user))) redirect("/dashboard?auth=admin-mode");
   return user;
 }
@@ -194,13 +194,13 @@ export async function requireAuth() {
 
 export async function requireAdmin() {
   const user = await requireLogin();
-  if (!isAdminUser(user, user.player)) redirect("/dashboard?auth=denied");
+  if (!isAdminUser(user)) redirect("/dashboard?auth=denied");
   return user;
 }
 
 export async function requirePlayerOrAdmin() {
   const user = await requireLogin();
-  if (!user.playerId && !isAdminUser(user, user.player))
+  if (!user.playerId && !isAdminUser(user))
     redirect("/dashboard?auth=denied");
   return user;
 }
@@ -211,7 +211,7 @@ export function canImportForPlayer(
   adminModeEnabled = false,
 ) {
   return (
-    (isAdminUser(user, user.player) && adminModeEnabled) ||
+    (isAdminUser(user) && adminModeEnabled) ||
     user.playerId === playerId
   );
 }
@@ -222,7 +222,7 @@ export function canAccessImportBatch(
   adminModeEnabled = false,
 ) {
   return (
-    (isAdminUser(user, user.player) && adminModeEnabled) ||
+    (isAdminUser(user) && adminModeEnabled) ||
     user.playerId === batch.selectedPlayerId
   );
 }
@@ -233,7 +233,7 @@ export function canExportInventory(
   adminModeEnabled = false,
 ) {
   return (
-    (isAdminUser(user, user.player) && adminModeEnabled) ||
+    (isAdminUser(user) && adminModeEnabled) ||
     Boolean(user.playerId && (!ownerId || ownerId === user.playerId))
   );
 }
@@ -244,7 +244,7 @@ export function canEditInventory(
   adminModeEnabled = false,
 ) {
   return (
-    (isAdminUser(user, user.player) && adminModeEnabled) ||
+    (isAdminUser(user) && adminModeEnabled) ||
     Boolean(user.playerId && (!ownerId || ownerId === user.playerId))
   );
 }

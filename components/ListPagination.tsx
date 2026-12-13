@@ -15,12 +15,21 @@ type Navigation = {
   clientNavigation?: boolean;
 };
 
-type Props = { label: string; page: Page; ariaLabel?: string } & (
-  | { onPage: (page: number) => void; onSize: (size: number) => void; links?: never }
+type Props = { label: string; page: Page; ariaLabel?: string; summary?: string; previousLabel?: string; nextLabel?: string } & (
+  | { onPage: (page: number) => void; onSize?: (size: number) => void; links?: never }
   | { links: Navigation; onPage?: never; onSize?: never }
 );
 
-export function ListPagination({ label, ariaLabel, page, onPage, onSize, links }: Props) {
+export function ListPageSizeSelect({ value, onChange, disabled, ariaLabel }: {
+  value: number; onChange: (size: number) => void; disabled?: boolean; ariaLabel?: string;
+}) {
+  return <select className={filterSelectClass} value={value} disabled={disabled} aria-label={ariaLabel}
+    onChange={event => onChange(Number(event.target.value))}>
+    {listPageSizes.map(size => <option key={size} value={size}>{size}</option>)}
+  </select>;
+}
+
+export function ListPagination({ label, ariaLabel, page, onPage, onSize, links, summary, previousLabel = "Previous", nextLabel = "Next" }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -60,29 +69,18 @@ export function ListPagination({ label, ariaLabel, page, onPage, onSize, links }
       aria-label={ariaLabel ?? `${label} pagination`}
       className="flex flex-wrap items-center gap-2 py-2 text-sm"
     >
-      <span className="app-muted mr-auto" role="status">
+      {!summary && <span className="app-muted mr-auto" role="status">
         {page.from}–{page.to} of {page.total}
-      </span>
+      </span>}
       {(onSize || links?.sizes) && <label className="flex shrink-0 items-center gap-2 whitespace-nowrap">
         Rows per page
-        <select
-          className={filterSelectClass}
-          value={page.pageSize}
-          disabled={saving}
-          onChange={(event) => void changeSize(Number(event.target.value))}
-        >
-          {listPageSizes.map((size) => (
-            <option key={size} value={size}>
-              {size}
-            </option>
-          ))}
-        </select>
+        <ListPageSizeSelect value={page.pageSize} disabled={saving} onChange={changeSize} />
       </label>}
-      {control("Previous", page.page - 1, links?.previous)}
-      <span className="whitespace-nowrap">
-        Page {page.page} of {page.totalPages}
+      {control(previousLabel, Math.min(page.page - 1, page.totalPages), links?.previous)}
+      <span role={summary ? "status" : undefined}>
+        {summary ?? `Page ${page.page} of ${page.totalPages}`}
       </span>
-      {control("Next", page.page + 1, links?.next)}
+      {control(nextLabel, page.page + 1, links?.next)}
       {error && <span role="alert">{error}</span>}
     </nav>
   );

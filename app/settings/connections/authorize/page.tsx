@@ -34,7 +34,7 @@ export default async function AuthorizeConnector({
           "/settings/connections/authorize?" + query.toString(),
         ),
     );
-  const admin = isAdminUser(user, user.player),
+  const admin = isAdminUser(user),
     adminMode = await isAdminModeEnabled(user);
   return (
     <main className="mx-auto max-w-2xl p-6 space-y-5">

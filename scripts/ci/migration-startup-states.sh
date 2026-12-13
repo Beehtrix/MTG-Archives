@@ -30,6 +30,17 @@ INSERT INTO interrupted._prisma_migrations (id, checksum, migration_name)
 VALUES ('00000000-0000-4000-8000-000000000001', repeat('0',64), 'fixture_interrupted');
 SQL
 
+# The Compose migration service must exit so its dependents can either start
+# or report a failed dependency. The legacy web entrypoint below stays
+# available for inspection when it sees the same unfinished migration.
+if DATABASE_URL="$db?schema=interrupted" sh scripts/deploy-database.sh --compose >"$log" 2>&1; then
+  echo 'The migration job unexpectedly accepted an unfinished migration.' >&2
+  exit 1
+fi
+grep -q 'P3009' "$log"
+grep -q 'fixture_interrupted' "$log"
+sh scripts/deploy-database.sh --compose
+
 DATABASE_URL="$db?schema=interrupted" setsid sh docker-entrypoint.sh >"$log" 2>&1 &
 pid=$!
 for ((i=0; i<90; i++)); do

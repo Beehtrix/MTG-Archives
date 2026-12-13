@@ -14,7 +14,8 @@ Normal installed image references use:
 These application services use `pull_policy: always`. Private `.env` values
 `WEB_IMAGE`, `ACQUISITION_RECOGNITION_IMAGE`, `ACQUISITION_VISUAL_IMAGE` and
 `IMAGE_TAG` must agree with that normal channel. Download the published release
-before restarting; application migrations run through the normal web entrypoint.
+before restarting. Compose runs database migrations before starting the web
+health check. The web entrypoint also verifies the schema on standalone starts.
 Verify actual running image revisions after updating. Image availability and
 source merge are distinct from the installed version.
 
@@ -25,6 +26,47 @@ Qualification must not silently leave release-specific digests or `sha-*` tags
 in the active normal configuration.
 
 Upgrading an installation with accounts automatically records initial administrator provisioning. A renamed administrator keeps their account, and existing installations can start with `SEED_ADMIN_PASSWORD` unset. A fresh database requires a private temporary seed password before its first startup.
+
+## Existing Compose Manager installations and long migrations
+
+An older installed `compose.yaml` starts the web health check while database
+indexes are still building. A local update took 133 seconds and crossed its
+130-second health deadline. Compose can leave the web-dependent workers in
+the Created state even after the site comes up.
+
+Once the matching web image is published, make this one-time change **before
+the next update** if the installed project lacks a `migrate` service. Save
+private recovery copies of the installed Compose file and its private `.env`.
+In the project's installed `compose.yaml`:
+
+1. Copy the `migrate` service from the [flat Unraid template](../docker-compose.unraid.flat.yml).
+   Give it the installed web service's normal image, pull policy, application
+   database URL mapping and network access to that database. Preserve any
+   database TLS certificate mounts or secrets needed by that connection.
+   The job only needs database access.
+2. In the existing `web.depends_on`, retain every dependency and add
+   `migrate: {condition: service_completed_successfully}`. Convert existing
+   list entries such as `- postgres` to `postgres: {condition: service_started}`
+   when the installed file uses list syntax. Keep the existing worker health
+   checks and dependencies. All other installed service settings, replica
+   counts and private environment values carry forward.
+3. In the installed project directory, run `docker compose config --quiet`.
+   Check the resolved configuration privately so the web and migration job
+   use the same application database, network and normal web image. Keep
+   an exact record of the previous images for rollback.
+4. Use the normal stop, pull/update and start sequence. During an index
+   build, `docker compose logs migrate` shows progress. After startup,
+   `docker compose ps -a` should show `migrate` exited with code 0, web
+   healthy and the configured workers running. Verify actual image revisions.
+
+If an update with the older configuration has already timed out, wait for
+web to become healthy and run `docker compose up -d` once to start the
+waiting workers. If migration fails, preserve the migration log and use the
+recovery steps below. With the one-shot service, use
+`docker compose run --rm --no-deps migrate sh` for the recovery shell.
+After repair, run `docker compose up -d` to retry the job and dependent
+services. A rollback to an image predating the migration service requires
+the matching previous Compose file and a database compatible with that image.
 
 ## One-time repair of an older installed pin
 
@@ -102,10 +144,10 @@ The pricing worker adds its run-ownership columns on startup. Each new claim hol
 
 ## Recover a failed database migration
 
-If a migration fails and PostgreSQL records it as unfinished, web startup pauses before seeding or serving requests. The container stays available for inspection and reports each failed migration by name in its log. Health checks remain unsuccessful until recovery. Ordinary stop, pull and start still applies to a healthy installation.
+If a migration fails during Compose startup, the migration job exits with an error. Web and its dependent workers wait for a successful run. The migration name and database error appear in `docker compose logs migrate`. On an older installation or a standalone web start, an unfinished migration pauses the web entrypoint before seeding or serving requests. In that case the web container stays available for inspection and names the unfinished migrations in its log.
 
 1. Read the database error immediately above the pause message. Confirm the affected installation, database and migration name. Preserve a database backup and the migration log before making a repair.
-2. Compare the migration SQL with the actual schema and any affected data. PostgreSQL may have applied part of a migration. For a retry, first return the affected objects and data to a state where every step can be replayed safely. Then use `npx prisma migrate resolve --rolled-back <migration-name>` inside the web container. If you have manually completed and verified every step, use `npx prisma migrate resolve --applied <migration-name>` instead.
-3. Restart web through the usual Compose workflow. Verify that migration deployment finished, web became healthy and the expected revision is running. If the schema or data cannot be reconciled from the evidence, recover from a verified backup before retrying.
+2. Compare the migration SQL with the actual schema and any affected data. PostgreSQL may have applied part of a migration. For a retry, first return the affected objects and data to a state where every step can be replayed safely. Then use `npx prisma migrate resolve --rolled-back <migration-name>` in the migration recovery shell described above, or in the paused standalone web container. If you have manually completed and verified every step, use `npx prisma migrate resolve --applied <migration-name>` instead.
+3. Start the project through the usual Compose workflow. Verify that migration deployment finished, web became healthy, its dependent workers started and the expected revision is running. If the schema or data cannot be reconciled from the evidence, recover from a verified backup before retrying.
 
-The old `AUTO_RESOLVE_FAILED_MIGRATION` example setting had no effect. Existing private environments can leave it in place. Installations retain their existing targeted retry handling for the three historical migrations named in the entrypoint.
+The old `AUTO_RESOLVE_FAILED_MIGRATION` example setting had no effect. Existing private environments can leave it in place. The shared deployment script retains targeted retry handling for the three historical migrations named in `scripts/deploy-database.sh`.

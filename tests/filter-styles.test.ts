@@ -100,7 +100,10 @@ test("inventory pages render quick search outside advanced search", () => {
 test("inventory filter controls use shared dark filter styling", () => {
   assertUsesSharedStyles(inventorySearch, "InventoryAdvancedSearch");
   assertUsesSharedStyles(inventoryBrowser, "InventoryBrowser");
-  assertUsesSharedStyles(inventoryPage, "inventory page import/export link");
+  assertUsesSharedStyles(
+    readFileSync("components/ZeroQuantityCleanupForm.tsx", "utf8"),
+    "inventory maintenance controls",
+  );
   assertUsesSharedStyles(importsPage, "imports page export controls");
   assert.match(
     inventorySearch,
