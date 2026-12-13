@@ -3,10 +3,13 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {basename} from "node:path";
 import {PrismaClient} from "@prisma/client";
+import {Client} from "@modelcontextprotocol/sdk/client/index.js";
+import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
+import type {CallToolResult} from "@modelcontextprotocol/sdk/types.js";
 import {seedBatchStateFixture,cleanBatchStateFixture} from "./verify-acquisition-batch-state";
 import {ConnectorAuthorizationError,createConnectorAuthorization,exchangeConnectorToken,connectorAccess,revokeConnectorToken} from "../lib/scan-connector-auth";
 import {CONNECTOR_CLIENT_ID,connectorResource,pkceChallenge} from "../lib/scan-connector-policy";
-import {connectorBatch,listConnectorBatches,listConnectorCards} from "../lib/scan-connector-tools";
+import {connectorBatch,createScanConnectorServer,listConnectorBatches,listConnectorCards} from "../lib/scan-connector-tools";
 import {connectorEvidenceTicket} from "../lib/scan-connector-evidence";
 import {credentialDigest} from "../lib/scan-connector-policy";
 import {createAcquisitionSession,saveAcquisitionReview} from "../lib/acquisition-store";
@@ -30,6 +33,61 @@ export async function issueConnectorFixtureToken(db:PrismaClient,userId:string,a
   const request=new URLSearchParams({grant_type:"authorization_code",client_id:CONNECTOR_CLIENT_ID,resource:connectorResource(),redirect_uri:redirect,code:new URL(callback).searchParams.get("code")!,code_verifier:verifier});
   const token=await exchangeConnectorToken(db,request);assert(token);return{token,request,params,verifier};
 }
+
+async function verifyAdminBatchTool(db:PrismaClient,tokens:{member:string;adminOwn:string;adminReadAll:string},batchIds:string[]){
+  const memberTool="list_open_batches",adminTool="list_all_open_batches";
+  const memberScopes=[{type:"oauth2",scopes:["scans:read"]}];
+  const adminScopes=[{type:"oauth2",scopes:["scans:read","scans:all-users"]}];
+  const withClient=async(token:string,run:(client:Client)=>Promise<void>)=>{
+    const server=createScanConnectorServer(db,token),client=new Client({name:"scan-tool-auth-fixture",version:"1"});
+    const [serverTransport,clientTransport]=InMemoryTransport.createLinkedPair();
+    try { await server.connect(serverTransport);await client.connect(clientTransport);await run(client); }
+    finally { await client.close();await server.close(); }
+  };
+  const call=async(client:Client,name:string,args:Record<string,unknown>={})=>
+    await client.callTool({name,arguments:args}) as CallToolResult;
+  const payload=(result:CallToolResult)=>{
+    assert(!result.isError);
+    const content=result.content.find(item=>item.type==="text");
+    assert(content);
+    return JSON.parse(content.text) as {scope:string;throughBatchNumber:number;batches:{sessionId:string}[];nextAfterBatchNumber:number|null};
+  };
+  const challenge=(result:CallToolResult,scopes:string)=>{
+    assert.equal(result.isError,true);
+    const header=result._meta?.["mcp/www_authenticate"];
+    assert(Array.isArray(header));
+    assert.match(header[0],/error="insufficient_scope"/);
+    assert.equal(/\bscope="([^"]*)"/.exec(header[0])?.[1],scopes);
+  };
+  await withClient("",async client=>{
+    const {tools}=await client.listTools(), member=tools.find(tool=>tool.name===memberTool), admin=tools.find(tool=>tool.name===adminTool);
+    assert.deepEqual(member?._meta?.securitySchemes,memberScopes);
+    assert.deepEqual(admin?._meta?.securitySchemes,adminScopes);
+    assert.equal(admin?.annotations?.readOnlyHint,true);
+    assert.equal(admin?.annotations?.destructiveHint,false);
+    challenge(await call(client,memberTool),"scans:read");
+    challenge(await call(client,adminTool),"scans:read scans:all-users");
+  });
+  await withClient(tokens.member,async client=>{
+    assert.deepEqual(payload(await call(client,memberTool)).batches.map(batch=>batch.sessionId),batchIds.slice(0,1));
+    const result=await call(client,adminTool);
+    assert.equal(result.isError,true);
+    assert.equal(result._meta?.["mcp/www_authenticate"],undefined,"A non-admin cannot obtain an admin grant by reconnecting");
+  });
+  await withClient(tokens.adminOwn,async client=>{
+    challenge(await call(client,adminTool),"scans:read scans:confirm scans:all-users");
+  });
+  await withClient(tokens.adminReadAll,async client=>{
+    const own=payload(await call(client,memberTool));
+    assert.equal(own.scope,"mine");assert.deepEqual(own.batches,[]);
+    const all=payload(await call(client,adminTool));
+    assert.equal(all.scope,"all-users");
+    assert.deepEqual(all.batches.map(batch=>batch.sessionId).sort(),[...batchIds].sort());
+    const end=payload(await call(client,adminTool,{afterBatchNumber:all.throughBatchNumber,throughBatchNumber:all.throughBatchNumber}));
+    assert.deepEqual(end,{scope:"all-users",throughBatchNumber:all.throughBatchNumber,batches:[],nextAfterBatchNumber:null});
+  });
+}
+
 export async function verifyScanConnector(db:PrismaClient){
   assert.equal(await db.acquisitionSession.count(),0,"Fresh disposable acquisition database required");
   await verifyMemberConnector(db);
@@ -37,7 +95,9 @@ export async function verifyScanConnector(db:PrismaClient){
   const batch=fixture.captures[0];const imageUri="https://cards.scryfall.io/normal/front/a/b/connector-fixture.jpg";
   await db.card.update({where:{id:fixture.cardId},data:{imageUri}});
   try{
-    const normal=await issueConnectorFixtureToken(db,owner),foreign=await issueConnectorFixtureToken(db,other),adminOwn=await issueConnectorFixtureToken(db,admin),adminAll=await issueConnectorFixtureToken(db,admin,true),readOnly=await issueConnectorFixtureToken(db,owner,false,false);
+    const normal=await issueConnectorFixtureToken(db,owner),foreign=await issueConnectorFixtureToken(db,other),adminOwn=await issueConnectorFixtureToken(db,admin),adminAll=await issueConnectorFixtureToken(db,admin,true),readOnly=await issueConnectorFixtureToken(db,owner,false,false),adminReadAll=await issueConnectorFixtureToken(db,admin,true,false);
+    await verifyAdminBatchTool(db,{member:normal.token.access_token,adminOwn:adminOwn.token.access_token,adminReadAll:adminReadAll.token.access_token},fixture.captures.map(capture=>capture.sessionId));
+    console.log("Connector MCP PASS: separate admin read scope in discovery and challenge; members/own-only admins denied; read-only admin sees both owned fixtures");
     assert.equal((await listConnectorBatches(db,normal.token.access_token,{allUsers:false,afterBatchNumber:0})).batches.length,1);
     assert.equal((await listConnectorBatches(db,adminOwn.token.access_token,{allUsers:false,afterBatchNumber:0})).batches.length,0);
     await assert.rejects(listConnectorBatches(db,normal.token.access_token,{allUsers:true,afterBatchNumber:0}));
@@ -99,7 +159,6 @@ export async function verifyScanConnector(db:PrismaClient){
     await connectorAccess(db,normal.token.access_token);
     const replay=await issueConnectorFixtureToken(db,owner);assert.equal(await exchangeConnectorToken(db,replay.request),null);await assert.rejects(connectorAccess(db,replay.token.access_token));
     await assert.rejects(connectorAccess(db,adminOwn.token.access_token,["scans:read","scans:all-users"]),error=>error instanceof ConnectorAuthorizationError&&error.scopes==="scans:read scans:confirm scans:all-users");
-    const adminReadAll=await issueConnectorFixtureToken(db,admin,true,false);
     await assert.rejects(connectorAccess(db,adminReadAll.token.access_token,["scans:read","scans:confirm"]),error=>error instanceof ConnectorAuthorizationError&&error.scopes==="scans:read scans:confirm scans:all-users");
     const rotating=await issueConnectorFixtureToken(db,owner);const refresh=new URLSearchParams({grant_type:"refresh_token",client_id:CONNECTOR_CLIENT_ID,resource:connectorResource(),refresh_token:rotating.token.refresh_token,scope:"scans:read"});
     const refreshed=await exchangeConnectorToken(db,refresh);assert(refreshed);assert.equal(refreshed.scope,"scans:read");await assert.rejects(connectorAccess(db,rotating.token.access_token));await assert.rejects(connectorAccess(db,refreshed.access_token,["scans:confirm"]));
