@@ -6,7 +6,6 @@ CREATE TABLE inventory_page_catalog (
   singleton boolean PRIMARY KEY CHECK (singleton),
   generation bigint NOT NULL
 );
-INSERT INTO inventory_page_catalog VALUES (true, 1);
 
 CREATE TABLE inventory_page_owner (
   owner_id text PRIMARY KEY REFERENCES "Player"(id) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -79,7 +78,8 @@ CREATE TRIGGER inventory_page_lots_delete AFTER DELETE ON "InventoryItem"
 
 CREATE FUNCTION inventory_page_invalidate_catalog() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  UPDATE inventory_page_catalog SET generation=generation+1 WHERE singleton;
+  INSERT INTO inventory_page_catalog VALUES (true,1)
+    ON CONFLICT (singleton) DO UPDATE SET generation=inventory_page_catalog.generation+1;
   RETURN NULL;
 END $$;
 CREATE TRIGGER inventory_page_card_rename AFTER UPDATE OF name ON "Card"
@@ -95,15 +95,15 @@ DECLARE
   full_refresh boolean;
   old_copies bigint; old_groups bigint; new_copies bigint; new_groups bigint;
 BEGIN
-  SELECT c.generation,o.generation INTO epoch,saved_epoch FROM inventory_page_catalog c
-    LEFT JOIN inventory_page_owner o ON o.owner_id=target WHERE c.singleton;
+  SELECT coalesce((SELECT generation FROM inventory_page_catalog WHERE singleton),0),
+    (SELECT generation FROM inventory_page_owner WHERE owner_id=target) INTO epoch,saved_epoch;
   IF saved_epoch=epoch AND NOT EXISTS (SELECT FROM inventory_page_dirty WHERE owner_id=target) THEN RETURN; END IF;
   -- A competing reader or read-only transaction can always use the live SQL
   -- reader. The page query checks both validity conditions in its own snapshot.
   IF current_setting('transaction_read_only')='on' OR
      NOT pg_try_advisory_xact_lock(hashtextextended('inventory-page:'||target,0)) THEN RETURN; END IF;
-  SELECT c.generation,o.generation INTO epoch,saved_epoch FROM inventory_page_catalog c
-    LEFT JOIN inventory_page_owner o ON o.owner_id=target WHERE c.singleton;
+  SELECT coalesce((SELECT generation FROM inventory_page_catalog WHERE singleton),0),
+    (SELECT generation FROM inventory_page_owner WHERE owner_id=target) INTO epoch,saved_epoch;
   full_refresh := saved_epoch IS DISTINCT FROM epoch;
   WITH claim AS MATERIALIZED (
     SELECT id FROM inventory_page_dirty WHERE owner_id=target FOR UPDATE SKIP LOCKED
@@ -133,7 +133,7 @@ END $$;
 -- Install the index for existing stock before serving the first upgraded
 -- request. DDL on the two source tables fences concurrent writes until commit.
 INSERT INTO inventory_page_owner
-  SELECT DISTINCT "currentOwnerId",1,0,0 FROM "InventoryItem" WHERE quantity>0;
+  SELECT DISTINCT "currentOwnerId",0,0,0 FROM "InventoryItem" WHERE quantity>0;
 INSERT INTO inventory_page_printing(owner_id,card_id,finish,name,copies,lots)
   SELECT i."currentOwnerId",i."cardId",i."foilStatus",c.name,sum(i.quantity),count(*)
   FROM "InventoryItem" i JOIN "Card" c ON c.id=i."cardId" WHERE i.quantity>0

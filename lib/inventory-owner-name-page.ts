@@ -26,7 +26,7 @@ export async function readInventoryOwnerNamePage(db: Pick<PrismaClient, "$queryR
         finish_order,card_id LIMIT ${take} OFFSET ${skip}
     ) p ON true
     WHERE o.owner_id=${owner}
-      AND o.generation=(SELECT generation FROM inventory_page_catalog WHERE singleton)
+      AND o.generation=coalesce((SELECT generation FROM inventory_page_catalog WHERE singleton),0)
       AND NOT EXISTS (SELECT FROM inventory_page_dirty WHERE owner_id=o.owner_id)
       AND NOT EXISTS (SELECT FROM inventory_page_printing WHERE owner_id=o.owner_id AND NOT indexable)
     ORDER BY p.name COLLATE inventory_natural_order ${order},p.card_id COLLATE inventory_natural_order,
