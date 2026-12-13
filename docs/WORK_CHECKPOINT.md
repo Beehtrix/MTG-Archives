@@ -1,3 +1,7 @@
+## Current - Approved integration, December 13, 2026
+
+Brian authorized all fourteen PRs #1281 through #1294 for main. The integration branch `integration/main-1281-1294` preserves every approved head. The deck deletion, price paging and quantity paging follow-ups have been merged into their respective parent branches. The application and migration files match the locally qualified cumulative build 2fdd0cbf. Final Compose recovery documentation and its one-shot CI drill are also included. The integration PR records combined CI and the resulting main revision. After merge reconcile #1111, #1136, #1153, #1167, #1172, #1180, #1192, #1267 and #1276. The grouped and filtered performance criteria keep #1111 open. The installed Compose Manager change for #1180 is documented in docs/UNRAID_UPDATES.md.
+
 ## Current - Owner Inventory quantity paging, December 12, 2026
 
 The sole laptop worker is extending [#1111](https://github.com/sefaction/MTG-Archives/issues/1111) on `perf/1111-owner-quantity-pages`, based on the owner totals in [#1291](https://github.com/sefaction/MTG-Archives/pull/1291) at b9ad19ea. The quantity page reuses the same stock freshness checks and totals. The branch adds two sort indexes and tests tied quantities across finishes, both directions, page boundaries and changes during stock transactions. The PR tracks current-head CI, upgrade, scale, write costs and both layouts. Filtered and grouped quantity sorts retain their existing readers.
