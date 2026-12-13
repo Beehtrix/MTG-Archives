@@ -55,6 +55,8 @@ export function BulkCleanup({
   draftsReady = true,
   canUsePhotos,
   onInspect,
+  onPlan,
+  selectRequest,
 }: {
   actorId: string;
   enabled: boolean;
@@ -65,6 +67,10 @@ export function BulkCleanup({
   draftsReady?: boolean;
   canUsePhotos?: (ids: string[]) => boolean;
   onInspect?: (position: number) => void;
+  /** Batch mode: reports the excess scans on the loaded plan page, or null when cleanup is off. */
+  onPlan?: (plan: { total: number; ids: string[] } | null) => void;
+  /** Batch mode: open the pull list with this scan selected. */
+  selectRequest?: { id: number; photoId: string };
 }) {
   const [browse, setBrowse] = useState<PullBrowse>({
     search: "",
@@ -166,6 +172,26 @@ export function BulkCleanup({
         sessionStorage.setItem(key + ":workspace", JSON.stringify(scope));
       } catch {}
   }, [scope, ready, batchId, key]);
+  useEffect(() => {
+    if (!batchId || !onPlan) return;
+    onPlan(context?.enabled && context.plan ? { total: context.plan.totalItems, ids: context.plan.items.map(row => row.id) } : null);
+  }, [batchId, onPlan, context]);
+  const handledSelect = useRef(0);
+  useEffect(() => {
+    if (!batchId || !selectRequest || handledSelect.current === selectRequest.id || !context?.plan) return;
+    const row = context.plan.items.find(item => item.id === selectRequest.photoId);
+    const timer = window.setTimeout(() => {
+      handledSelect.current = selectRequest.id;
+      setOpen(true);
+      if (row && draftsReady && !blockedPhotos?.has(row.id)) setSelected(old => ({ ...old, [row.id]: row.quantity }));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const target = document.getElementById(`excess-scan-${selectRequest.photoId}`);
+        target?.scrollIntoView({ block: "nearest" });
+        target?.querySelector<HTMLInputElement>("input[type=checkbox]")?.focus({ preventScroll: true });
+      }));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [batchId, selectRequest, context, draftsReady, blockedPhotos]);
   const rows = context?.plan?.items ?? [],
     actionRows = [
       ...new Map(
@@ -743,6 +769,7 @@ export function BulkCleanup({
                     {rows.map((row) => (
                       <article
                         key={row.id}
+                        id={batchId ? `excess-scan-${row.id}` : undefined}
                         className="flex min-w-0 gap-3 rounded border border-[var(--app-border)] p-2"
                       >
                         <input

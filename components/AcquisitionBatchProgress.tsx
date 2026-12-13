@@ -14,7 +14,7 @@ const format = (count: number) => count.toLocaleString("en-US");
 
 /** Where the batch is, the one recommended next action, and counts that
  * filter the saved cards. Rendered in the sticky scan toolbar. */
-export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, onNext, onFilter, pages, nextHref, scanner }: {
+export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, onNext, onFilter, pages, nextHref, scanner, excess = null, onBulk, onInventory }: {
   stage: AcquisitionBatchStage;
   paused: boolean;
   next: AcquisitionNextStep;
@@ -25,6 +25,10 @@ export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, 
   pages: number;
   nextHref: string;
   scanner: boolean;
+  /** Excess scans headed for a Bulk Box; null when bulk cleanup is off. */
+  excess?: number | null;
+  onBulk?: () => void;
+  onInventory?: () => void;
 }) {
   const current = stages.findIndex(item => item.key === stage);
   const stageLabel = (key: AcquisitionBatchStage, label: string) =>
@@ -37,7 +41,7 @@ export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, 
     { filter: "ignored", label: "ignored", count: counts.ignored, tone: "bg-slate-400" },
   ];
   const href = next.kind === "new-batch" ? nextHref : next.kind === "inventory" || next.kind === "waiting" ? "#scan-inventory"
-    : next.kind === "review" ? "#scan-review" : "#scan-capture";
+    : next.kind === "review" ? "#scan-review" : next.kind === "bulk" ? "#scan-bulk" : "#scan-capture";
   function follow(event: MouseEvent<HTMLAnchorElement>) {
     if (next.kind === "new-batch") return;
     event.preventDefault();
@@ -59,6 +63,8 @@ export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, 
       <span className="text-xs font-semibold sm:hidden">Step {current + 1} of {stages.length}: {stageLabel(stages[current].key, stages[current].label)}</span>
       <a className={primary + " inline-flex max-w-full text-sm whitespace-normal"} href={href} onClick={follow}
         data-next-step={next.kind}>{next.label}</a>
+      {next.kind === "bulk" && onInventory && <a className={button + " inline-flex max-w-full text-sm whitespace-normal"} href="#scan-inventory"
+        onClick={event => { event.preventDefault(); onInventory(); }}>Add all to Inventory instead</a>}
       <p className="min-w-0 flex-1 basis-60 text-xs text-[var(--app-muted)]">{next.detail}</p>
     </div>
     <div role="group" aria-label="Card counts" data-testid="scan-review-summary"
@@ -72,6 +78,11 @@ export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, 
           {format(chip.count)} {chip.label}
         </button>;
       })}
+      {!!excess && onBulk && <button type="button" data-count="bulk"
+        className={button + " inline-flex items-center gap-1.5 px-2 py-1 text-xs"} onClick={onBulk}>
+        <span aria-hidden="true" className="h-2 w-2 rounded-sm bg-orange-500" />
+        {format(excess)} going to bulk
+      </button>}
       {pages > 1 && <span className="text-[var(--app-muted)]">Counts cover this page of saved cards.</span>}
     </div>
   </section>;

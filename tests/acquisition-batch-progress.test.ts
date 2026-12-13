@@ -37,3 +37,12 @@ test("next step follows the batch from capture to Inventory to done", () => {
   assert.deepEqual([done.stage, done.next.kind], ["done", "new-batch"]);
   assert.match(done.next.detail, /5 added, 1 ignored/);
 });
+
+test("excess scans are pulled for bulk before the rest goes to Inventory", () => {
+  const ready = counts({ ready: 5 });
+  const bulk = acquisitionBatchProgress({ phase: "COMPLETE", scanner: true, counts: ready, excess: 2 });
+  assert.deepEqual([bulk.stage, bulk.next.kind, bulk.next.label], ["inventory", "bulk", "Pull 2 excess cards for bulk"]);
+  assert.equal(acquisitionBatchProgress({ phase: "COMPLETE", scanner: true, counts: ready, excess: 0 }).next.kind, "inventory");
+  // Review still comes first; excess never interrupts capture or review.
+  assert.equal(acquisitionBatchProgress({ phase: "COMPLETE", scanner: true, counts: counts({ toReview: 1, ready: 5 }), excess: 2 }).next.kind, "review");
+});
