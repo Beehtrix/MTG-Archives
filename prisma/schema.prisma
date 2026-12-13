@@ -485,6 +485,8 @@ model Card {
   mtgoId                       Int?
   arenaId                      Int?
   name                         String
+  inventoryColorMask           Int?                              @default(dbgenerated()) @db.SmallInt
+  inventoryIdentityMask        Int?                              @default(dbgenerated()) @db.SmallInt
   searchName                   String?                           @default(dbgenerated())
   printedName                  String?
   lang                         String?
@@ -562,6 +564,8 @@ model Card {
   wishlistItems                WishlistItem[]
   commanderLeagueSnapshotCards CommanderLeagueDeckSnapshotCard[]
 
+  @@index([inventoryColorMask])
+  @@index([inventoryIdentityMask])
   @@index([oracleId])
   @@index([setCode, collectorNumber])
   @@index([name])

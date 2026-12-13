@@ -1,3 +1,7 @@
+## Current - Inventory color filters, December 12, 2026
+
+The sole laptop worker is continuing [#1111](https://github.com/sefaction/MTG-Archives/issues/1111) on `perf/1111-inventory-color-filters` from `9f303336`. The bounded SQL reader now applies structured Colors and Color identity filters before grouping eligible lots. The migration derives both fields from the catalog. The application evaluator remains available for unusual legacy JSON. The PR tracks ordinary upgrade, owner/admin/public results, color modes and front-face changes, scale timings, both layouts and current-head CI. Other Inventory sorting and filtering work remains on the tracker.
+
 ## Current - Approved remaining PR integration, December 12, 2026
 
 Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.

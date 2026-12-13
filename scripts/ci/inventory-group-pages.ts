@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { buildInventoryWhereFromFilters, parseInventoryFilters } from "../../lib/inventory-filters";
-import { readInventoryGroupPageInApplication } from "../../lib/read-inventory-group-page";
+import { readInventoryGroupPage, readInventoryGroupPageInApplication } from "../../lib/read-inventory-group-page";
 import { readInventorySqlPage } from "../../lib/inventory-sql-page";
 import { buildPublicInventoryWhere } from "../../lib/public-collection";
 
@@ -66,6 +66,33 @@ async function main() {
       }
     }
   }
+  await db.card.update({where: {id: cards[0].id}, data: {colors: ["w", "G", "G"], colorIdentity: ["WG"]}});
+  await db.card.update({where: {id: cards[1].id}, data: {colors: [], colorIdentity: "W, U",
+    cardFaces: [{colors: [], colorIndicator: null, color_indicator: ["U"]}, {colors: ["R"]}]}});
+  await db.card.update({where: {id: cards[2].id}, data: {colors: "['R', 'G']", colorIdentity: []}});
+  await db.card.update({where: {id: cards[3].id}, data: {colors: ["C"], colorIdentity: ["C"],
+    cardFaces: [{colors: ["B"], color_indicator: ["R"]}]}});
+  for (const mode of ["any", "exact", "include", "atLeast", "atMost"]) {
+    for (const params of [{colors: "WG", colorMode: mode}, {colorIdentity: "C", colorIdentityMode: mode},
+      {colors: "CU", colorMode: mode, colorIdentity: "WU", colorIdentityMode: mode}]) {
+      const filters = parseInventoryFilters(params);
+      for (const grouping of ["printing", "owner", "public"] as const) {
+        const where = grouping === "public" ? buildPublicInventoryWhere({owner: players}) :
+          buildInventoryWhereFromFilters(filters, {adminModeActive: grouping === "owner", playerId: players[0]});
+        await compare({where: {AND: [where, {currentOwnerId: {in: players}}]}, filters, grouping,
+          displayMode: "exact", sort: "quantity", direction: "desc", take: 2, skip: 0});
+      }
+    }
+  }
+  // The established JS interpretation handles unusual legacy arrays. Only
+  // eligible rows under the requested color dimension should cause fallback.
+  await db.card.update({where: {id: cards[5].id}, data: {colorIdentity: [["R"]]}});
+  const legacyOptions: Options = { where: {cardId: cards[5].id}, filters: parseInventoryFilters({colorIdentity:"R"}),
+    grouping:"printing", displayMode:"exact", sort:"cardName", direction:"asc", take:2, skip:0 };
+  assert.equal(await readInventorySqlPage(db, legacyOptions), null);
+  assert.deepEqual(await readInventoryGroupPage(db, legacyOptions), await readInventoryGroupPageInApplication(db, legacyOptions));
+  await compare({...legacyOptions, where:{AND:[legacyOptions.where,buildPublicInventoryWhere({owner:players})]}});
+  await compare({...legacyOptions, filters:parseInventoryFilters({colors:"C"})});
   const options: Options = { where: {}, filters: parseInventoryFilters({}), grouping: "owner", displayMode: "exact", sort: "cardName", direction: "asc", skip: 0, take: 10 };
   assert.equal(await readInventorySqlPage(db, { ...options, where: { AND: [{ seasonCopy: { is: null } }] } }), null);
   assert.equal(await readInventorySqlPage(db, { ...options, displayMode: "grouped" }), null);
