@@ -1,3 +1,7 @@
+## Current - Wishlist deck-needs query, December 12, 2026
+
+The sole laptop worker resumed #1136 on perf/1136-wishlist-deck-plan from 9f303336. On the local restored collection with two manual wishes, the original deck-needs query took 8,881 ms and repeated a stock aggregation 17,460 times. Grouping stock at physical deck locations and joining exact, Oracle and fallback-name matches reduced that query to 62 ms. All 408 rows matched in both directions within one database snapshot. Current-head CI and full Wishlist HTTP measurements remain pending.
+
 ## Current - Approved remaining PR integration, December 12, 2026
 
 Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.

@@ -4,8 +4,8 @@ type Reader = Pick<PrismaClient, "$queryRaw">;
 
 type DeckNeed = { id: string; committed: number; committedElsewhere: number };
 
-// A deck row may match its exact printing as well as its oracle or fallback name.
-// UNION counts a printing only once for each row.
+// Match only stock physically committed to a deck. Alternate printing matches
+// exclude the exact printing, so each lot contributes once per requested row.
 export function readWishlistDeckNeeds(db: Reader, userId: string, playerId: string | null) {
   return db.$queryRaw<DeckNeed[]>(Prisma.sql`
     WITH wanted AS MATERIALIZED (
@@ -13,23 +13,39 @@ export function readWishlistDeckNeeds(db: Reader, userId: string, playerId: stri
       FROM "Deck" d JOIN "DeckCard" dc ON dc."deckId" = d.id
       WHERE d."ownerUserId" = ${userId} AND dc."cardId" IS NOT NULL
         AND NOT EXISTS (SELECT FROM "CommanderLeagueDeck" l WHERE l."archiveDeckId" = d.id)
-    ), printings AS (
-      SELECT id, "cardId" FROM wanted
-      UNION SELECT w.id, c.id FROM wanted w JOIN "Card" c ON c."oracleId" = w."oracleId" WHERE w."oracleId" <> ''
-      UNION SELECT w.id, c.id FROM wanted w JOIN "Card" c ON mtg_wishlist_card_name(c.name) = mtg_wishlist_card_name(w."cardName")
-        WHERE COALESCE(w."oracleId",'') = ''
-    ), committed AS (
-      SELECT i."cardId", loc."deckId", sum(i.quantity) AS quantity
-      FROM (SELECT DISTINCT "cardId" FROM printings) c
-      JOIN "InventoryItem" i ON i."cardId" = c."cardId" AND i."currentOwnerId" = ${playerId} AND i.quantity > 0
-      JOIN "InventoryLocation" loc ON loc.id = i."locationId" AND loc."deckId" IS NOT NULL
-      GROUP BY i."cardId", loc."deckId"
+    ), committed AS MATERIALIZED (
+      SELECT h."cardId", loc."deckId", h.copies
+      FROM "InventoryLocation" loc CROSS JOIN LATERAL (
+        SELECT i."cardId", sum(i.quantity) AS copies FROM "InventoryItem" i
+        WHERE i."locationId" = loc.id AND i."currentOwnerId" = ${playerId} AND i.quantity > 0
+        GROUP BY i."cardId"
+      ) h
+      WHERE loc."deckId" IS NOT NULL
+    ), stock AS MATERIALIZED (
+      SELECT h.*, c."oracleId", mtg_wishlist_card_name(c.name) AS name
+      FROM committed h CROSS JOIN LATERAL (
+        SELECT name, "oracleId" FROM "Card" WHERE id = h."cardId" LIMIT 1
+      ) c
+    ), matches AS (
+      SELECT w.id, w."deckId" AS requested, h."deckId" AS held, h.copies
+      FROM wanted w JOIN stock h ON h."cardId" = w."cardId"
+      UNION ALL
+      SELECT w.id, w."deckId", h."deckId", h.copies
+      FROM wanted w JOIN stock h ON h."oracleId" = w."oracleId"
+      WHERE w."oracleId" <> '' AND h."cardId" <> w."cardId"
+      UNION ALL
+      SELECT w.id, w."deckId", h."deckId", h.copies
+      FROM wanted w JOIN stock h ON h.name = mtg_wishlist_card_name(w."cardName")
+      WHERE coalesce(w."oracleId", '') = '' AND h."cardId" <> w."cardId"
+    ), totals AS (
+      SELECT id, sum(copies) FILTER (WHERE held = requested) AS committed,
+        sum(copies) FILTER (WHERE held <> requested) AS elsewhere
+      FROM matches GROUP BY id
     )
-    SELECT w.id, coalesce(sum(h.quantity) FILTER (WHERE h."deckId" = w."deckId"),0)::float8 AS committed,
-      coalesce(sum(h.quantity) FILTER (WHERE h."deckId" <> w."deckId"),0)::float8 AS "committedElsewhere"
-    FROM wanted w JOIN printings p ON p.id = w.id LEFT JOIN committed h ON h."cardId" = p."cardId"
-    GROUP BY w.id, w."deckId", w.quantity
-    HAVING w.quantity > coalesce(sum(h.quantity) FILTER (WHERE h."deckId" = w."deckId"),0)
+    SELECT w.id, coalesce(t.committed, 0)::float8 AS committed,
+      coalesce(t.elsewhere, 0)::float8 AS "committedElsewhere"
+    FROM wanted w LEFT JOIN totals t ON t.id = w.id
+    WHERE w.quantity > coalesce(t.committed, 0)
   `);
 }
 
