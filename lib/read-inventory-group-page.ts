@@ -6,7 +6,7 @@ import { enrichInventoryGroupsForFactSort } from "./inventory-sort-enrichment";
 import { inventorySortMetadataSelect } from "./inventory-sort-metadata";
 import { prepareInventoryPageGroups } from "./inventory-page-groups";
 
-type Options = Parameters<typeof readInventorySqlPage>[1] & { preferredProvider?: string | null };
+type Options = Parameters<typeof readInventorySqlPage>[1];
 
 export async function readInventoryGroupPage(db: PrismaClient, options: Options): Promise<InventoryGroupPage> {
   const page = await readInventorySqlPage(db, options);

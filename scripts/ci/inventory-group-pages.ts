@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { buildInventoryWhereFromFilters, parseInventoryFilters } from "../../lib/inventory-filters";
 import { readInventoryGroupPageInApplication } from "../../lib/read-inventory-group-page";
 import { readInventorySqlPage } from "../../lib/inventory-sql-page";
@@ -29,8 +29,20 @@ async function main() {
       isActive: i !== 2, inventoryDefaultVisibility: i === 0 ? "PUBLIC" : "PRIVATE", deckDefaultVisibility: "PUBLIC" } });
   }
   const names = ["Land 20", "Land 2", "?lan", "elan", "A % _", "Private only", "Land  20", "Land\u00a020", "Oracle A", "Different Name"];
+  const prices: Prisma.InputJsonObject[] = [
+    { usd: "3.00", usd_foil: "6.25", mtgjson: { market: { normal: { retail: { EUR: { amount: 2.5 } } } } } },
+    { usd: "2", usd_foil: "1.20", mtgjson: { market: { foil: { low: { USD: 12 } } } } },
+    { usd: "8.50", usd_etched: "4.00" },
+    { mtgjson: { other: { foil: { market: { GBP: 4.25 } } } } },
+    { usd: null, usd_foil: "0" },
+    { usd_foil: "90" },
+    { usd: "1e1", mtgjson: { market: { normal: { retail: { USD: 9, EUR: 6 } } } } },
+    { usd: "20" },
+    { mtgjson: { other: { normal: { retail: { EUR: 5 } } } } },
+    {},
+  ];
   const cards = await Promise.all(names.map((name, i) => db.card.create({ data: { id: prefix + i,
-    name, oracleId: i === 8 || i === 9 ? prefix + "shared" : null,
+    name, prices: prices[i], oracleId: i === 8 || i === 9 ? prefix + "shared" : null,
     releasedAt: i > 5 ? new Date(Date.UTC(2020, i, 1)) : null, setCode: i % 2 ? "bb" : "aa", collectorNumber: String(i), rarity: "common", typeLine: "Land" } })));
   const add = async (player: string, card: number, n: number, visibility: "PUBLIC" | "PRIVATE" | "INHERIT", active = true, deck = false) => {
     const storage = deck ? await db.deck.create({ data: { ownerUserId: player, name: prefix, visibility: "INHERIT" } }) : null;
@@ -74,8 +86,29 @@ async function main() {
   }
   const options: Options = { where: {}, filters: parseInventoryFilters({}), grouping: "owner", displayMode: "exact", sort: "cardName", direction: "asc", skip: 0, take: 10 };
   assert.equal(await readInventorySqlPage(db, { ...options, where: { AND: [{ seasonCopy: { is: null } }] } }), null);
-  assert.equal(await readInventorySqlPage(db, { ...options, displayMode: "grouped", sort: "priceUsd" }), null);
-  assert.equal(await readInventorySqlPage(db, { ...options, filters: parseInventoryFilters({ priceMin: "3" }) }), null);
+  for (const grouping of ["owner", "printing", "public"] as const) {
+    for (const preferredProvider of ["scryfall", "market", "unlisted"]) {
+      for (const displayMode of ["exact", "grouped"] as const) {
+        for (const direction of ["asc", "desc"] as const) {
+          for (const [sort, range] of [["priceUsd", {}], ["preferredPriceLabel", { priceMin: "2", priceMax: "10" }], ["cardName", { priceMax: "3" }]] as const) {
+            const filters = parseInventoryFilters(range);
+            const where = grouping === "public" ? buildPublicInventoryWhere({ owner: players })
+              : buildInventoryWhereFromFilters(filters, { playerId: players[0], adminModeActive: grouping === "owner" });
+            await compare({ ...options, where: { AND: [where, { currentOwnerId: { in: players } }] },
+              grouping, preferredProvider, displayMode, filters, sort, direction, skip: 1, take: 5 });
+            compared++;
+          }
+        }
+      }
+    }
+  }
+  // Existing JavaScript accepts unusual coercions and preserves currency key
+  // order. A rare ambiguous price must use that reader for the whole page.
+  const fixtureScope = { cardId: cards[0].id };
+  for (const legacy of [{ usd: "0x10" }, { mtgjson: { market: { normal: { retail: { CAD: 3, EUR: 4 } } } } }] as Prisma.InputJsonObject[]) {
+    await db.card.update({ where: { id: cards[0].id }, data: { prices: legacy } });
+    assert.equal(await readInventorySqlPage(db, { ...options, where: fixtureScope, preferredProvider: "market", sort: "priceUsd" }), null);
+  }
   console.log(`${compared} SQL pages matched the established results, copy totals and ordering under owner, admin and public scopes.`);
 }
 main().finally(async () => {
