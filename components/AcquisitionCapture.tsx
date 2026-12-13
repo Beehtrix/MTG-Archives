@@ -21,6 +21,7 @@ import { SCANNER_CAPTURE_PROVIDER } from "@/lib/scanner-run-protocol";
 import { COUNTED_SCANNER_DEVICE } from "@/lib/scanner-counted-profile";
 import { useWorkflowDefaults } from "./WorkflowDefaults";
 import { StorageDestinationPicker } from "./StorageDestinationPicker";
+import { ActionRequirements, type ActionRequirement } from "./ActionRequirements";
 import {
   AcquisitionBatchDefaults,
   AcquisitionPhotoReview,
@@ -797,6 +798,62 @@ export function AcquisitionCapture({
   const prepared =
     progress?.photoPreparation.filter((p) => p.status === "COMPLETE").length ??
     0;
+  // Open a setup group and move focus to the control that resolves a requirement.
+  function openSetupControl(group: string, root: string, selector: string) {
+    setSetupGroup(group);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const area = document.querySelector<HTMLElement>(root);
+      const target = area?.querySelector<HTMLElement>(selector) ??
+        area?.querySelector<HTMLElement>("input:not([type=hidden]):not([disabled]),select:not([disabled]),button:not([disabled])") ?? area;
+      target?.scrollIntoView({ block: "nearest" });
+      target?.focus({ preventScroll: true });
+    }));
+  }
+  const destinationArea = "#new-scan-batch [data-testid=storage-destination]";
+  const chooseDestination = () => openSetupControl("Destination", destinationArea, "[role=combobox],[data-destination-change]");
+  const settingsGroup = photoInput ? "Photo settings" : "Scan settings";
+  const setupRequirements: ActionRequirement[] = [];
+  if (!batchId && !pendingScanner && !checkingStart) {
+    if (startStorageError) setupRequirements.push({ key: "storage", state: "blocked", label: "Turn on browser storage",
+      detail: "This browser could not save a scanner start. Allow site storage, then reload. Existing batches are under Recent batches." });
+    if (!photoInput) setupRequirements.push(!scannerEnabled
+      ? { key: "scanner", state: "done", label: "No scanner: this batch uses phone photos",
+        fix: { label: "Use a scanner", onClick: () => openSetupControl(settingsGroup, "#scanner-source", "input[type=checkbox]") } }
+      : scannerChoice ? { key: "scanner", state: "done", label: countedScanner ? "Scanner ready (fi-7160)" : "Scanner ready",
+        fix: { label: "Change", onClick: () => openSetupControl(settingsGroup, "#scanner-source", "[data-scanner-source]") } }
+      : scannerDetecting ? { key: "scanner", state: "waiting", label: "Looking for your scanner",
+        detail: "Waiting for scanner detection to finish. Your destination and source choice are kept." }
+      : { key: "scanner", state: "blocked", label: "Choose a scanner",
+        detail: "Pick an online scanner source. If none is listed, check the scanner's power and USB cable, or open Connection.",
+        fix: { label: "Choose scanner", onClick: () => openSetupControl(settingsGroup, "#scanner-source", "[data-scanner-source]") } });
+    if (!destination) setupRequirements.push({ key: "destination", state: "blocked", label: "Choose a box",
+      detail: "Choose a destination to start.", fix: { label: "Choose box", onClick: chooseDestination } });
+    else if (needsNextSection) setupRequirements.push({ key: "destination", state: "blocked", label: "Choose the next section",
+      detail: `${destination.name} is chosen. Pick the section this batch fills.`,
+      fix: { label: "Choose section", onClick: () => openSetupControl("Destination", destinationArea, "h3[tabindex]") } });
+    else setupRequirements.push({ key: "destination", state: "done", label: section.trim() ? `${destination.name} → ${section}` : `${destination.name} (no section)`,
+      fix: { label: "Change", onClick: chooseDestination } });
+    if (destination) {
+      if (refreshingCapacity) setupRequirements.push({ key: "space", state: "waiting", label: "Refreshing free space" });
+      else if (!capacityReady) setupRequirements.push(capacityError
+        ? { key: "space", state: "blocked", label: "Free space could not be checked", detail: capacityError,
+          fix: { label: "Try again", onClick: () => { setCapacityRevision(value => value + 1); refreshCapacity(() => router.refresh()); } } }
+        : { key: "space", state: "waiting", label: "Checking free space" });
+      else if (remaining === 0) setupRequirements.push({ key: "space", state: "blocked", label: "No free space here",
+        detail: "This destination has no remaining space. Choose another box or section, or make room first.",
+        fix: { label: "Change destination", onClick: chooseDestination } });
+      else setupRequirements.push({ key: "space", state: "done",
+        label: remaining === null ? "No capacity limit" : `${remaining} ${remaining === 1 ? "space" : "spaces"} free` });
+    }
+    if (customLimit && (quantity < 1 || (remaining !== null && quantity > remaining)))
+      setupRequirements.push({ key: "limit", state: "blocked", label: remaining === null ? "Set a batch limit of at least 1" : `Set a batch limit from 1 to ${remaining}`,
+        fix: { label: "Edit limit", onClick: () => openSetupControl("Destination", "#new-scan-batch", "input[type=number]") } });
+  }
+  const setupAttention = (keys: string[]) => setupRequirements.some(item => keys.includes(item.key) && item.state === "blocked");
+  const destinationStatus = setupAttention(["destination", "space", "limit"]) ? "attention" as const
+    : setupRequirements.some(item => item.key === "destination" && item.state === "done") ? "done" as const : undefined;
+  const settingsStatus = setupAttention(["scanner", "storage"]) ? "attention" as const
+    : setupRequirements.some(item => item.key === "scanner" && item.state === "done") ? "done" as const : undefined;
   const canAdd =
     progress?.phase === "CAPTURING" &&
     progress.destinationCurrent &&
@@ -844,14 +901,12 @@ export function AcquisitionCapture({
                 <button className={button} disabled={busy || checkingStart} onClick={() => void changeScannerSetup()}>Change scanner setup</button>
               </div>}
               {setupNotice && <p className="text-sm mt-2" role="status">{setupNotice}</p>}
-              {!pendingScanner && !locationId && <p className="text-sm mt-2" role="status">Choose a destination to start.</p>}
-              {!pendingScanner && locationId && remaining === 0 && <p className="text-sm mt-2" role="status">This destination has no remaining space. Choose another destination.</p>}
-              {!pendingScanner && locationId && scannerEnabled && !scannerChoice && remaining !== 0 && <p className="text-sm mt-2" role="status">{scannerDetecting
-                ? "Waiting for scanner detection to finish. Your destination and source choice are kept."
-                : "Choose an online source under Scan settings to start the scanner."}</p>}
+              {!pendingScanner && !!setupRequirements.length && <div className="w-full mt-2" id="scan-start-requirements">
+                <ActionRequirements label="Ready to scan" action={scannerEnabled ? "start scanning" : "start the batch"} items={setupRequirements} />
+              </div>}
           </div>
         }>
-          <ScanGroup label="Destination">
+          <ScanGroup label="Destination" status={destinationStatus}>
             <section id="new-scan-batch" tabIndex={-1} className={panel + " scroll-mt-4"} aria-label="New scan batch">
               <h2 className="text-xl font-semibold mb-3">
                 {photoInput ? "Choose a photo destination" : "Choose a scan destination"}
@@ -926,7 +981,6 @@ export function AcquisitionCapture({
               {capacityError && <p role="alert">{capacityError}</p>}
               {countedScanner && customLimit && capacityReady && remaining !== null && quantity > remaining &&
                 <p role="alert">The {quantity}-card limit exceeds the {remaining} available {remaining === 1 ? "space" : "spaces"}. Choose a smaller limit or another section before starting.</p>}
-              {needsNextSection && <p role="status">Choose the next section before starting.</p>}
               <p className="text-sm mb-3" hidden={countedScanner}>
                 {remaining === null
                   ? scannerEnabled ? "No capacity set. The scanner runs until the feeder is empty and shows the saved image count." : photoInput ? "This location has no capacity set. Keep adding photos and watch the running count, then stop when finished." : "This location has no capacity set. Keep scanning and watch the running count, then stop when finished."
@@ -941,7 +995,7 @@ export function AcquisitionCapture({
               </details>
             </section>
           </ScanGroup>
-          <ScanGroup label={photoInput ? "Photo settings" : "Scan settings"}>
+          <ScanGroup label={settingsGroup} status={settingsStatus}>
             <div id="scan-source-settings" tabIndex={-1}>
               {photoInput ? <p className="text-sm my-3">One card per photo. JPEG, PNG and WebP are supported. Review the saved cards before adding them to Inventory.</p> : <ScannerSourceFields key={pendingScanner?.requestKey ?? "setup"} initialEnabled={pendingScanner || retiredSetup ? true : initialScanner} initialChoice={pendingScanner ?? retiredSetup ?? initialSetup?.scanner} onChange={scannerChanged} disabled={busy || checkingStart || !!pendingScanner || startStorageError || refreshingCapacity} remaining={customLimit ? Math.min(quantity,remaining??quantity) : remaining} />}
               <div className="my-3"><AcquisitionLanguageSelect
@@ -1369,7 +1423,8 @@ export function AcquisitionCapture({
                 <AcquisitionCommitControls key={`commit:${batchId}`} progress={progress} locations={locations}
                   blockedPhotos={blockedPhotos} draftsReady={cachedDrafts.ready} canUsePhotos={canUsePhotos}
                   previewRequest={inventoryPreviewRequest} onDestinationChange={updateInventoryDestination}
-                  selected={selectedPhotos} onSelect={setSelectedPhotos} refresh={refresh} />
+                  selected={selectedPhotos} onSelect={setSelectedPhotos} refresh={refresh}
+                  onStopCapture={progress.providerId !== SCANNER_CAPTURE_PROVIDER && progress.phase === "CAPTURING" ? () => control("STOP") : undefined} />
               </div>
             </ScanGroup>
           </ScanToolbar>

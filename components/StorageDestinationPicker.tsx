@@ -236,6 +236,7 @@ export function StorageDestinationPicker({
               type="button"
               disabled={disabled}
               className={filterButtonClass}
+              data-destination-change
               onClick={() => {
                 setChoosing(true);
                 requestAnimationFrame(() => searchRef.current?.focus());
