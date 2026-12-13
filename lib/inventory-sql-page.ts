@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient, type FoilStatus } from "@prisma/client";
 import type { InventoryFilters } from "./inventory-filters";
 import { inventorySqlWhere } from "./inventory-sql-where";
+import { readInventoryOwnerNamePage, unfilteredPrintingOwner } from "./inventory-owner-name-page";
 
 type PageGroup = {
   cardId: string; foilStatus: FoilStatus; currentOwnerId?: string; condition?: string; language?: string;
@@ -26,6 +27,14 @@ export async function readInventorySqlPage(db: Db, options: {
   if (!predicate) return null;
   const [capability] = await db.$queryRaw<{ available: boolean }[]>`SELECT to_regcollation('inventory_natural_order') IS NOT NULL AS available`;
   if (!capability.available) return null;
+  if (options.displayMode === "exact" && grouping === "printing" && sort === "cardName"
+      && filters.priceMin === undefined && filters.priceMax === undefined) {
+    const owner = unfilteredPrintingOwner(where);
+    if (owner !== null) {
+      const page = await readInventoryOwnerNamePage(db, owner, direction, skip, take);
+      if (page) return page;
+    }
+  }
   const keys = [Prisma.sql`i."cardId"`, Prisma.sql`i."foilStatus"`];
   if (grouping === "owner") keys.push(Prisma.sql`i."currentOwnerId"`);
   if (grouping !== "printing") keys.push(Prisma.sql`i.condition`, Prisma.sql`i.language`);

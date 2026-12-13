@@ -355,6 +355,8 @@ model Season {
 }
 
 model Player {
+  inventoryPageOwner          InventoryPageOwner?
+  inventoryPageDirty          InventoryPageDirty[]
   acquisitionSessions         AcquisitionSession[]
   // Explicit owner setting; snapshots are frozen when each scan is uploaded.
   scannerLayoutProfile        String?
@@ -385,6 +387,47 @@ model Player {
   tradesReceived              Trade[]                             @relation("TradeReceiver")
   tradeEvents                 TradeEvent[]
   wishlistNotificationTargets TradeWishlistNotificationActivity[]
+}
+
+// The Inventory name index is derived from positive lots. Its partial,
+// collated indexes and maintenance functions live in the SQL migration.
+model InventoryPageCatalog {
+  singleton  Boolean @id
+  generation BigInt
+  @@map("inventory_page_catalog")
+}
+
+model InventoryPageOwner {
+  ownerId    String @id @map("owner_id")
+  owner      Player @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  generation BigInt
+  copies     BigInt
+  groups     BigInt
+  printings  InventoryPagePrinting[]
+  @@map("inventory_page_owner")
+}
+
+model InventoryPagePrinting {
+  ownerId     String @map("owner_id")
+  owner       InventoryPageOwner @relation(fields: [ownerId], references: [ownerId], onDelete: Cascade, onUpdate: Cascade)
+  cardId      String @map("card_id")
+  finish      FoilStatus
+  name        String
+  copies      BigInt
+  lots        BigInt
+  finishOrder Int @default(dbgenerated()) @db.SmallInt @map("finish_order")
+  indexable   Boolean @default(dbgenerated())
+  @@id([ownerId, cardId, finish])
+  @@map("inventory_page_printing")
+}
+
+model InventoryPageDirty {
+  id      BigInt @id @default(autoincrement())
+  ownerId String @map("owner_id")
+  owner   Player @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  cardId  String @map("card_id")
+  @@index([ownerId, cardId], map: "inventory_page_dirty_keys")
+  @@map("inventory_page_dirty")
 }
 
 model LeaguePlayer {

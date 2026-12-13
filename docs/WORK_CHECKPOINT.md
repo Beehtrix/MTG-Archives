@@ -1,3 +1,7 @@
+## Current - Owner Inventory name pages, December 12, 2026
+
+The sole laptop worker is continuing [#1111](https://github.com/sefaction/MTG-Archives/issues/1111) on `perf/1111-owner-page-index` from `9f303336`. The ordinary unfiltered owner name page reads indexed printing/finish rows and exact totals. Changes to stock record the affected printings. The page uses live SQL if a concurrent change prevents a consistent indexed read. Public, admin-wide, filtered and grouped-name views keep their existing predicates and behavior. PostgreSQL verification covers upgrade, concurrent stock changes, transfer, finish, rename, rollback and empty results. Larger-scale HTTP timings, local desktop/phone and current-head CI are tracked in the PR. The broader performance issue remains open.
+
 ## Current - Approved remaining PR integration, December 12, 2026
 
 Brian approved all five remaining PRs for merge. Reversible identity (#1188 / #1184) merged at 89fbd7d7. Integration branch integration/approved-five-20261212 retains the migration (#1252), login (#1263), browser origin (#1264) and pricing finish (#1265) heads. Application code matches the qualified local review build 867270b8 on port 13821. All 51 original PR checks passed. The integration PR records combined CI and the merge revision. After merge, reconcile #1114, #1150, #1151 and #1156.
