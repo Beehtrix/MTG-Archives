@@ -25,6 +25,7 @@ import { listPageInfo } from "@/lib/list-browse";
 import { ListPagination, ListPageSizeSelect } from "./ListPagination";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CardHunt } from "./CardHunt";
+import { CardRequestRowControl } from "./CardRequestList";
 import { CardHandoffDialog } from "./CardHandoffDialog";
 import { INVENTORY_SORT_FIELDS } from "@/lib/inventory-sort";
 import { PUBLIC_WISHLIST_SORT_FIELDS } from "@/lib/public-wishlist-sort";
@@ -193,6 +194,8 @@ export type InventoryRow = {
   wishlist?: { category: string; categoryLabel: string; printing: string; finish: string };
   id: string;
   cardId: string;
+  /** Catalog printing for a guest card request when cardId is a display key. */
+  requestCardId?: string;
   cardName: string;
   quantity: number;
   currentOwnerId: string;
@@ -1244,7 +1247,9 @@ function CardDetail({
   canHunt,
   showPricing,
   personalDetails,
+  cardRequests = false,
 }: {
+  cardRequests?: boolean;
   row: InventoryRow;
   onClose: () => void;
   capabilities: InventoryCapabilities;
@@ -1358,6 +1363,7 @@ function CardDetail({
           {row.cardName}
         </h2>
         <div className="flex max-w-full flex-wrap justify-end gap-2">
+          {cardRequests ? <CardRequestRowControl row={row} /> : null}
           {canHunt && (
             <button ref={huntButton} type="button" onClick={openHunt} className={cn(filterButtonClass, "px-2 py-1")}>
               Find available copies
@@ -1740,7 +1746,10 @@ export function InventoryBrowser({
   handoffActorUserId,
   collectionKind = "inventory",
   ownerWishlist,
+  cardRequests = false,
 }: {
+  /** Show Add controls for a guest card request (inside a CardRequestProvider). */
+  cardRequests?: boolean;
   collectionKind?: "inventory" | "wishlist";
   ownerWishlist?: OwnerWishlistControls;
   rows: InventoryRow[];
@@ -2482,6 +2491,13 @@ export function InventoryBrowser({
           </button>
         ),
       },
+      ...(cardRequests ? [{
+        id: "cardRequest",
+        enableHiding: false,
+        enableSorting: false,
+        header: () => <span className="sr-only">Request</span>,
+        cell: ({ row }: any) => <CardRequestRowControl row={row.original} />,
+      } satisfies ColumnDef<InventoryRow>] : []),
       { accessorKey: "quantity", header: wishlistMode ? "Wanted" : "Total cards" },
       ...(wishlistMode ? [
         { accessorKey: "wishCategory", header: "Category", accessorFn: (row: InventoryRow) => row.wishlist?.categoryLabel },
@@ -2674,6 +2690,7 @@ export function InventoryBrowser({
       selectRow,
       deletingBulk,
       submitBulkDelete,
+      cardRequests,
     ],
   );
 
@@ -3607,6 +3624,7 @@ export function InventoryBrowser({
                   </div>
                 </button>
                 {wishEditor?.binderActions(row)}
+                {cardRequests ? <div className="mt-1"><CardRequestRowControl row={row} wide /></div> : null}
               </div>
             );
           })}
@@ -3655,6 +3673,7 @@ export function InventoryBrowser({
       {resumeHandoff&&<CardHandoffDialog itemIds={[]} cardName="Pending handoff" onClose={()=>setResumeHandoff(false)} onSuccess={message=>{setResumeHandoff(false);setSelected(null);setHandoffMessage(message);router.refresh();}}/>}
       {selected ? (
         <CardDetail
+          cardRequests={cardRequests}
           showPricing={showPricing}
           personalDetails={uiMode !== "public-readonly" && !wishlistMode}
           key={selected.id}

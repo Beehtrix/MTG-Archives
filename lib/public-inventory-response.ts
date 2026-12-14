@@ -193,6 +193,8 @@ function toInventoryBrowserRows({
     return {
       id: publicRowId,
       cardId: publicRowId,
+      // The catalog printing a guest card request names.
+      requestCardId: i.cardId,
       sourceItemIds,
       tradeWishlistTargets: buildPublicTradeWishlistTargets(
         ownerBreakdown,

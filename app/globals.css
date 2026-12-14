@@ -1243,3 +1243,24 @@ table[data-card-view="compact"] .inventory-card-title small { display: inline; m
 }
 
 .scan-workspace { --scan-scroll-offset: calc(var(--scan-toolbar-offset, 8px) + var(--scan-navigator-height, 0px) + 16px); }
+
+/* Guest card request bar on a personalized public collection link. */
+.card-request-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding: .75rem 1rem calc(.75rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--app-border-strong);
+  background: var(--app-surface);
+  box-shadow: 0 -8px 24px rgb(0 0 0 / .25);
+}
+@media (min-width: 640px) {
+  .card-request-bar { inset-inline: auto 1.5rem; bottom: 1.5rem; max-width: 32rem; border: 1px solid var(--app-border-strong); border-radius: .75rem; }
+}
+.card-request-trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }

@@ -3,6 +3,7 @@ export type PublicInventoryMember = {
   ownerPlayerId: string;
   displayName: string;
   hidePricing: boolean;
+  acceptsCardRequests?: boolean;
 };
 
 export type PublicInventoryParams = Record<string, string | string[] | undefined>;

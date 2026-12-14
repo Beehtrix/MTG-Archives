@@ -28,6 +28,7 @@ import { getActiveLocationTypes } from "@/lib/location-types";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { addPublicInventoryToTradeWishlist } from "@/app/public/inventory/actions";
+import { CardRequestProvider } from "@/components/CardRequestList";
 import { buildPublicTradeWishlistTargets } from "@/lib/public-trade-wishlist-targets";
 import { addDeckCard } from "@/app/decks/actions";
 import { PublicNav } from "@/components/PublicNav";
@@ -208,6 +209,8 @@ function toInventoryBrowserRows({
     return {
       id: publicRowId,
       cardId: publicRowId,
+      // The catalog printing a guest card request names.
+      requestCardId: i.cardId,
       sourceItemIds,
       tradeWishlistTargets: buildPublicTradeWishlistTargets(
         ownerBreakdown,
@@ -416,13 +419,15 @@ export default async function PublicInventoryPage({ searchParams, member }: Page
   if (p.sortDir) clearFilterParams.set("sortDir", String(p.sortDir));
   const clearFiltersHref = `${actionPath}?${clearFilterParams.toString()}`;
 
-  return (
+  const acceptsCardRequests = Boolean(member?.acceptsCardRequests);
+  const page = (
     <main className="inventory-pilot min-w-0 space-y-4 p-4 sm:p-8">
       <PublicNav active={member ? "member-inventory" : "inventory"} />
 
       <header className="inventory-page-heading">
         <h1 className="break-words">{member ? `${member.displayName}’s inventory` : "Public inventory"}</h1>
       </header>
+      {acceptsCardRequests ? <p className="text-sm text-[var(--app-muted)]">Choose Add next to the cards you want, then send your list to {member!.displayName}. No account needed.</p> : null}
 
       <InventoryWorkspace
         cardName={
@@ -504,13 +509,15 @@ export default async function PublicInventoryPage({ searchParams, member }: Page
               initialSortField={String(sortField)}
               initialSortDirection={sortDirection}
               currentLocationId={selected("locationName")[0] || ""}
-              onAddTradeWishlist={addPublicInventoryToTradeWishlist}
+              // Guests without an account use the card request instead of a member wishlist.
+              onAddTradeWishlist={acceptsCardRequests && !viewer ? undefined : addPublicInventoryToTradeWishlist}
               deckTargets={editableDecks.map((deck) => ({
                 id: deck.id,
                 name: deck.name,
                 format: deck.format,
               }))}
               onAddToDeck={addDeckCard}
+              cardRequests={acceptsCardRequests}
             />
           ) : (
             <div className="rounded border border-zinc-800 p-4 text-zinc-400">
@@ -538,4 +545,10 @@ export default async function PublicInventoryPage({ searchParams, member }: Page
       </InventoryWorkspace>
     </main>
   );
+  return acceptsCardRequests && member ? (
+    <CardRequestProvider username={member.username} ownerName={member.displayName}
+      submitPath={`${publicInventoryLink(member.username).replace(/^\/public/, "/api/public")}/requests`}>
+      {page}
+    </CardRequestProvider>
+  ) : page;
 }
