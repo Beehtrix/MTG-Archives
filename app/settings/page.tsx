@@ -78,10 +78,14 @@ export default async function SettingsPage({
     "use server";
     const actor = await requireLogin();
     const hidePricing = fd.get("hidePricing") === "on";
+    const acceptRequests = fd.get("acceptCardRequests") === "on";
     await prisma.$transaction(async tx => {
-      const before = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { publicInventoryHidePricing: true } });
-      await tx.user.update({ where: { id: actor.id }, data: { publicInventoryHidePricing: hidePricing } });
-      await tx.inventoryAuditLog.create({ data: { changedByUserId: actor.id, changeType: "public_inventory_pricing_updated", beforeJson: { publicInventoryHidePricing: before.publicInventoryHidePricing }, afterJson: { publicInventoryHidePricing: hidePricing } } });
+      const before = await tx.user.findUniqueOrThrow({ where: { id: actor.id }, select: { publicInventoryHidePricing: true, publicCardRequestsEnabled: true } });
+      await tx.user.update({ where: { id: actor.id }, data: { publicInventoryHidePricing: hidePricing, publicCardRequestsEnabled: acceptRequests } });
+      if (before.publicInventoryHidePricing !== hidePricing)
+        await tx.inventoryAuditLog.create({ data: { changedByUserId: actor.id, changeType: "public_inventory_pricing_updated", beforeJson: { publicInventoryHidePricing: before.publicInventoryHidePricing }, afterJson: { publicInventoryHidePricing: hidePricing } } });
+      if (before.publicCardRequestsEnabled !== acceptRequests)
+        await tx.inventoryAuditLog.create({ data: { changedByUserId: actor.id, changeType: "public_card_requests_updated", beforeJson: { publicCardRequestsEnabled: before.publicCardRequestsEnabled }, afterJson: { publicCardRequestsEnabled: acceptRequests } } });
     });
     revalidatePath(publicInventoryLink(actor.username));
     revalidatePath("/settings");
@@ -552,6 +556,8 @@ export default async function SettingsPage({
         <form action={updatePublicInventoryPricing} className="space-y-3">
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="hidePricing" defaultChecked={user.publicInventoryHidePricing} />Hide pricing on my personalized inventory page</label>
           <p className="text-sm app-muted">Removes prices from the table, column choices and card details on this link. Your private Inventory pricing stays available.</p>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" name="acceptCardRequests" defaultChecked={user.publicCardRequestsEnabled} />Let visitors send me card requests</label>
+          <p className="text-sm app-muted">Visitors to this link can pick cards and quantities and send you the list with their name. Requests don’t hold any cards. Off by default.</p>
           <SubmitButton pendingLabel="Saving…" className={filterPrimaryButtonClass}>Save Inventory sharing</SubmitButton>
         </form>
       </section>

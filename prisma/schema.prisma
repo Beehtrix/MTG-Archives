@@ -150,6 +150,7 @@ model User {
   legacyAdminRoleCandidate LegacyAdminRoleCandidate?
   handoffRejections CardHandoffRejection[]
   storageMoveUndo StorageMoveUndo?
+  cardRequests CardRequest[]
   deletedDeckReceipt DeckListUndo? @relation("DeckUndoActor")
   deletedDecksAsOwner DeckListUndo[] @relation("DeckUndoOwner")
   scanConnectorGrants          ScanConnectorGrant[]
@@ -182,6 +183,7 @@ model User {
   deckDefaultVisibility        DefaultCollectionVisibility         @default(PRIVATE)
   publicDisplayName            String?
   publicInventoryHidePricing   Boolean                             @default(false)
+  publicCardRequestsEnabled    Boolean                             @default(false)
   bulkCleanupEnabled           Boolean                             @default(false)
   bulkCleanupMaxCopies         Int                                 @default(4)
   bulkCleanupIncludeDecks       Boolean                             @default(false)
@@ -613,6 +615,7 @@ model Card {
   tradeWishlistItems           TradeWishlistItem[]
   deckCards                    DeckCard[]
   wishlistItems                WishlistItem[]
+  cardRequestLines             CardRequestLine[]
   commanderLeagueSnapshotCards CommanderLeagueDeckSnapshotCard[]
 
   @@index([inventoryColorMask])
@@ -2276,4 +2279,63 @@ model LeagueSeasonWish {
   createdAt DateTime @default(now())
   fulfilledAt DateTime?
   @@index([leagueId, nameKey, fulfilledAt])
+}
+
+enum CardRequestStatus {
+  NEW
+  IN_PROGRESS
+  DONE
+  DECLINED
+}
+
+// A guest's list of wanted cards, sent from an owner's personalized public
+// Inventory link. It places no hold on stock. The guest name and note are
+// erased 90 days after the request is closed.
+model CardRequest {
+  id          String            @id @default(cuid())
+  ownerUserId String
+  ownerUser   User              @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  reference   String            @unique
+  guestName   String?
+  note        String?
+  status      CardRequestStatus @default(NEW)
+  lineCount   Int
+  cardCount   Int
+  closedAt    DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  lines       CardRequestLine[]
+
+  @@index([ownerUserId, status, createdAt])
+  @@index([status, closedAt])
+}
+
+model CardRequestLine {
+  id                String      @id @default(cuid())
+  requestId         String
+  request           CardRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  position          Int
+  cardId            String?
+  card              Card?       @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  anyPrinting       Boolean     @default(false)
+  finish            FoilStatus?
+  quantity          Int
+  // Snapshot of what the guest saw, kept if the catalog printing changes.
+  cardName          String
+  setCode           String
+  collectorNumber   String
+  availableAtSubmit Int
+
+  @@unique([requestId, position])
+  @@index([cardId])
+}
+
+// Fixed one-hour windows for anonymous public submissions. The key is a
+// salted hash of the client address and window, never the address itself.
+model PublicSubmissionThrottle {
+  key       String   @id
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
