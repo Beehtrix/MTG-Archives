@@ -215,7 +215,8 @@ async function apply(
       : await bulkStock(
           tx,
           actor,
-          [
+          // Choosing sections depends on demand across the whole pull list.
+          input.scope?.strategy === "FEWER_SECTIONS" ? undefined : [
             ...new Set(
               input.selected.map((row) => JSON.parse(row.group)[0] as string),
             ),

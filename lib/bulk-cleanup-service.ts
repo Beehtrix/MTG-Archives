@@ -12,6 +12,8 @@ import {
   type BulkScope,
   type PullBrowse,
 } from "./pull-scope";
+import { chooseBulkSections, type SectionDemand } from "./bulk-section-plan";
+import { storageSectionKey } from "./storage-layout";
 import { bulkDestinations } from "./bulk-locations";
 import { bulkBoxNumbers, compareBulkBoxNumbers } from "./bulk-box-order";
 import { buildLocationPathMap } from "./inventory-locations";
@@ -152,6 +154,20 @@ export async function bulkStock(
   let protectedCopies = 0;
   const severity = (value: string) =>
     ["DMG", "HP", "MP", "LP", "NM"].indexOf(normalizeInventoryCondition(value));
+  const clustered = scope?.strategy === "FEWER_SECTIONS";
+  const demands: SectionDemand[] = [];
+  const pinnedSections = new Set<string>(), highestBoxPlan = new Set<string>();
+  const sectionLocations = new Map<string, string>();
+  const sectionId = (location: string | null | undefined, section: string | null) =>
+    JSON.stringify([location ?? "unassigned", storageSectionKey(section)]);
+  const compareSections = (a: string, b: string) => {
+    const left = sectionLocations.get(a) ?? "", right = sectionLocations.get(b) ?? "";
+    return compareBulkBoxNumbers(boxNumbers.get(right), boxNumbers.get(left)) ||
+      (paths.get(left) ?? "").localeCompare(paths.get(right) ?? "") || a.localeCompare(b);
+  };
+  type Lot = { row: (typeof stock)[number]; pinned: number; free: number; section: string };
+  const pendingGroups: { key: string; group: Group; excess: number; needed: number; lots: Lot[] }[] = [];
+  const pinsById = new Map(scope?.held?.map(pin => [pin.id, pin]));
   for (const [key, group] of groups) {
     group.rows.sort((a, b) => a.id.localeCompare(b.id));
     group.stamp = handoffHash([
@@ -176,10 +192,11 @@ export async function bulkStock(
         !row.roundId &&
         !row.acquiredFromPullId,
     );
-    const held = scope?.held ?? [];
-    for (const pin of held.filter((pin) =>
-      group.rows.some((row) => row.id === pin.id),
-    )) {
+    const groupHeld = group.rows.flatMap(row => {
+      const pin = pinsById.get(row.id);
+      return pin ? [pin] : [];
+    });
+    for (const pin of groupHeld) {
       const row = eligible.find((row) => row.id === pin.id);
       if (
         !row ||
@@ -191,9 +208,6 @@ export async function bulkStock(
           "A physically pulled copy changed. Unmark it and re-evaluate cleanup.",
         );
     }
-    const groupHeld = held.filter((pin) =>
-      group.rows.some((row) => row.id === pin.id),
-    );
     if (groupHeld.reduce((n, pin) => n + pin.quantity, 0) > remaining)
       throw new HandoffError(
         "Pulled copies exceed current excess. Unmark and re-evaluate.",
@@ -204,7 +218,7 @@ export async function bulkStock(
     remaining -= groupHeld.reduce((n, pin) => n + pin.quantity, 0);
     const available = eligible.filter(
       (row) =>
-        held.some((pin) => pin.id === row.id) ||
+        pinnedQuantities.has(row.id) ||
         !pullExcluded(scope, row.id, row.locationId, row.locationSection, byId),
     );
     available.sort(
@@ -217,6 +231,9 @@ export async function bulkStock(
         (a.locationSection ?? "").localeCompare(b.locationSection ?? "") ||
         a.id.localeCompare(b.id),
     );
+    const supply = new Map<string, number>();
+    let baselineRemaining = remaining;
+    const lots: Lot[] = [];
     for (const row of available) {
       const pinned = pinnedQuantities.get(row.id) ?? 0;
       const availableQuantity = pullExcluded(
@@ -228,10 +245,36 @@ export async function bulkStock(
       )
         ? 0
         : row.quantity - (holds.get(row.id) ?? 0) - pinned;
-      const additional = Math.min(Math.max(0, remaining), Math.max(0, availableQuantity));
+      const free = Math.max(0, availableQuantity);
+      if (!pinned && (!free || !remaining)) continue;
+      const section = clustered ? sectionId(row.locationId, row.locationSection) : "";
+      lots.push({ row, pinned, free, section });
+      if (clustered) {
+        sectionLocations.set(section, row.locationId ?? "");
+        if (pinned) pinnedSections.add(section);
+        if (free && remaining) supply.set(section, (supply.get(section) ?? 0) + free);
+        if (free && baselineRemaining > 0) {
+          highestBoxPlan.add(section);
+          baselineRemaining -= Math.min(free, baselineRemaining);
+        }
+      }
+    }
+    if (clustered && remaining && supply.size) demands.push({ needed: remaining, supply });
+    pendingGroups.push({ key, group, excess: counts.existingExcess, needed: remaining, lots });
+  }
+
+  const selection = clustered
+    ? chooseBulkSections(demands, pinnedSections, highestBoxPlan, compareSections)
+    : undefined;
+  const sectionTotals = new Map<string, number>();
+  for (const { key, group, excess, needed, lots } of pendingGroups) {
+    let remaining = needed;
+    for (const { row, pinned, free, section } of lots) {
+      const additional = !selection || selection.chosen.has(section) ? Math.min(remaining, free) : 0;
       remaining -= additional;
       const quantity = pinned + additional;
       if (!quantity) continue;
+      if (clustered) sectionTotals.set(section, (sectionTotals.get(section) ?? 0) + quantity);
       items.push({
         id: row.id,
         cardId: row.cardId,
@@ -252,21 +295,27 @@ export async function bulkStock(
         imageUri: row.card.imageUri,
         owned: group.loose,
         deckCopies: group.deck,
-        existingExcess: counts.existingExcess,
+        existingExcess: excess,
         pendingKept: 0,
       });
     }
     protectedCopies += remaining;
   }
+  const comparePullSections = (a: BulkItem, b: BulkItem) => {
+    const left = sectionId(a.locationId, a.section), right = sectionId(b.locationId, b.section);
+    return (sectionTotals.get(right) ?? 0) - (sectionTotals.get(left) ?? 0) || compareSections(left, right);
+  };
   items.sort(
     (a, b) =>
+      (clustered ? comparePullSections(a, b) : 0) ||
       compareBulkBoxNumbers(boxNumbers.get(b.locationId ?? ""), boxNumbers.get(a.locationId ?? "")) ||
       a.location.localeCompare(b.location) ||
       (a.section ?? "").localeCompare(b.section ?? "") ||
       a.name.localeCompare(b.name) ||
       a.id.localeCompare(b.id),
   );
-  return { items, groups, stock, protectedCopies, boxNumbers };
+  const sectionPlan = selection ? { sections: sectionTotals.size, optimal: selection.optimal } : undefined;
+  return { items, groups, stock, protectedCopies, boxNumbers, sectionPlan, comparePullSections };
 }
 
 type Pending = {
@@ -471,6 +520,10 @@ export function getBulkContext(
                 ),
             )
             .sort((a, b) => {
+              if (browse.sort === "location" && "sectionPlan" in data && data.sectionPlan) {
+                const order = data.comparePullSections(a, b);
+                if (order) return browse.desc ? order : -order;
+              }
               const order =
                 browse.sort === "quantity"
                   ? a.quantity - b.quantity
@@ -497,12 +550,10 @@ export function getBulkContext(
         ...(boxes
           ? { locations: boxes.locations, destinations: boxes.destinations }
           : {}),
-        plan: bulkPage(
-          visible,
-          input.page,
-          data.protectedCopies,
-          browse?.pageSize,
-        ),
+        plan: {
+          ...bulkPage(visible, input.page, data.protectedCopies, browse?.pageSize),
+          ...("sectionPlan" in data && data.sectionPlan ? { sectionPlan: data.sectionPlan } : {}),
+        },
         history: history.map((row) => ({
           id: row.id,
           createdAt: row.createdAt.toISOString(),

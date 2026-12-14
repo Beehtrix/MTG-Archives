@@ -435,7 +435,38 @@ export function BulkCleanup({
           </Link>
         </div>
       }
-      {!batchId && <p className="text-sm text-[var(--app-muted)]">Highest-numbered boxes are suggested first. Already marked pulls stay fixed.</p>}
+      {!batchId && (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="text-sm font-medium">
+            Pull strategy{" "}
+            <select
+              className={inputClass}
+              value={scope.strategy ?? "HIGHEST_BOX"}
+              disabled={busy || !!pending}
+              onChange={(event) => {
+                const strategy = event.target.value as NonNullable<BulkScope["strategy"]>;
+                setSelected({});
+                setPulled(false);
+                setPage(1);
+                setContext(null);
+                setScope(current => ({ ...current, strategy }));
+              }}
+            >
+              <option value="HIGHEST_BOX">Highest box first</option>
+              <option value="FEWER_SECTIONS">Fewer sections</option>
+            </select>
+          </label>
+          <p className="text-sm text-[var(--app-muted)]">
+            {scope.strategy === "FEWER_SECTIONS"
+              ? "Group excess copies into as few source sections as possible."
+              : "Pull from the highest-numbered boxes first."} Already marked pulls stay fixed.
+            {context?.plan?.sectionPlan && (
+              <> Full plan covers {context.plan.sectionPlan.sections} source {context.plan.sectionPlan.sections === 1 ? "section" : "sections"}.
+                {!context.plan.sectionPlan.optimal && " A smaller plan may be possible."}</>
+            )}
+          </p>
+        </div>
+      )}
       {action === "MOVE" && (
         <div className="flex flex-wrap items-center gap-3 rounded border border-[var(--app-border)] p-3">
           <label className="text-sm font-medium">
