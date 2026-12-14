@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 const tasks = [
   { id: "batches", label: "Scan batches", href: "/imports/batches" },
   { id: "scan", label: "Scan cards", href: "/imports/scan?input=scanner" },
+  { id: "quick", label: "Quick add", href: "/imports/quick" },
   { id: "add", label: "Add one card", href: "/imports?view=add" },
   { id: "csv", label: "Import a file", href: "/imports?view=csv" },
   { id: "camera", label: "Camera", href: "/imports/scan?input=camera" },
