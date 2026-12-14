@@ -4,6 +4,7 @@ import { GET as publicInventory } from "@/app/api/public/inventory/filter-sugges
 import { GET as memberInventory } from "@/app/api/public/inventory/[username]/filter-suggestions/route";
 import { GET as publicWishlist } from "@/app/api/public/wishlist/[username]/filter-suggestions/route";
 import { GET as catalog } from "@/app/api/decks/card-search/route";
+import { GET as catalogNames } from "@/app/api/cards/names/route";
 import { GET as leagueDeck } from "@/app/api/league/card-search/route";
 import { GET as seasonPrintings } from "@/app/api/league/season-printings/route";
 import { GET as trade } from "@/app/api/trades/inventory-search/route";
@@ -34,6 +35,7 @@ export async function GET(request: NextRequest) {
     case "memberInventory": response = await memberInventory(scoped, member); break;
     case "publicWishlist": response = await publicWishlist(scoped, member); break;
     case "catalog": response = await catalog(scoped); break;
+    case "catalogNames": response = await catalogNames(scoped); break;
     case "leagueDeck": response = await leagueDeck(scoped); break;
     case "season": response = await seasonPrintings(scoped); break;
     case "trade": response = await trade(scoped); break;
