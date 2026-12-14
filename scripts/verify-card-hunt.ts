@@ -179,6 +179,24 @@ async function main() {
       assert.equal(grouped.boxes[0].picks[0].setCode, f.alternate.setCode);
       assert.equal((await buildCardHunt(tx, f.user, { card: { id: f.cards[3].id, scope: "card" } })).planned, 0);
       assert.deepEqual(await cardHuntSnapshot(tx), baseline, "Card-context plans are read-only");
+      // Guest card requests: exact lines keep their printing and finish; any-printing lines match the card.
+      const line = (position: number, card: Card, quantity: number, finish: "FOIL" | "NONFOIL" | null, anyPrinting = false) => ({
+        position, cardId: card.id, anyPrinting, finish, quantity, cardName: card.name, setCode: card.setCode,
+        collectorNumber: card.collectorNumber, availableAtSubmit: quantity});
+      const guestRequest = await tx.cardRequest.create({data: {ownerUserId: f.user.id, reference: `HUNT-${randomUUID().slice(0, 4)}`,
+        guestName: "Alex", lineCount: 2, cardCount: 4, lines: {create: [line(0, f.cards[0], 3, "NONFOIL"), line(1, f.cards[1], 1, "FOIL")]}}});
+      const requestSource = {sources: [{kind: "REQUEST", id: `request:${guestRequest.id}`, requestId: guestRequest.id}]};
+      const fromRequest = await buildCardHunt(tx, f.user, requestSource);
+      assert.match(fromRequest.title, /from Alex/);
+      assert.equal(fromRequest.planned, 2, "One unreserved nonfoil Alpha and the foil Beta");
+      assert.equal(fromRequest.shortage, 2, "The foil Alpha in Foil box A is not a substitute for an exact nonfoil line");
+      assert.ok(fromRequest.boxes.every(box => box.picks.every(pick => !pick.alternatePrinting)));
+      assert.equal(fromRequest.boxes.flatMap(box => box.picks).find(pick => pick.name === f.cards[1].name)?.finish, "FOIL");
+      const anyRequest = await tx.cardRequest.create({data: {ownerUserId: f.user.id, reference: `HUNT-${randomUUID().slice(0, 4)}`,
+        lineCount: 1, cardCount: 3, lines: {create: [line(0, f.cards[0], 3, null, true)]}}});
+      const fromAny = await buildCardHunt(tx, f.user, {sources: [{kind: "REQUEST", id: "request:any", requestId: anyRequest.id}]});
+      assert.equal(fromAny.planned, 2, "Any printing and finish, still excluding reservations and deck storage");
+      await assert.rejects(buildCardHunt(tx, f.peerUser, requestSource), /no longer exists/);
       console.log(JSON.stringify({case: "card-hunt-postgres", tables: Object.keys(baseline).length,
         preferredBoxes: preferred.boxes.length, optimizedBoxes: optimized.boxes.length,
         modernAndLegacyReservations: "pass", ownerIsolation: "pass", duplicateDemand: "pass",

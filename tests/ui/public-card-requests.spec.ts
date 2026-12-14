@@ -168,8 +168,19 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 390, height: 844 
       await db.inventoryItem.update({ where: { id: prefix + "ring" }, data: { quantity: 4 } });
       await page.getByText("Show as a card list").click();
       await expect(page.locator("#card-request-list-text")).toHaveValue("1 Lightning Bolt (M10) 146\n1 Sol Ring (C21) 263\n1 Counterspell");
-      await page.getByRole("button", { name: "Start gathering" }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Request moved to in progress." })).toBeVisible();
+      // Open in Card Hunt plans the request at once and moves it to In progress.
+      await page.getByRole("button", { name: "Open in Card Hunt" }).click();
+      await expect(page).toHaveURL(/\/card-hunt\?request=/);
+      await expect(page.getByRole("heading", { name: `Request ${reference} from Alex` })).toBeVisible();
+      await expect(page.getByText(/3 to pull · 0 short/)).toBeVisible();
+      expect((await db.cardRequest.findUniqueOrThrow({ where: { reference } })).status).toBe("IN_PROGRESS");
+      if (viewport.width < 640) {
+        const huntOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(huntOverflow).toBeLessThanOrEqual(1);
+      }
+      await page.screenshot({ path: `test-results/card-requests-hunt-${viewport.width}.png`, fullPage: true });
+      await page.getByRole("link", { name: `Back to request ${reference}` }).click();
+      await expect(page.locator("[data-card-request-status]")).toHaveText("In progress");
       await page.getByRole("button", { name: "Mark done" }).click();
       await expect(page.locator("[data-card-request-status]")).toHaveText("Done");
       expect((await db.cardRequest.findUniqueOrThrow({ where: { reference } })).closedAt).not.toBeNull();

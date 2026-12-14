@@ -42,22 +42,31 @@ export type CardHuntContext = {
   finish?: Exclude<HuntFinish, "ANY">;
 };
 
+type RequestSource = { id: string; requestId: string; label: string; summary: string };
+
 export function CardHunt({
   decks = [],
   initialDeckId,
   alternatePrints = false,
   card,
+  initialRequest,
 }: {
   decks?: Array<{ id: string; name: string }>;
   initialDeckId?: string;
   alternatePrints?: boolean;
   card?: CardHuntContext;
+  /** A guest card request opened from Card requests; its hunt starts at once. */
+  initialRequest?: RequestSource;
 }) {
   const planKey = card
     ? JSON.stringify([card.id, card.scope, card.finish ?? ""])
-    : initialDeckId
-      ? `deck:${initialDeckId}`
-      : "decks";
+    : initialRequest
+      ? `request:${initialRequest.requestId}`
+      : initialDeckId
+        ? `deck:${initialDeckId}`
+        : "decks";
+  const [requestSources, setRequestSources] = useState<RequestSource[]>(initialRequest ? [initialRequest] : []);
+  const autoStart = useRef(Boolean(initialRequest));
   const [adjustments, setAdjustments] = useState<HuntAdjustments>({});
   const [printing, setPrinting] = useState<{
     requestId: string;
@@ -139,6 +148,10 @@ export function CardHunt({
                 (source: { kind: string }) => source.kind === "LIST",
               ) ?? [],
             );
+            setRequestSources((current) => current.filter((entry) =>
+              saved.input.sources?.some((source: { kind: string; id: string }) => source.kind === "REQUEST" && source.id === entry.id)));
+            // A saved plan for this request is restored instead of starting over.
+            autoStart.current = false;
             setMode(saved.input.mode);
             setFinish(saved.input.finish);
             setIncludeMaybeboard(saved.input.includeMaybeboard ?? false);
@@ -216,6 +229,15 @@ export function CardHunt({
     setGiven(0);
     setNeedsRefresh(false);
   }
+  useEffect(() => {
+    // Opening a request from Card requests plans its hunt straight away,
+    // once actions are known and no saved plan for it was restored.
+    if (!context || !autoStart.current || blocked) return;
+    autoStart.current = false;
+    // Not cancelled on re-render: the one-shot flag is already spent.
+    window.setTimeout(() => void generate(), 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once when the action context arrives
+  }, [context, blocked]);
   async function generate(event?: FormEvent) {
     event?.preventDefault();
     if (blocked || busy) return;
@@ -236,6 +258,7 @@ export function CardHunt({
                   deckId: deck.id,
                 })),
               ...lists.map((list) => ({ ...list, kind: "LIST" as const })),
+              ...requestSources.map((source) => ({ kind: "REQUEST" as const, id: source.id, requestId: source.requestId })),
             ],
           }),
     };
@@ -501,6 +524,21 @@ export function CardHunt({
                     )}
                   </div>
                 </section>
+                {requestSources.length ? <section aria-label="Card requests to hunt" className="space-y-2">
+                  <h2 className="font-semibold">Card request</h2>
+                  {requestSources.map((source) => (
+                    <div key={source.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--app-border)] p-3">
+                      <div className="min-w-0">
+                        <p className="font-medium break-words">{source.label}</p>
+                        <p className="text-sm text-[var(--app-muted)]">{source.summary}. Exact printings and finishes are pulled unless you choose another printing.</p>
+                      </div>
+                      <button type="button" className={filterButtonClass} onClick={() => {
+                        setRequestSources((previous) => previous.filter((entry) => entry.id !== source.id));
+                        clearPlan();
+                      }}>Remove</button>
+                    </div>
+                  ))}
+                </section> : null}
                 {(!alternatePrints || lists.length > 0) && <section aria-label="Pasted lists" className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-semibold">Paste a list</h2>

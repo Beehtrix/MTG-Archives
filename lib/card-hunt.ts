@@ -23,6 +23,8 @@ export type HuntRequest = {
   setCode?: string | null;
   collectorNumber?: string | null;
   finish?: HuntFinish;
+  /** Pull only this printing and finish unless the owner picks another (guest card requests). */
+  exact?: boolean;
   alreadyInDeck?: number;
   deckCopies?: DeckHuntCopy[];
   replacement?: HuntReplacement;
@@ -154,6 +156,12 @@ export function huntPrintingMatches(request: HuntRequest, stock: HuntStock) {
       request.collectorNumber.toLowerCase() ===
         stock.collectorNumber.toLowerCase())
   );
+}
+
+/** The requested printing and, when given, its finish. */
+export function exactHuntMatch(request: HuntRequest, stock: HuntStock) {
+  return huntPrintingMatches(request, stock) &&
+    (!request.finish || request.finish === "ANY" || stock.finish === request.finish);
 }
 
 export function isPullableHuntStock(stock: HuntStock, ownerId: string) {
@@ -295,7 +303,9 @@ export function planCardHunt(input: {
             (item) =>
               item.cardId === choice.cardId && item.finish === choice.finish,
           )
-        : candidates,
+        : request.exact
+          ? candidates.filter((item) => exactHuntMatch(request, item))
+          : candidates,
       ...(input.printingRequestId === request.id
         ? { printingOptions: [...options.values()] }
         : {}),
@@ -322,6 +332,8 @@ export function planCardHunt(input: {
       !item ||
       !huntMatches(line.request, item) ||
       (line.request.replacement && (item.cardId !== line.request.cardId || item.finish !== line.request.finish)) ||
+      (line.request.exact && !scope?.printings?.some((row) => row.requestId === line.request.id) &&
+        !exactHuntMatch(line.request, item)) ||
       item.stamp !== held.stamp ||
       held.quantity > (remaining.get(item.id) ?? 0) ||
       held.quantity > line.shortage

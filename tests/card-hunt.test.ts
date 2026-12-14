@@ -137,3 +137,18 @@ test("pasted face names share physical copies and respect oracle identity", () =
     assert.equal(plan(items, [{id: "other", name: "Delver of Secrets", oracleId: "unrelated", quantity: 1}], mode).planned, 0);
   }
 });
+
+test("exact request lines never substitute another printing or finish unless the owner chooses one", () => {
+  const items = [stock("exact"), stock("foil", "Sol Ring", "A", {finish: "FOIL"}), stock("reprint", "Sol Ring", "B", {cardId: "reprint", setCode: "two"})];
+  const request: HuntRequest = {id: "r", name: "Sol Ring", quantity: 3, cardId: "Sol Ring", setCode: "one", collectorNumber: "1", finish: "NONFOIL", exact: true};
+  const exact = plan(items, [request], "boxes");
+  assert.equal(exact.planned, 1);
+  assert.equal(exact.shortage, 2);
+  assert.deepEqual(exact.boxes.flatMap(box => box.picks.map(pick => pick.inventoryItemId)), ["exact"]);
+  assert.equal(exact.lines[0].alternativeCount, 1, "Other printings are still offered as choices");
+  const chosen = planCardHunt({ownerId: "owner", stock: items, requests: [request], mode: "preferences", finish: "ANY",
+    adjustments: {printings: [{requestId: "r", cardId: "reprint", finish: "NONFOIL"}]}});
+  assert.deepEqual(chosen.boxes.flatMap(box => box.picks.map(pick => pick.inventoryItemId)), ["reprint"]);
+  const loose = plan(items, [{...request, exact: undefined}], "boxes");
+  assert.equal(loose.planned, 3, "Without exact, pasted-list fallback still applies");
+});

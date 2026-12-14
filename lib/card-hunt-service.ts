@@ -32,6 +32,10 @@ const sourceSchema = z.discriminatedUnion("kind", [
       text: z.string().trim().min(1).max(100_000),
     })
     .strict(),
+  // A guest card request, read from the owner's own requests on the server.
+  z
+    .object({ kind: z.literal("REQUEST"), id: sourceId, requestId: sourceId })
+    .strict(),
 ]);
 export const cardHuntInput = z
   .object({
@@ -266,6 +270,44 @@ export async function buildCardHunt(
           deckId: source.deckId,
           deckCardId: row.id,
           targetStamp: huntTargetStamp(row),
+        })),
+      );
+    } else if (source.kind === "REQUEST") {
+      const request = await db.cardRequest.findFirst({
+        where: { id: source.requestId, ownerUserId: user.id },
+        select: {
+          reference: true,
+          guestName: true,
+          lines: {
+            orderBy: { position: "asc" },
+            select: {
+              id: true, cardId: true, cardName: true, quantity: true, anyPrinting: true, finish: true,
+              setCode: true, collectorNumber: true, card: { select: { oracleId: true } },
+            },
+          },
+        },
+      });
+      if (!request) throw new CardHuntError("That card request no longer exists.", 404);
+      const label = (request.guestName ? `Request ${request.reference} from ${request.guestName}` : `Request ${request.reference}`).slice(0, 100);
+      sourceTitles.push({ id: source.id, label });
+      requests.push(
+        ...request.lines.map((line) => ({
+          id: JSON.stringify([source.id, line.id]),
+          name: line.cardName,
+          quantity: line.quantity,
+          // Any-printing lines match by card; exact lines stay on the requested printing and finish.
+          ...(line.anyPrinting || !line.cardId
+            ? { oracleId: line.card?.oracleId ?? null }
+            : {
+                cardId: line.cardId,
+                oracleId: line.card?.oracleId ?? null,
+                setCode: line.setCode,
+                collectorNumber: line.collectorNumber,
+                finish: line.finish ?? undefined,
+                exact: true,
+              }),
+          sourceId: source.id,
+          sourceLabel: label,
         })),
       );
     } else {

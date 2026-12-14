@@ -19,13 +19,13 @@ import {
 } from "@/lib/card-request-inbox";
 import { readPublicRequestAvailability } from "@/lib/card-requests";
 import { prisma } from "@/lib/prisma";
-import { changeCardRequestStatus } from "../actions";
+import { changeCardRequestStatus, openCardRequestHunt } from "../actions";
 
 const finishLabel = { NONFOIL: "Nonfoil", FOIL: "Foil", ETCHED: "Etched" } as const;
 
 const moves: Record<CardRequestStatus, Array<{ to: CardRequestStatus; label: string; primary?: boolean }>> = {
-  NEW: [{ to: "IN_PROGRESS", label: "Start gathering", primary: true }, { to: "DONE", label: "Mark done" }, { to: "DECLINED", label: "Decline" }],
-  IN_PROGRESS: [{ to: "DONE", label: "Mark done", primary: true }, { to: "DECLINED", label: "Decline" }, { to: "NEW", label: "Move back to New" }],
+  NEW: [{ to: "IN_PROGRESS", label: "Start gathering" }, { to: "DONE", label: "Mark done" }, { to: "DECLINED", label: "Decline" }],
+  IN_PROGRESS: [{ to: "DONE", label: "Mark done" }, { to: "DECLINED", label: "Decline" }, { to: "NEW", label: "Move back to New" }],
   DONE: [{ to: "IN_PROGRESS", label: "Reopen" }],
   DECLINED: [{ to: "NEW", label: "Reopen" }],
 };
@@ -122,6 +122,12 @@ export default async function CardRequestPage({ params, searchParams }: {
       </section>
 
       <section aria-label="Request actions" className="flex flex-wrap items-center gap-2">
+        {request.status === "NEW" || request.status === "IN_PROGRESS" ? (
+          user.playerId ? <form action={openCardRequestHunt}>
+            <input type="hidden" name="requestId" value={request.id} />
+            <SubmitButton className={filterPrimaryButtonClass} pendingLabel="Opening…">Open in Card Hunt</SubmitButton>
+          </form> : <p className="text-sm app-muted">Link your account to an inventory owner in Settings to hunt these cards.</p>
+        ) : null}
         {moves[request.status].map((move) => (
           <form key={move.to} action={changeCardRequestStatus}>
             <input type="hidden" name="requestId" value={request.id} />
