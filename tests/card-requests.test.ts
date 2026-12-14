@@ -38,7 +38,8 @@ function database(options: Options = {}) {
     calls.push({ model, method, query });
     return result(query);
   };
-  const db = {
+  const db: any = {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
       calls.push({ model: "throttle", method: "upsert", query: { sql: strings.join("?"), values } });
       return [{ count: throttleCounts.length ? throttleCounts.shift()! : 1 }];
@@ -98,6 +99,24 @@ test("a valid request is saved with the snapshot the guest saw and no hold", asy
   }]);
   // Nothing touches inventory rows beyond reading public stock.
   assert.deepEqual(calls.filter((call) => call.model === "inventoryItem").map((call) => call.method), ["findMany"]);
+});
+
+test("the owner is notified inside the same transaction as the saved request", async () => {
+  const { db, created } = database({ stock: [stockRow(bolt, "NONFOIL", 3)] });
+  const notified: unknown[] = [];
+  const outcome = await submitCardRequest(db, {
+    username: "store", body: body(), clientAddress: null, now: NOW,
+    notify: async (tx, request) => { assert.equal(tx, db); notified.push(request); },
+  });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(notified, [{ id: "request-1", ownerUserId: "owner-user", reference: (outcome as any).reference, guestName: "Alex", cardCount: 2 }]);
+  assert.equal(created.length, 1);
+
+  const failing = database({ stock: [stockRow(bolt, "NONFOIL", 3)] });
+  await assert.rejects(submitCardRequest(failing.db, {
+    username: "store", body: body(), clientAddress: null, now: NOW,
+    notify: async () => { throw new Error("notification failed"); },
+  }), /notification failed/);
 });
 
 test("stock is read only from the owner's public cards", async () => {

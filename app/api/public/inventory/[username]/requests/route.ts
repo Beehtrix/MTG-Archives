@@ -5,6 +5,7 @@ import {
   submitCardRequest,
 } from "@/lib/card-requests";
 import { browserWriteError } from "@/lib/browser-request";
+import { notifyCardRequestReceived } from "@/lib/card-request-inbox";
 import { publicInventoryUsername } from "@/lib/public-inventory-link";
 import { prisma } from "@/lib/prisma";
 
@@ -37,6 +38,7 @@ export async function POST(
     username: publicInventoryUsername((await params).username),
     body,
     clientAddress: cardRequestClientAddress(request.headers),
+    notify: notifyCardRequestReceived,
   });
   if (outcome.ok)
     return reply({ reference: outcome.reference, lineCount: outcome.lineCount, cardCount: outcome.cardCount }, 201);

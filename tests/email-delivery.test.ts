@@ -208,7 +208,7 @@ test("test email rate keys are user scoped and normal preferences default off", 
   };
   assert.deepEqual(
     await getEmailNotificationPreferences("user-1", store as never),
-    { trades: false, wishlistDigest: false },
+    { trades: false, wishlistDigest: false, cardRequests: false },
   );
   await setEmailNotificationPreferences(
     "user-1",

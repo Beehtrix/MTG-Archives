@@ -32,6 +32,7 @@ const inventoryLinks = [
   ["/imports", "Add cards"],
   ["/pricing", "Pricing"],
   ["/card-hunt", "Card Hunt"],
+  ["/card-requests", "Card requests"],
 ] as const;
 
 const archiveSections: Record<string, NavigationLinks> = {

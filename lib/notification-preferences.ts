@@ -32,17 +32,21 @@ export async function getEmailNotificationPreferences(
     wishlistDigest:
       preferences.find((row) => row.category === "wishlist_digest")
         ?.emailEnabled ?? false,
+    cardRequests:
+      preferences.find((row) => row.category === "card_requests")
+        ?.emailEnabled ?? false,
   };
 }
 
 export async function setEmailNotificationPreferences(
   userId: string,
-  input: { trades: boolean; wishlistDigest: boolean },
+  input: { trades: boolean; wishlistDigest: boolean; cardRequests?: boolean },
   store: PreferenceStore = prisma,
 ) {
   for (const [category, enabled] of [
     ["trades", input.trades],
     ["wishlist_digest", input.wishlistDigest],
+    ...(input.cardRequests === undefined ? [] : [["card_requests", input.cardRequests] as const]),
   ] as const) {
     await store.notificationPreference.upsert({
       where: { userId_category: { userId, category } },
