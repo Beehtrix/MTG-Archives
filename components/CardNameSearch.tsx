@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState, type InputHTMLAttributes } from "react";
+import { useEffect, useId, useState, type InputHTMLAttributes, type Ref } from "react";
 
 type Scope = "inventory" | "publicInventory" | "memberInventory" | "publicWishlist" | "leagueInventory" |
-  "catalog" | "leagueDeck" | "season" | "trade" | "seasonTrade";
+  "catalog" | "catalogNames" | "leagueDeck" | "season" | "trade" | "seasonTrade";
 
 export function cardSearchUrl(scope: Scope, query: string, params = new URLSearchParams()) {
   const search = new URLSearchParams(params);
@@ -58,6 +58,7 @@ export type CardNameOption<T> = { key: string; label: string; description?: stri
 type InputProps<T> = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onSelect" | "onChange"> & {
   value: string; onValue: (value: string) => void; options: CardNameOption<T>[];
   onPick: (item: T, via: "keyboard" | "pointer") => void;
+  ref?: Ref<HTMLInputElement>;
 };
 
 export function CardNameSearch<T>({ value, onValue, options, onPick, ...props }: InputProps<T>) {
