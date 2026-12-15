@@ -123,6 +123,7 @@ export default async function ConnectionsPage() {
             <p>
               {[
                 grant.scopes.includes("archive:read") && "Read archive",
+                grant.scopes.includes("admin:users:read") && "Read administrator account directory",
                 grant.scopes.includes("archive:write") && "Change archive",
                 grant.scopes.includes("scans:read") &&
                   (grant.scopes.includes("scans:all-users")
