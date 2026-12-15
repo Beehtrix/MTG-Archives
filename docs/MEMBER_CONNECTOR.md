@@ -20,6 +20,10 @@ For trade actions, partner wishlist activity, gifts, deck commitments and invent
 
 The MCP client presents the summary and collects the chat reply. The server checks the grant, the permitted participant, the signed preview and current records before applying the change. **Settings → Connections → Revoke access** ends that connection.
 
+## Administrator account directory
+
+An administrator can ask which accounts are active or disabled, which have the administrator role, or which player is linked to an account. ChatGPT requests `archive:read` and `admin:users:read` for `list_admin_accounts`. Enable Admin Mode in the archive and check the directory permission on the consent page. Settings ? Connections shows the grant and its revocation control. The directory returns usernames, display names, roles, active status and linked players. Separate permissions govern personal archive changes and all-user scan review.
+
 ## Workflows still on the site
 
 Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, bulk cleanup, pricing-alert and delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).

@@ -2,6 +2,10 @@
 
 [Issue #1309](https://github.com/sefaction/MTG-Archives/issues/1309) is on `feature/bulk-cleanup-section-pulls` from `6b4817f4`. Brian chose fewer source sections across the entire list as the primary objective. Highest box first is the default. The clustered plan preserves marked quantities and uses a bounded search for interconnected collections. The PR records the exact revision, CI, database and desktop/phone checks. Review resources belong to this branch. Next step after qualification is Brian's individual merge decision.
 
+## Current - ChatGPT administrator account directory, December 15, 2026
+
+[Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) includes explicitly authorized administrator workflows. Branch `feature/plugin-admin-directory` from `fd8952a5` introduces a separate opt-in directory read grant. See the PR for account isolation, revocation, migration, desktop and phone qualification. Next steps are review and later installed-client verification.
+
 ## Current - Explicit admin batch-list authorization, December 13, 2026
 
 Brian asked to fix ChatGPT authorization for viewing all users’ open scan batches after the existing reconnect requested only personal scan scopes. Branch `fix/connector-admin-scan-list` from `54db1d29` adds a read-only MCP tool that advertises the separate admin scope and reuses the existing authorized batch listing and cursor. Personal and legacy clients retain their scope checks. The PR tracks connector-protocol, PostgreSQL and consent verification. The isolated branch owns no production resources; no deployment or change to the active ChatGPT grant is part of this work. After approval and deployment, verify the real ChatGPT consent screen offers the admin checkbox and the active grant lists all users only after consent.

@@ -81,6 +81,15 @@ export default async function AuthorizeConnector({
             </span>
           </label>
         )}
+        {request.scopes.includes("admin:users:read") && (
+          <div className="space-y-2">
+            <label className="flex gap-2 items-start">
+              <input type="checkbox" name="userDirectory" disabled={!admin || !adminMode} />
+              <span>Allow ChatGPT to read the administrator account directory, including roles, account status and linked players.</span>
+            </label>
+            {admin && !adminMode && <p className="text-sm">Enable Admin Mode to grant access to the account directory.</p>}
+          </div>
+        )}
         {request.scopes.includes("scans:all-users") && (
           <div className="space-y-2">
             <label className="flex gap-2 items-start">

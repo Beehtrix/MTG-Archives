@@ -20,6 +20,7 @@ async function connect(
   userId: string,
   scope: string,
   write: boolean,
+  admin = { userDirectory: false, adminMode: false },
 ) {
   const verifier = randomUUID() + randomUUID();
   const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -37,7 +38,7 @@ async function connect(
     archiveWrite: write,
     confirm: false,
     allUsers: false,
-    adminMode: false,
+    ...admin,
   });
   const issued = await exchangeConnectorToken(
     db,
@@ -111,6 +112,37 @@ export async function verifyMemberConnector(db: PrismaClient) {
       reader = await member(ids[0], "archive:read archive:write");
     const owner = await member(ids[0], "archive:read archive:write", true),
       other = await member(ids[1], "archive:read archive:write", true);
+    const directoryScopes = "archive:read admin:users:read";
+    const checked = { adminMode: true, userDirectory: true };
+    const adminId = tag + "-admin";
+    await db.user.create({ data: {
+      id: adminId, username: adminId, displayName: adminId, role: "ADMIN", passwordHash: "fixture-only",
+    } });
+    try {
+      await assert.rejects(connect(db, ids[0], directoryScopes, false, checked));
+      await assert.rejects(connect(db, adminId, directoryScopes, false, { ...checked, adminMode: false }));
+      await assert.rejects(connect(db, adminId, "archive:read", false, checked));
+      const unchecked = await connect(db, adminId, directoryScopes, false);
+      connections.push(unchecked);
+      await assert.rejects(unchecked.call("list_admin_accounts"), /administrator/);
+      await assert.rejects(owner.call("list_admin_accounts"), /administrator/);
+      const directory = await connect(db, adminId, directoryScopes, false, checked);
+      connections.push(directory);
+      const first = await directory.call("list_admin_accounts", { search: tag, limit: 1 });
+      assert.equal(first.totalAccounts, 3);
+      assert.equal(first.rows.length, 1);
+      assert.deepEqual(Object.keys(first.rows[0]).sort(), ["id", "username", "displayName", "role", "isActive", "player"].sort());
+      const rest = await directory.call("list_admin_accounts", { search: tag, afterId: first.nextAfterId });
+      assert.equal(rest.rows.length, 2);
+      assert.equal(rest.nextAfterId, null);
+      assert.equal((await directory.call("list_admin_accounts", { search: tag, role: "ADMIN" })).rows[0].id, adminId);
+      await assert.rejects(directory.call("list_all_open_batches"));
+      await assert.rejects(directory.call("create_deck", { name: "Read-only account directory" }));
+      await db.user.update({ where: { id: adminId }, data: { role: "PLAYER" } });
+      await assert.rejects(directory.call("list_admin_accounts"), /administrator/);
+    } finally {
+      await db.user.deleteMany({ where: { id: adminId } });
+    }
     const discovery = await reader.client.listTools();
     for (const required of [
       "search_inventory",
