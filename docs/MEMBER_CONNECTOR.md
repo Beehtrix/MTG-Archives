@@ -20,6 +20,12 @@ For trade actions, partner wishlist activity, gifts, deck commitments and invent
 
 The MCP client presents the summary and collects the chat reply. The server checks the grant, the permitted participant, the signed preview and current records before applying the change. **Settings → Connections → Revoke access** ends that connection.
 
+## Organizing a deck library
+
+ChatGPT can read an owned ordinary deck's assigned tags and bracket, current decklist revision, installed Commander bracket rules and matching Game Changers. Match results include quantities and deck sections so sideboard and maybeboard cards can be treated appropriately. Empty rules metadata or an unresolved printing calls for additional evidence. Use the full decklist and the owner's play intent when making a recommendation.
+
+Ask to add or remove tags, assign or clear a bracket, or organize several decks together. The preview shows each proposed change and reason. ChatGPT can submit up to twelve decks per preview and can prepare more previews for a larger library. Changes are applied together after confirmation and checked against the reviewed decklists. League decks follow their own workflow.
+
 ## Workflows still on the site
 
 Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, bulk cleanup, pricing-alert and delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).

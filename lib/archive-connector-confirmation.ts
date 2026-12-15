@@ -1,3 +1,5 @@
+import { MemberInputError } from "./connector-input-error";
+import { applyDeckLabels, deckLabelsChange, describeDeckLabels } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { matchesDeckCardPrinting } from "./deck-commitments";
 import { getDeckRowCommittedQuantity } from "./deck-committed-printings";
@@ -47,6 +49,7 @@ const lines = z
     "Select each stack once.",
   );
 export const memberChange = z.discriminatedUnion("kind", [
+  deckLabelsChange,
   z.object({
     kind: z.literal("wish_from_member"),
     inventoryItemId: id,
@@ -96,7 +99,7 @@ type Change = z.infer<typeof memberChange>;
 type Tx = Prisma.TransactionClient;
 type Grant = Pick<ScanConnectorGrant, "id" | "securityKey">;
 type Actor = { id: string; displayName: string; playerId: string | null };
-export class MemberInputError extends Error {}
+export { MemberInputError } from "./connector-input-error";
 
 function summaryCard(
   raw: Prisma.JsonValue,
@@ -256,7 +259,9 @@ export async function tradeDetails(tx: Tx, actor: Actor, tradeId: string) {
   };
 }
 
-async function describe(tx: Tx, actor: Actor, change: Change) {
+async function describe(tx: Tx, actor: Actor, change: Change, confirming = false) {
+  if (change.kind === "organize_decks")
+    return { action: change.kind, decks: await describeDeckLabels(tx, actor.id, change.decks, confirming) };
   if (!actor.playerId)
     throw new MemberInputError("A linked player is required.");
   if (change.kind === "wish_from_member") {
@@ -580,13 +585,17 @@ export async function confirmChange(
   });
   if (receipt) return { result: receipt.afterJson, replay: true };
   const change = payload.change;
-  const summary = await describe(tx, actor, change);
+  const summary = await describe(tx, actor, change, true);
   if (credentialDigest(JSON.stringify(summary)) !== payload.digest)
     throw new MemberInputError(
       "The selection changed. Show the user a new preview.",
     );
   let result;
   switch (change.kind) {
+    case "organize_decks":
+      if (summary.action !== "organize_decks") throw invalid();
+      result = { decks: await applyDeckLabels(tx, actor.id, summary.decks) };
+      break;
     case "wish_from_member":
       result = await savePublicTradeWish(
         tx,

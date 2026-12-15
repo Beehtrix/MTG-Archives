@@ -6,6 +6,10 @@
 
 Brian asked to fix ChatGPT authorization for viewing all users’ open scan batches after the existing reconnect requested only personal scan scopes. Branch `fix/connector-admin-scan-list` from `54db1d29` adds a read-only MCP tool that advertises the separate admin scope and reuses the existing authorized batch listing and cursor. Personal and legacy clients retain their scope checks. The PR tracks connector-protocol, PostgreSQL and consent verification. The isolated branch owns no production resources; no deployment or change to the active ChatGPT grant is part of this work. After approval and deployment, verify the real ChatGPT consent screen offers the admin checkbox and the active grant lists all users only after consent.
 
+## Current - Reviewed deck library changes in ChatGPT, December 15, 2026
+
+Branch `feature/plugin-deck-organization` from `fd8952a5` adds decklist evidence and confirmed tag and bracket edits for one or more owned ordinary decks. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks wider parity. The PR records privacy, stale-card, atomicity and replay checks and remaining workspace qualification.
+
 ## Current - Quick add by hand, December 13, 2026
 
 Brian asked for a very quick way to add cards by hand and chose the defaults: Near Mint, English, Nonfoil; location remembered on this device; focus back to the name box after each add. [PR #1307](https://github.com/sefaction/MTG-Archives/pull/1307) on `feature/quick-add-cards` from main 9a5513e4 adds Add cards → Quick add (`/imports/quick`): choose a location once, name type-ahead, pick from `PrintingPicker`, immediate save, per-addition Undo and +1. Unit suite passed apart from the two known Windows backup tests. The new `quick-add` browser spec passed at 1366 and 390 px against this branch on `next dev` port 13090, with the shared database and a throwaway user. The 13001 stack was not rebuilt and the dev server is stopped. Next step: exact-head CI, then Brian's individual approval.

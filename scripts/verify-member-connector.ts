@@ -266,6 +266,41 @@ export async function verifyMemberConnector(db: PrismaClient) {
       quantity: 1,
       expectedQuantity: 0,
     });
+    const second = await owner.call("create_deck", { name: "Second deck" });
+    const context = (deckId: string) => reader.call("get_deck_label_context", { deckId });
+    await db.commanderBracketRuleSet.create({ data: {
+      id: tag, name: "Fixture bracket rules", version: tag, isActive: true, rulesJson: { fixture: true },
+      gameChangers: { create: { cardName: card.name } },
+    } });
+    const firstContext = await context(deck.id), secondContext = await context(second.id);
+    assert.equal(firstContext.bracketRules.version, tag);
+    assert.deepEqual(firstContext.gameChangers.map((card: { cardName: string }) => card.cardName), [tag]);
+    assert.equal(secondContext.gameChangers.length, 0);
+    assert.equal(firstContext.decklistRows, 1);
+    await assert.rejects(other.call("get_deck_label_context", { deckId: deck.id }));
+    const organize = { kind: "organize_decks", decks: [
+      { deckId: deck.id, sourceRevision: firstContext.sourceRevision, bracket: 2, addTags: ["Playgroup"], reason: "Member classification" },
+      { deckId: second.id, sourceRevision: secondContext.sourceRevision, addTags: ["playgroup"], reason: "Same group" },
+    ] };
+    await assert.rejects(reader.call("preview_member_change", { change: organize }));
+    await assert.rejects(other.call("preview_member_change", { change: organize }));
+    const preview = await owner.call("preview_member_change", { change: organize });
+    assert.equal((await context(deck.id)).bracket, null);
+    assert.equal(preview.summary.decks[0].after.bracket, 2);
+    const confirmation = { confirmationToken: preview.confirmationToken };
+    const { result } = await owner.call("confirm_member_change", confirmation);
+    assert.deepEqual(result.decks.map((d: { tags: string[] }) => d.tags), [["Playgroup"], ["Playgroup"]]);
+    assert.equal((await context(deck.id)).bracket, 2);
+    assert.equal((await owner.call("confirm_member_change", confirmation)).replay, true);
+    const currentDeck = await context(deck.id), secondFresh = await context(second.id);
+    const staleBatch = await owner.call("preview_member_change", { change: { ...organize, decks: [
+      { ...organize.decks[0], sourceRevision: currentDeck.sourceRevision, bracket: 3 },
+      { deckId: second.id, sourceRevision: secondFresh.sourceRevision, removeTags: ["Playgroup"], reason: "Remove label" },
+    ] } });
+    await owner.call("add_deck_printing", { deckId: second.id, cardId: card.id, quantity: 1, expectedQuantity: 0 });
+    await assert.rejects(owner.call("confirm_member_change", { confirmationToken: staleBatch.confirmationToken }), /changed/);
+    assert.equal((await context(deck.id)).bracket, 2);
+    assert.deepEqual((await context(second.id)).tags, ["Playgroup"]);
     await apply(owner, {
       kind: "commit_to_deck",
       inventoryItemId: added.inventoryItemId,
@@ -381,6 +416,7 @@ export async function verifyMemberConnector(db: PrismaClient) {
     );
   } finally {
     for (const c of connections) await c.close();
+    await db.commanderBracketRuleSet.deleteMany({ where: { id: tag } });
     await db.cardHandoff.deleteMany({ where: { actorUserId: { in: ids } } });
     await db.trade.deleteMany({ where: { proposerPlayerId: { in: ids } } });
     await db.deck.deleteMany({ where: { ownerUserId: { in: ids } } });
