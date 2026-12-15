@@ -1,3 +1,4 @@
+import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
 import { readCollectorDetail, saveCollectorWishes } from "./collector-service";
@@ -550,6 +551,14 @@ export function registerArchiveTools(
           input,
         ),
       ),
+  );
+  server.registerTool(
+    "get_deck_label_context",
+    {
+      ...tool("Read the current bracket, tags, decklist revision and installed bracket rules for an ordinary deck you own. Game Changers include their sections. Use list_deck_cards for the full list. Explain your recommendation and ask about play intent when needed. Use sourceRevision to preview tag and bracket changes with organize_decks."),
+      inputSchema: { deckId: id },
+    },
+    ({ deckId }) => run(false, (tx, user) => deckLabelContext(tx, user.id, deckId)),
   );
   server.registerTool(
     "list_manual_wishes",
@@ -1509,7 +1518,7 @@ export function registerArchiveTools(
     "preview_member_change",
     {
       ...tool(
-        "Prepare a wishlist request from a member, card trade proposal, counteroffer, trade response, physical exchange, handoff, inventory deletion or deck commitment. Show the exact summary to the user and ask them to confirm in this chat. Preview does not change the archive.",
+        "Preview tag and bracket changes for your own decks with organize_decks, or prepare a wishlist request from a member, card trade proposal, counteroffer, trade response, physical exchange, handoff, inventory deletion or deck commitment. Show the exact summary to the user and ask them to confirm in this chat. Preview does not change the archive.",
       ),
       _meta: { securitySchemes: [{ type: "oauth2", scopes: writeScopes }] },
       inputSchema: { change: memberChange },

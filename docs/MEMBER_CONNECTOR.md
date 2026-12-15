@@ -31,6 +31,11 @@ The MCP client presents the summary and collects the chat reply. The server chec
 ## Administrator account directory
 
 An administrator can ask which accounts are active or disabled, which have the administrator role, or which player is linked to an account. ChatGPT requests `archive:read` and `admin:users:read` for `list_admin_accounts`. Enable Admin Mode in the archive and check the directory permission on the consent page. Settings ? Connections shows the grant and its revocation control. The directory returns usernames, display names, roles, active status and linked players. Separate permissions govern personal archive changes and all-user scan review.
+## Organizing a deck library
+
+ChatGPT can read an owned ordinary deck's assigned tags and bracket, current decklist revision, installed Commander bracket rules and matching Game Changers. Match results include quantities and deck sections so sideboard and maybeboard cards can be treated appropriately. Empty rules metadata or an unresolved printing calls for additional evidence. Use the full decklist and the owner's play intent when making a recommendation.
+
+Ask to add or remove tags, assign or clear a bracket, or organize several decks together. The preview shows each proposed change and reason. ChatGPT can submit up to twelve decks per preview and can prepare more previews for a larger library. Changes are applied together after confirmation and checked against the reviewed decklists. League decks follow their own workflow.
 
 ## Workflows still on the site
 
