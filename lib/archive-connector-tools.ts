@@ -48,7 +48,7 @@ import {
 } from "./scan-connector-auth";
 import { connectorChallenge } from "./scan-connector-http";
 import { credentialDigest } from "./scan-connector-policy";
-import { buildPublicInventoryWhere } from "./public-collection";
+import { inventoryQuery, inventoryQueryWhere, summarizeInventory, summaryInput } from "./archive-connector-inventory";
 import { publicDeckWhere } from "./decks";
 import { createLocation } from "./inventory-locations";
 import { addInventoryCardToLocation } from "./inventory-manual";
@@ -344,10 +344,12 @@ export function registerArchiveTools(
     "search_catalog",
     {
       ...tool(
-        "Find paper printings by name, set or collector number. Use the printing ID for wishlist and inventory actions.",
+        "Search paper printings by any combination of name, set, collector number, card type or Oracle ID. Follow nextAfterId for all results. Match printing IDs to inventory and deck rows.",
       ),
       inputSchema: {
-        name,
+        name: name.optional(),
+        typeLine: name.optional(),
+        oracleId: id.optional(),
         setCode: z.string().max(12).optional(),
         collectorNumber: z.string().max(32).optional(),
         ...paging,
@@ -361,11 +363,14 @@ export function registerArchiveTools(
               ...after(input),
               name: { contains: input.name, mode: "insensitive" },
               OR: [{ digital: false }, { digital: null }],
-              setCode: input.setCode,
+              setCode: { equals: input.setCode, mode: "insensitive" },
+              typeLine: { contains: input.typeLine, mode: "insensitive" },
+              oracleId: input.oracleId,
               collectorNumber: input.collectorNumber,
             },
             select: {
               ...card,
+              oracleId: true,
               typeLine: true,
               manaCost: true,
               oracleText: true,
@@ -383,41 +388,11 @@ export function registerArchiveTools(
       ...tool(
         "Search your collection or publicly shared stock. Returns stack IDs, printing, quantity, location and section. Totals cover every matching stack across pages.",
       ),
-      inputSchema: {
-        scope: z.enum(["mine", "public"]).default("mine"),
-        cardName: name.optional(),
-        exactName: z.boolean().default(false),
-        ownerPlayerId: id.optional(),
-        cardId: id.optional(),
-        locationId: id.optional(),
-        section: z.string().max(100).optional(),
-        ...paging,
-      },
+      inputSchema: { ...inventoryQuery.shape, ...paging },
     },
     (input) =>
       run(false, async (tx, user) => {
-        const where: Prisma.InventoryItemWhereInput = {
-          AND: [
-            input.scope === "public"
-              ? buildPublicInventoryWhere({})
-              : { currentOwnerId: player(user) },
-            {
-              quantity: { gt: 0 },
-              currentOwnerId: input.ownerPlayerId,
-              cardId: input.cardId,
-              locationId: input.locationId,
-              locationSection: input.section,
-              card: {
-                name: {
-                  ...(input.exactName
-                    ? { equals: input.cardName }
-                    : { contains: input.cardName }),
-                  mode: "insensitive",
-                },
-              },
-            },
-          ],
-        };
+        const where = inventoryQueryWhere(input, input.scope === "mine" ? player(user) : undefined);
         const [totals, rows] = await Promise.all([
           tx.inventoryItem.aggregate({
             where,
@@ -447,6 +422,19 @@ export function registerArchiveTools(
           ...page(rows, input),
         };
       }),
+  );
+  server.registerTool(
+    "summarize_inventory",
+    {
+      ...tool(
+        "Compare recorded inventory copy and stack counts by printing, location, section, finish, condition or language. " +
+        "Combine filters and groupings. Totals cover all matches. Groups with the most copies come first. " +
+        "Follow nextOffset for more groups. Counts include reserved copies. Check availability separately before moving or trading stock.",
+      ),
+      inputSchema: summaryInput.shape,
+    },
+    input => run(false, (tx, user) =>
+      summarizeInventory(tx, input, input.scope === "mine" ? player(user) : undefined)),
   );
   server.registerTool(
     "list_locations",
@@ -528,9 +516,12 @@ export function registerArchiveTools(
     "list_deck_cards",
     {
       ...tool(
-        "Read the card list, quantities and sections of one of your decks or a published deck.",
+        "Read your deck or a published deck. Include card details for rules text, faces, types, mana and color identity. Unresolved rows have no catalog card. Follow nextAfterId for the whole deck.",
       ),
-      inputSchema: { deckId: id, cardName: name.optional(), ...paging },
+      inputSchema: {
+        deckId: id, cardName: name.optional(),
+        includeCardDetails: z.boolean().default(false), ...paging,
+      },
     },
     (input) =>
       run(false, async (tx, user) =>
@@ -549,6 +540,10 @@ export function registerArchiveTools(
               section: true,
               quantity: true,
               isCommander: true,
+              ...(input.includeCardDetails ? { card: { select: {
+                ...card, oracleId: true, typeLine: true, oracleText: true, cardFaces: true,
+                manaCost: true, manaValue: true, colorIdentity: true, keywords: true,
+              } } } : {}),
             },
             ...pageArgs(input),
           }),
