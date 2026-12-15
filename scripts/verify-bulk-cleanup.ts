@@ -95,6 +95,40 @@ async function verifyHighBoxOrder(db: PrismaClient, tag: string) {
   assert.equal((await db.inventoryItem.findUniqueOrThrow({ where: { id: f.highNormal.id } })).quantity, 1, "reserved high-box copy remains");
 }
 
+async function verifyFewerSections(db: PrismaClient, tag: string) {
+  const f = await seedHighBoxCleanup(db, tag);
+  // A second printing needs two pulls from Blue-0002. Planning the first
+  // printing alone would take its two copies from Blue-0010 instead.
+  await db.inventoryItem.updateMany({
+    where: { currentOwnerId: f.owner, cardId: f.alternate.id },
+    data: { locationId: f.second.id, locationSection: "0", quantity: 18 },
+  });
+  const scope = { strategy: "FEWER_SECTIONS" as const };
+  const legacy = await getBulkContext(db, f.owner);
+  const plan = await getBulkContext(db, f.owner, { scope });
+  assert.equal(plan.plan!.totalCopies, legacy.plan!.totalCopies);
+  assert.deepEqual(plan.plan!.sectionPlan, { sections: 1, optimal: true });
+  assert.ok(plan.plan!.items.every(row => row.locationId === f.second.id));
+  const pinned = legacy.plan!.items.find(row => row.id === f.highDamaged.id)!;
+  const withMark = await getBulkContext(db, f.owner, { scope: {
+    ...scope, held: [{ id: pinned.id, quantity: 1, stamp: pinned.stamp }],
+  } });
+  assert.equal(withMark.plan!.sectionPlan!.sections, 2);
+  assert.equal(withMark.marked![0].pulledQuantity, 1);
+  const excluded = await getBulkContext(db, f.owner, { scope: {
+    ...scope, excludedItems: [f.normal.id],
+  } });
+  assert.equal(excluded.plan!.sectionPlan!.sections, 2);
+  assert.equal(excluded.plan!.totalCopies, plan.plan!.totalCopies);
+  assert.ok(excluded.plan!.items.every(row => row.id !== f.normal.id));
+  const removal = request(plan);
+  removal.scope = scope;
+  removal.selected = removal.selected.filter(row => row.id === f.normal.id);
+  assert.equal(removal.selected.length, 1);
+  assert.equal((await performBulkAction(db, f.owner, removal)).status, "APPLIED");
+  assert.equal((await db.inventoryItem.findUniqueOrThrow({ where: { id: f.normal.id } })).quantity, 5);
+}
+
 export async function seedBulkScans(db: PrismaClient, f: Awaited<ReturnType<typeof seedBulkCleanup>>, quantity = 4) {
   const actor = { userId: f.owner, adminMode: false };
   const capture = await createAcquisitionSession(db, actor, { requestKey: randomUUID(), ownerPlayerId: f.owner, locationId: f.box.id, section: "0", policy: { kind: "UNTARGETED" },
@@ -123,6 +157,7 @@ async function main() {
   try {
     const tag = `bulk-${randomUUID().slice(0, 8)}`, f = await seedBulkCleanup(db, tag);
     await verifyHighBoxOrder(db, tag + "-high-boxes");
+    await verifyFewerSections(db, tag + "-sections");
     const before = await getBulkContext(db, f.owner);
     assert.equal(before.enabled, false); assert.equal(before.plan, undefined);
     await saveBulkSettings(db, f.owner, { action: "SETTINGS", enabled: true, maxCopies: 4, includeDecks: false, revision: 0 });

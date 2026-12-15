@@ -68,6 +68,7 @@ export const heldPullInput = z
   .strict();
 export const bulkScopeInput = pullScopeInput
   .extend({
+    strategy: z.enum(["HIGHEST_BOX", "FEWER_SECTIONS"]).optional(),
     held: z.array(heldPullInput).max(500).optional(),
   })
   .superRefine((value, ctx) => {

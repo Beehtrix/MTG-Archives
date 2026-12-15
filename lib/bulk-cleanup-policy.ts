@@ -148,6 +148,7 @@ export type BulkItem = {
   batchNumber?: number;
 };
 export type BulkPlan = {
+  sectionPlan?: { sections: number; optimal: boolean };
   items: BulkItem[];
   totalItems: number;
   totalCopies: number;
