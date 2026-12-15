@@ -58,9 +58,16 @@ for (const [label, width, allowWrite] of [
             url: baseURL!,
           },
         ]);
-        await context.route(redirect + "**", (route) =>
-          route.fulfill({ status: 200, body: "Local OAuth callback" }),
-        );
+        // Playwright routes the initial form POST, but a browser following its
+        // HTTP redirect can bypass a route on the external callback address.
+        // Submit the real request locally and capture what our server issued.
+        const grant = { status: 0, location: "" };
+        await page.route(baseURL + "/api/scan-connector/authorize", async route => {
+          const response = await route.fetch({ maxRedirects: 0 });
+          grant.status = response.status();
+          grant.location = response.headers().location ?? "";
+          await route.fulfill({ status: 200, contentType: "text/plain", body: "Local OAuth callback" });
+        });
         await page.setViewportSize({ width, height: 844 });
         await page.goto("/settings/connections/authorize?" + query);
         const write = page.getByRole("checkbox", {
@@ -77,8 +84,10 @@ for (const [label, width, allowWrite] of [
           ),
         ).toBe(true);
         await page.getByRole("button", { name: "Connect account" }).click();
-        await page.waitForURL(redirect + "**");
-        const callback = new URL(page.url());
+        await expect(page.getByText("Local OAuth callback", { exact: true })).toBeVisible();
+        expect(grant.status).toBe(303);
+        const callback = new URL(grant.location);
+        expect(callback.origin + callback.pathname).toBe(redirect);
         expect(callback.searchParams.get("state")).toBe(query.get("state"));
         const exchange = await page.request.post("/api/scan-connector/token", {
           form: {
