@@ -114,6 +114,7 @@ export async function verifyMemberConnector(db: PrismaClient) {
     const discovery = await reader.client.listTools();
     for (const required of [
       "search_inventory",
+      "summarize_inventory",
       "get_printing_price",
       "preview_member_change",
       "confirm_member_change",
@@ -131,6 +132,8 @@ export async function verifyMemberConnector(db: PrismaClient) {
       (await owner.call("search_catalog", { name: tag })).rows[0].id,
       card.id,
     );
+    const catalog = await reader.call("search_catalog", { setCode: "TST", typeLine: "land", collectorNumber: "1" });
+    assert.ok(catalog.rows.some((printing: { id: string }) => printing.id === card.id));
     await owner.call("set_manual_wish", { cardId: card.id, quantity: 2 });
     assert.equal((await owner.call("list_manual_wishes")).rows[0].quantity, 2);
     assert.equal((await other.call("list_manual_wishes")).rows.length, 0);
@@ -193,6 +196,21 @@ export async function verifyMemberConnector(db: PrismaClient) {
     assert.equal(firstStack.totalCopies, 4);
     assert.equal(secondStack.nextAfterId, null);
     assert.notEqual(firstStack.rows[0].id, secondStack.rows[0].id);
+    const grouping = { groupBy: ["section", "printing"], setCode: "TST", typeLine: "land", limit: 1 };
+    const summary = await reader.call("summarize_inventory", grouping);
+    assert.equal(summary.totalCopies, 4);
+    assert.equal(summary.totalStacks, 2);
+    assert.equal(summary.rows[0].copies, 3);
+    assert.equal(summary.locations[0].id, ids[0]);
+    assert.equal(summary.printings[0].id, card.id);
+    const lastGroup = await reader.call("summarize_inventory", { ...grouping, offset: summary.nextOffset });
+    assert.equal(lastGroup.rows[0].copies, 1);
+    assert.equal(lastGroup.locations[0].id, destination.id);
+    assert.equal(lastGroup.nextOffset, null);
+    assert.equal((await reader.call("search_inventory", { setCode: "no-match" })).totalCopies, 0);
+    assert.equal((await other.call("summarize_inventory", { ...grouping, ownerPlayerId: ids[0] })).totalCopies, 0);
+    assert.equal((await other.call("summarize_inventory", { ...grouping, scope: "public", ownerPlayerId: ids[0] })).rows.length, 0);
+    await assert.rejects(old.call("summarize_inventory", grouping), /authorized/);
     const target = await db.inventoryItem.findFirstOrThrow({
       where: { currentOwnerId: ids[0], locationId: destination.id },
     });
@@ -266,6 +284,10 @@ export async function verifyMemberConnector(db: PrismaClient) {
       quantity: 1,
       expectedQuantity: 0,
     });
+    const deckQuery = { deckId: deck.id, includeCardDetails: true };
+    assert.equal((await reader.call("list_deck_cards", deckQuery)).rows[0].card.typeLine, "Land");
+    assert.equal((await reader.call("list_deck_cards", { deckId: deck.id })).rows[0].card, undefined);
+    assert.equal((await other.call("list_deck_cards", deckQuery)).rows.length, 0);
     await apply(owner, {
       kind: "commit_to_deck",
       inventoryItemId: added.inventoryItemId,
