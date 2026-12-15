@@ -12,7 +12,7 @@ async function validGrant(db: Db, grant: ScanConnectorGrant | null, scopes = "sc
   const user = await db.user.findUnique({where: {id: grant.userId}, include: {player: true}});
   const admin = isAdminUser(user);
   if (!user?.isActive || user.forcePasswordChange || (!user.player?.active && !admin) ||
-    connectorSecurityKey(user, admin) !== grant.securityKey || grant.scopes.includes("scans:all-users") && !admin)
+    connectorSecurityKey(user, admin) !== grant.securityKey || (grant.scopes.includes("scans:all-users") || grant.scopes.includes("admin:users:read")) && !admin)
     throw new ConnectorAuthorizationError(scopes);
   return {grant, user, actor: {userId: user.id, adminMode: grant.scopes.includes("scans:all-users")}};
 }
@@ -34,7 +34,7 @@ export async function connectorAccess(db: Db, token: string, required: string[] 
   return {...access, grant: {...access.grant, scopes: row.scopes}, actor: {...access.actor, adminMode: row.scopes.includes("scans:all-users")}};
 }
 export async function createConnectorAuthorization(db: PrismaClient, userId: string, params: URLSearchParams,
-  permission: {confirm: boolean; allUsers: boolean; adminMode: boolean; archiveWrite?: boolean}) {
+  permission: {confirm: boolean; allUsers: boolean; adminMode: boolean; archiveWrite?: boolean; userDirectory?: boolean}) {
   const request = connectorAuthorization(params);
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR SHARE`;
@@ -43,9 +43,11 @@ export async function createConnectorAuthorization(db: PrismaClient, userId: str
     if (!user?.isActive || user.forcePasswordChange || (!user.player?.active && !admin)) throw new ConnectorAuthorizationError();
     if (permission.allUsers && (!admin || !permission.adminMode || !request.scopes.includes("scans:all-users")))
       throw new ConnectorAuthorizationError("scans:read scans:all-users");
+    if (permission.userDirectory && (!admin || !permission.adminMode || !request.scopes.includes("admin:users:read")))
+      throw new ConnectorAuthorizationError("archive:read admin:users:read");
     if (permission.confirm && !request.scopes.includes("scans:confirm")) throw new ConnectorAuthorizationError("scans:read scans:confirm");
     if (permission.archiveWrite && !request.scopes.includes("archive:write")) throw new ConnectorAuthorizationError("archive:read archive:write");
-    const scopes = [...request.scopes.filter(scope => scope === "scans:read" || scope === "archive:read"), ...(permission.archiveWrite ? ["archive:write"] : []), ...(permission.confirm ? ["scans:confirm"] : []), ...(permission.allUsers ? ["scans:all-users"] : [])];
+    const scopes = [...request.scopes.filter(scope => scope === "scans:read" || scope === "archive:read"), ...(permission.archiveWrite ? ["archive:write"] : []), ...(permission.confirm ? ["scans:confirm"] : []), ...(permission.allUsers ? ["scans:all-users"] : []), ...(permission.userDirectory ? ["admin:users:read"] : [])];
     const grant = await tx.scanConnectorGrant.create({data: {userId, scopes, securityKey: connectorSecurityKey(user, admin),
       expiresAt: new Date(Date.now() + GRANT_SECONDS * 1000)}});
     const code = opaqueCredential();

@@ -1,5 +1,6 @@
 import {Prisma,type PrismaClient} from "@prisma/client";
 import sharp from "sharp";
+import {registerAdminDirectoryTool} from "./admin-connector-directory";
 import {registerArchiveTools} from "./archive-connector-tools";
 import {z} from "zod";
 import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -119,5 +120,6 @@ export function createScanConnectorServer(db:PrismaClient,token:string){
       {connector:{accessToken:token,scanTicket:input.scanTicket,referenceTicket:input.referenceTicket,reason:input.reason}}));
   }));
   registerArchiveTools(server, db, token);
+  registerAdminDirectoryTool(server, db, token);
   return server;
 }

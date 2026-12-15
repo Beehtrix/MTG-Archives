@@ -20,6 +20,7 @@ async function connect(
   userId: string,
   scope: string,
   write: boolean,
+  admin = { userDirectory: false, adminMode: false },
 ) {
   const verifier = randomUUID() + randomUUID();
   const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -37,7 +38,7 @@ async function connect(
     archiveWrite: write,
     confirm: false,
     allUsers: false,
-    adminMode: false,
+    ...admin,
   });
   const issued = await exchangeConnectorToken(
     db,
@@ -111,9 +112,41 @@ export async function verifyMemberConnector(db: PrismaClient) {
       reader = await member(ids[0], "archive:read archive:write");
     const owner = await member(ids[0], "archive:read archive:write", true),
       other = await member(ids[1], "archive:read archive:write", true);
+    const directoryScopes = "archive:read admin:users:read";
+    const checked = { adminMode: true, userDirectory: true };
+    const adminId = tag + "-admin";
+    await db.user.create({ data: {
+      id: adminId, username: adminId, displayName: adminId, role: "ADMIN", passwordHash: "fixture-only",
+    } });
+    try {
+      await assert.rejects(connect(db, ids[0], directoryScopes, false, checked));
+      await assert.rejects(connect(db, adminId, directoryScopes, false, { ...checked, adminMode: false }));
+      await assert.rejects(connect(db, adminId, "archive:read", false, checked));
+      const unchecked = await connect(db, adminId, directoryScopes, false);
+      connections.push(unchecked);
+      await assert.rejects(unchecked.call("list_admin_accounts"), /administrator/);
+      await assert.rejects(owner.call("list_admin_accounts"), /administrator/);
+      const directory = await connect(db, adminId, directoryScopes, false, checked);
+      connections.push(directory);
+      const first = await directory.call("list_admin_accounts", { search: tag, limit: 1 });
+      assert.equal(first.totalAccounts, 3);
+      assert.equal(first.rows.length, 1);
+      assert.deepEqual(Object.keys(first.rows[0]).sort(), ["id", "username", "displayName", "role", "isActive", "player"].sort());
+      const rest = await directory.call("list_admin_accounts", { search: tag, afterId: first.nextAfterId });
+      assert.equal(rest.rows.length, 2);
+      assert.equal(rest.nextAfterId, null);
+      assert.equal((await directory.call("list_admin_accounts", { search: tag, role: "ADMIN" })).rows[0].id, adminId);
+      await assert.rejects(directory.call("list_all_open_batches"));
+      await assert.rejects(directory.call("create_deck", { name: "Read-only account directory" }));
+      await db.user.update({ where: { id: adminId }, data: { role: "PLAYER" } });
+      await assert.rejects(directory.call("list_admin_accounts"), /administrator/);
+    } finally {
+      await db.user.deleteMany({ where: { id: adminId } });
+    }
     const discovery = await reader.client.listTools();
     for (const required of [
       "search_inventory",
+      "summarize_inventory",
       "get_printing_price",
       "preview_member_change",
       "confirm_member_change",
@@ -131,6 +164,8 @@ export async function verifyMemberConnector(db: PrismaClient) {
       (await owner.call("search_catalog", { name: tag })).rows[0].id,
       card.id,
     );
+    const catalog = await reader.call("search_catalog", { setCode: "TST", typeLine: "land", collectorNumber: "1" });
+    assert.ok(catalog.rows.some((printing: { id: string }) => printing.id === card.id));
     await owner.call("set_manual_wish", { cardId: card.id, quantity: 2 });
     assert.equal((await owner.call("list_manual_wishes")).rows[0].quantity, 2);
     assert.equal((await other.call("list_manual_wishes")).rows.length, 0);
@@ -193,6 +228,21 @@ export async function verifyMemberConnector(db: PrismaClient) {
     assert.equal(firstStack.totalCopies, 4);
     assert.equal(secondStack.nextAfterId, null);
     assert.notEqual(firstStack.rows[0].id, secondStack.rows[0].id);
+    const grouping = { groupBy: ["section", "printing"], setCode: "TST", typeLine: "land", limit: 1 };
+    const summary = await reader.call("summarize_inventory", grouping);
+    assert.equal(summary.totalCopies, 4);
+    assert.equal(summary.totalStacks, 2);
+    assert.equal(summary.rows[0].copies, 3);
+    assert.equal(summary.locations[0].id, ids[0]);
+    assert.equal(summary.printings[0].id, card.id);
+    const lastGroup = await reader.call("summarize_inventory", { ...grouping, offset: summary.nextOffset });
+    assert.equal(lastGroup.rows[0].copies, 1);
+    assert.equal(lastGroup.locations[0].id, destination.id);
+    assert.equal(lastGroup.nextOffset, null);
+    assert.equal((await reader.call("search_inventory", { setCode: "no-match" })).totalCopies, 0);
+    assert.equal((await other.call("summarize_inventory", { ...grouping, ownerPlayerId: ids[0] })).totalCopies, 0);
+    assert.equal((await other.call("summarize_inventory", { ...grouping, scope: "public", ownerPlayerId: ids[0] })).rows.length, 0);
+    await assert.rejects(old.call("summarize_inventory", grouping), /authorized/);
     const target = await db.inventoryItem.findFirstOrThrow({
       where: { currentOwnerId: ids[0], locationId: destination.id },
     });
@@ -266,6 +316,10 @@ export async function verifyMemberConnector(db: PrismaClient) {
       quantity: 1,
       expectedQuantity: 0,
     });
+    const deckQuery = { deckId: deck.id, includeCardDetails: true };
+    assert.equal((await reader.call("list_deck_cards", deckQuery)).rows[0].card.typeLine, "Land");
+    assert.equal((await reader.call("list_deck_cards", { deckId: deck.id })).rows[0].card, undefined);
+    assert.equal((await other.call("list_deck_cards", deckQuery)).rows.length, 0);
     const second = await owner.call("create_deck", { name: "Second deck" });
     const context = (deckId: string) => reader.call("get_deck_label_context", { deckId });
     await db.commanderBracketRuleSet.create({ data: {

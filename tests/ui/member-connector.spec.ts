@@ -58,9 +58,16 @@ for (const [label, width, allowWrite] of [
             url: baseURL!,
           },
         ]);
-        await context.route(redirect + "**", (route) =>
-          route.fulfill({ status: 200, body: "Local OAuth callback" }),
-        );
+        // Playwright routes the initial form POST, but a browser following its
+        // HTTP redirect can bypass a route on the external callback address.
+        // Submit the real request locally and capture what our server issued.
+        const grant = { status: 0, location: "" };
+        await page.route(baseURL + "/api/scan-connector/authorize", async route => {
+          const response = await route.fetch({ maxRedirects: 0 });
+          grant.status = response.status();
+          grant.location = response.headers().location ?? "";
+          await route.fulfill({ status: 200, contentType: "text/plain", body: "Local OAuth callback" });
+        });
         await page.setViewportSize({ width, height: 844 });
         await page.goto("/settings/connections/authorize?" + query);
         const write = page.getByRole("checkbox", {
@@ -77,8 +84,10 @@ for (const [label, width, allowWrite] of [
           ),
         ).toBe(true);
         await page.getByRole("button", { name: "Connect account" }).click();
-        await page.waitForURL(redirect + "**");
-        const callback = new URL(page.url());
+        await expect(page.getByText("Local OAuth callback", { exact: true })).toBeVisible();
+        expect(grant.status).toBe(303);
+        const callback = new URL(grant.location);
+        expect(callback.origin + callback.pathname).toBe(redirect);
         expect(callback.searchParams.get("state")).toBe(query.get("state"));
         const exchange = await page.request.post("/api/scan-connector/token", {
           form: {
@@ -144,3 +153,45 @@ for (const [label, width, allowWrite] of [
     },
   );
 }
+
+test("account directory consent requires Admin Mode and a separate checkbox", async ({ page, context, baseURL }) => {
+  test.skip(process.env.MTG_MEMBER_CONNECTOR_UI !== "1", "Requires disposable connector review");
+  test.setTimeout(120_000);
+  expect(baseURL).toBe("http://127.0.0.1:13665");
+  const database = new URL(process.env.DATABASE_URL!);
+  expect(database.hostname).toBe("127.0.0.1");
+  expect(["/acquisition_integrity", "/member_connector_review"]).toContain(database.pathname);
+  const db = new PrismaClient(), id = "admin-directory-ui-" + randomUUID();
+  try {
+    const user = await db.user.create({ data: { id, username: id, displayName: id, passwordHash: randomUUID(), role: "ADMIN" } });
+    await context.addCookies([{ name: "mtg_inventory_session", value: await createStoredSession(db, user), url: baseURL! }]);
+    const query = new URLSearchParams({
+      client_id: CONNECTOR_CLIENT_ID, redirect_uri: "https://chatgpt.com/connector_platform_oauth_redirect",
+      response_type: "code", resource: baseURL + "/api/scan-connector/mcp", scope: "archive:read admin:users:read",
+      state: randomUUID(), code_challenge_method: "S256", code_challenge: pkceChallenge(randomUUID() + randomUUID()),
+    });
+    await page.goto("/settings/connections/authorize?" + query);
+    const permission = page.getByRole("checkbox", { name: /administrator account directory/i });
+    await expect(permission).toBeDisabled();
+    await context.addCookies([{ name: "mtg_admin_mode", value: "1", url: baseURL! }]);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.reload();
+      await expect(permission).toBeEnabled();
+      await expect(permission).not.toBeChecked();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    await permission.check();
+    await page.route(baseURL + "/api/scan-connector/authorize", async route => {
+      const response = await route.fetch({ maxRedirects: 0 });
+      await route.fulfill({ status: 200, contentType: "text/plain", body: "Consent response " + response.status() });
+    });
+    await page.getByRole("button", { name: "Connect account" }).click();
+    await expect(page.getByText("Consent response 303", { exact: true })).toBeVisible();
+    await page.goto("/settings/connections");
+    await expect(page.getByText(/Read administrator account directory/)).toBeVisible();
+  } finally {
+    await db.user.deleteMany({ where: { id } });
+    await db.$disconnect();
+  }
+});

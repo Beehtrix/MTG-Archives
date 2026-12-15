@@ -14,12 +14,23 @@ Open **Settings → Connections** on the archive to find the server URL and clie
 | “Add these copies to my box.” | Create storage, add copies, move stock between locations or sections, or delete a selected stack. |
 | “How did our league score? Which rows failed in my import?” | Read games, standings, import status and row messages, check notifications and update workflow defaults. |
 
+## Questions across inventory, catalog and decks
+
+Ask which sections contain the most copies matching a set and card type, or how languages and finishes are distributed across those sections. ChatGPT can use `summarize_inventory` for totals over all matching stacks, then `search_inventory` with the same filters for the physical lots. A section is identified by its location and section label together. These counts describe recorded stock, including reserved copies. Availability for a move, deck commitment or trade is checked by its own workflow.
+
+For deck questions, `list_deck_cards` can include rules text, face data, mana costs, types and color identity for resolved printings. An unresolved row remains visible with its decklist name and quantity. `search_catalog` accepts set, type and Oracle ID filters and can find candidates without a name. Each tool returns a continuation when more results are available.
+
+The [plugin coverage tracker](https://github.com/sefaction/MTG-Archives/issues/1312) includes member workflows, explicitly authorized administrator workflows and verification in ChatGPT. Server tool discovery and the tools enabled in a particular ChatGPT workspace can differ. Workspace owners can check for tool changes in the plugin settings. [ChatGPT custom MCP server guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+
 ## Confirming changes
 
 For trade actions, partner wishlist activity, gifts, deck commitments and inventory deletion, ChatGPT shows the affected members, cards and quantities. Confirm in the following chat message. A preview expires after ten minutes. A change to the reviewed facts requires a new preview. Retrying a successful confirmation during that window returns its receipt. Claiming a physical exchange requires the member to say that the cards changed hands.
 
 The MCP client presents the summary and collects the chat reply. The server checks the grant, the permitted participant, the signed preview and current records before applying the change. **Settings → Connections → Revoke access** ends that connection.
 
+## Administrator account directory
+
+An administrator can ask which accounts are active or disabled, which have the administrator role, or which player is linked to an account. ChatGPT requests `archive:read` and `admin:users:read` for `list_admin_accounts`. Enable Admin Mode in the archive and check the directory permission on the consent page. Settings ? Connections shows the grant and its revocation control. The directory returns usernames, display names, roles, active status and linked players. Separate permissions govern personal archive changes and all-user scan review.
 ## Organizing a deck library
 
 ChatGPT can read an owned ordinary deck's assigned tags and bracket, current decklist revision, installed Commander bracket rules and matching Game Changers. Match results include quantities and deck sections so sideboard and maybeboard cards can be treated appropriately. Empty rules metadata or an unresolved printing calls for additional evidence. Use the full decklist and the owner's play intent when making a recommendation.
