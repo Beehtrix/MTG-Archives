@@ -60,11 +60,13 @@ export async function summarizeInventory(tx: Prisma.TransactionClient, input: z.
   // The same section label in two boxes represents two physical locations.
   if (fields.has("locationSection")) fields.add("locationId");
   const by = [...fields];
+  type GroupField = (typeof by)[number];
+  const tieBreakers: Partial<Record<GroupField, "asc">>[] = by.map(field => ({ [field]: "asc" }));
   const [totals, groups] = await Promise.all([
     tx.inventoryItem.aggregate({ where, _sum: { quantity: true }, _count: true }),
     tx.inventoryItem.groupBy({
       where, by, _sum: { quantity: true }, _count: { _all: true },
-      orderBy: [{ _sum: { quantity: "desc" } }, ...by.map(field => ({ [field]: "asc" as const }))],
+      orderBy: [{ _sum: { quantity: "desc" } }, ...tieBreakers],
       skip: input.offset, take: input.limit + 1,
     }),
   ]);
