@@ -1,3 +1,7 @@
+## Current - ChatGPT archive queries, December 15, 2026
+
+Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.
+
 ## Current - Production release blocked by connector consent fixture, December 14, 2026
 
 [Issue #1308](https://github.com/sefaction/MTG-Archives/issues/1308) tracks the failing desktop callback assertion in the main publisher. Branch `fix/release-consent-callback` from `fd8952a5` exercises the real authorization POST and checks the application's redirect locally. The PR records the fixture and exact-head CI. Publication and installation are verified separately on the approved Horoserve update.
