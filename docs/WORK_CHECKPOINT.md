@@ -1,3 +1,7 @@
+## Current - Decklist export in ChatGPT, December 16, 2026
+
+Branch `feature/member-deck-export` from `d91dd471` covers the existing text export workflow for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Members can download an owned or published deck, with ordinary lists also returned inline. The site download checks current visibility. The PR records formatter tests, hosted two-account visibility and large-list checks, and desktop and phone file comparisons. Source worktree only. Hosted validation supplies the review runtime while local Docker is offline. Next step after qualification is review.
+
 ## Current - Member price alert settings and digest continuity, December 16, 2026
 
 Branch `feature/member-price-alerts` from `d91dd471` covers [#1157](https://github.com/sefaction/MTG-Archives/issues/1157) and part of [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). The site and ChatGPT share validated price-alert settings, preserve the active window and digest progress on edits, and start a fresh window on re-enabling. The PR tracks pure tests, PostgreSQL grant and cursor assertions, desktop and phone form checks, and exact-head CI. Source worktree only. Hosted review supplies the database and browser while local Docker is offline. Next step after qualification is review.

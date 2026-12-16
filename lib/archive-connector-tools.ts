@@ -10,6 +10,8 @@ import {
   setLocalNotificationPreferences, setEmailNotificationPreferences, setWebhookNotificationPreferences,
 } from "./notification-preferences";
 import { priceAlertPatch, priceAlertView, savePriceAlerts } from "./pricing-alert-preferences";
+import { deckExportCardSelect, decklistFilename, formatDecklistText } from "./deck-export";
+import { connectorOrigin } from "./scan-connector-policy";
 import { deckLabelContext } from "./connector-deck-labels";
 import { inboxCutoff, markInboxReadBefore } from "./notifications";
 import { cardRequestCounts, listCardRequests, getCardRequestDetail, setCardRequestStatus, CARD_REQUEST_STATUS_ERRORS } from "./card-request-inbox";
@@ -639,6 +641,24 @@ export function registerArchiveTools(
         deckId: deck.id, name: deck.name, includeCommanders: input.includeCommanders,
         curve: { ...curve, buckets: buckets.map(({ cards: _cards, ...bucket }) => bucket) },
         production: { ...production, colors: colors.map(({ spells: _spells, lands: _lands, ...color }) => color) },
+      };
+    }),
+  );
+  server.registerTool(
+    "export_decklist",
+    { ...tool("Export an owned or published deck in the site's importable text format, including sections and known printings. The download always contains the complete deck. For large exports, share the download link."), inputSchema: { deckId: id } },
+    ({ deckId }) => run(false, async (tx, user) => {
+      const inlineRowLimit = 500;
+      const deck = await tx.deck.findFirst({
+        where: { id: deckId, OR: [{ ownerUserId: user.id }, publicDeckWhere()] },
+        select: { name: true, cards: { where: { quantity: { gt: 0 } }, select: deckExportCardSelect, take: inlineRowLimit + 1 } },
+      });
+      if (!deck) throw new MemberInputError("This deck is unavailable.");
+      const text = deck.cards.length <= inlineRowLimit ? formatDecklistText(deck.cards) : null;
+      return {
+        filename: decklistFilename(deck.name),
+        downloadUrl: connectorOrigin() + "/api/decks/" + encodeURIComponent(deckId) + "/export",
+        text: text !== null && Buffer.byteLength(text, "utf8") <= 24_000 ? text : null,
       };
     }),
   );

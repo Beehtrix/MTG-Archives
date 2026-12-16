@@ -125,6 +125,16 @@ for (const [label, width, allowWrite] of [
           JSON.parse((await call("search_inventory")).content[0].text)
             .totalCopies,
         ).toBe(0);
+        const exportDeck = await db.deck.create({ data: {
+          name: "Review list", ownerUserId: id, visibility: "PRIVATE",
+          cards: { create: { section: "SIDEBOARD", quantity: 2, cardName: "Unresolved fixture" } },
+        } });
+        const deckFile = JSON.parse((await call("export_decklist", { deckId: exportDeck.id })).content[0].text);
+        const download = await page.request.get(deckFile.downloadUrl);
+        expect(download.ok()).toBe(true);
+        expect(await download.text()).toBe(deckFile.text);
+        expect(deckFile.text).toBe("Sideboard\n2 Unresolved fixture\n");
+        expect(download.headers()["content-disposition"]).toContain(deckFile.filename);
         const edit = await call("create_location", { name: "Review box" });
         if (allowWrite)
           expect(JSON.parse(edit.content[0].text).name).toBe("Review box");

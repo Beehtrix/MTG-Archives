@@ -575,6 +575,24 @@ export async function verifyMemberConnector(db: PrismaClient) {
     assert.equal((await sharedNeeds()).totalMatches, 1);
     await db.deck.update({ where: { id: deck.id }, data: { visibility: "PRIVATE" } });
     assert.equal((await sharedNeeds()).totalMatches, 0);
+    const exportList = (who: typeof reader) => who.call("export_decklist", { deckId: deck.id });
+    const downloaded = await exportList(reader);
+    assert.equal(downloaded.filename, "Fixture-deck-decklist.txt");
+    assert.equal(downloaded.text, "Mainboard\n1 " + tag + " (TST) 1\n");
+    assert.equal(new URL(downloaded.downloadUrl).pathname, "/api/decks/" + deck.id + "/export");
+    await assert.rejects(exportList(old), /authorized/);
+    await assert.rejects(exportList(other), /unavailable/);
+    await db.deck.update({ where: { id: deck.id }, data: { visibility: "PUBLIC" } });
+    assert.deepEqual(await exportList(other), downloaded);
+    await db.deck.update({ where: { id: deck.id }, data: { visibility: "PRIVATE" } });
+    await assert.rejects(exportList(other), /unavailable/);
+    const bigList = await db.deck.create({ data: { ownerUserId: ids[0], name: "Large fixture list" } });
+    await db.deckCard.createMany({ data: Array.from({ length: 501 }, (_, index) => ({
+      deckId: bigList.id, cardName: "unresolved " + index, quantity: 1, section: "MAINBOARD" as const,
+    })) });
+    const large = await reader.call("export_decklist", { deckId: bigList.id });
+    assert.equal(large.text, null);
+    assert.equal(new URL(large.downloadUrl).pathname, "/api/decks/" + bigList.id + "/export");
     const second = await owner.call("create_deck", { name: "Second deck" });
     const context = (deckId: string) => reader.call("get_deck_label_context", { deckId });
     await db.commanderBracketRuleSet.create({ data: {
