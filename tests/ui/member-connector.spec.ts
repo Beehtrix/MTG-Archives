@@ -1,3 +1,4 @@
+import { seedMemberPriceDigest } from "../../scripts/ci/member-price-digest-fixture";
 import { test, expect } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
@@ -135,6 +136,15 @@ for (const [label, width, allowWrite] of [
         expect(await download.text()).toBe(deckFile.text);
         expect(deckFile.text).toBe("Sideboard\n2 Unresolved fixture\n");
         expect(download.headers()["content-disposition"]).toContain(deckFile.filename);
+        const digestDay = "2026-09-21";
+        await seedMemberPriceDigest(db, id, digestDay, "Annotated fixture card");
+        const digestResult = JSON.parse((await call("get_price_digest", { observedDate: digestDay })).content[0].text);
+        const correctionResult = JSON.parse((await call("get_price_digest", { observedDate: digestDay, section: "retractions" })).content[0].text);
+        await page.goto("/pricing/digest/" + digestDay);
+        await expect(page.getByRole("heading", { name: digestResult.title })).toBeVisible();
+        await expect(page.getByRole("region", { name: "Pricing digest movements" })).toContainText(digestResult.rows[0].cardName);
+        await expect(page.getByRole("region", { name: "Corrected Pricing alerts" })).toContainText(correctionResult.rows[0].cardName);
+        await expect(page.getByText("Showing the 2 largest impacts of 3 movements.")).toBeVisible();
         const edit = await call("create_location", { name: "Review box" });
         if (allowWrite)
           expect(JSON.parse(edit.content[0].text).name).toBe("Review box");

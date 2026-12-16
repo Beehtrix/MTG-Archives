@@ -1,3 +1,7 @@
+## Current - Historical member price digest reads, December 16, 2026
+
+Branch `feature/member-price-digests` from `d91dd471` gives [#1312](https://github.com/sefaction/MTG-Archives/issues/1312) recipient-scoped digest discovery and paged captured moves and corrections. The dated page and connector share the snapshot reader. The PR records hosted two-recipient database checks and desktop and phone parity, including truncated and catch-up digests. Source only on the laptop while Docker is offline. Next step after exact-head checks is review.
+
 ## Current - Decklist export in ChatGPT, December 16, 2026
 
 Branch `feature/member-deck-export` from `d91dd471` covers the existing text export workflow for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Members can download an owned or published deck, with ordinary lists also returned inline. The site download checks current visibility. The PR records formatter tests, hosted two-account visibility and large-list checks, and desktop and phone file comparisons. Source worktree only. Hosted validation supplies the review runtime while local Docker is offline. Next step after qualification is review.

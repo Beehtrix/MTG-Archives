@@ -31,7 +31,11 @@ The [plugin coverage tracker](https://github.com/sefaction/MTG-Archives/issues/1
 
 ## Personal Bulk Cleanup
 
-Ask which excess copies you can pull from the fewest sections or which high-numbered boxes to empty first. ChatGPT can page through the same cleanup plan as the site, exclude locations or sections, and read excess scans from your own batch in physical order. A write-enabled connection can change how many copies to keep and whether deck copies count. Use the site to record the physical move, removal or handoff.
+Ask which excess copies you can pull from the fewest sections or which high-numbered boxes to empty first. ChatGPT can page through the same cleanup plan as the site, exclude locations or sections, and read excess scans from your own batch in physical order. A write-enabled connection can change how many copies to keep and whether deck copies count. After pulling the cards, use the recording workflow below.
+
+## Reading past price alerts
+
+Ask which owned printings contributed the largest changes to a daily price digest, how many copies were counted, or which earlier alerts were corrected. ChatGPT can find your dated digests and page through their stored movements and retractions. Each record reports the provider, finish, currency and time of capture. If a digest retained only its largest movements, the remaining individual movements cannot be reconstructed from that digest. Catch-up digests use the quantities owned when the worker generated them.
 
 ## Confirming changes
 
