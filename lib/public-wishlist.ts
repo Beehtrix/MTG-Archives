@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { publicDeckWhere } from "./decks";
 import { isBasicLandCard } from "./card-types";
 import { matchesDeckCardPrinting } from "./deck-commitments";
 
@@ -74,7 +75,7 @@ export async function readPublicWishlistReferences(tx: Prisma.TransactionClient,
     }
     if (categories.includes("decks")) {
       const decks = await tx.deck.findMany({
-        where: { ownerUserId: owner.id, commanderLeagueDeck: null },
+        where: { ...publicDeckWhere(), ownerUserId: owner.id, commanderLeagueDeck: null },
         select: { id: true, cards: { select: {
           cardId: true, oracleId: true, cardName: true, quantity: true,
           card: { select: { ...cardSelect, typeLine: true } },

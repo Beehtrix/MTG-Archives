@@ -1,3 +1,7 @@
+## Current - Public Wishlist deck visibility, December 16, 2026
+
+Branch `fix/public-wishlist-deck-visibility` from `d91dd471` covers [#1193](https://github.com/sefaction/MTG-Archives/issues/1193). Brian chose public decks only. The public Wishlist reader applies the existing effective visibility rule before computing needs. The PR records shared reader, suggestion and connector coverage.
+
 ## Current - ChatGPT deck rename parity, December 16, 2026
 
 Branch `fix/plugin-deck-location-name` from `d91dd471` addresses [#1198](https://github.com/sefaction/MTG-Archives/issues/1198). Connector and site deck edits synchronize existing storage names inside the owner-locked transaction. The PR records the MCP regression and CI.

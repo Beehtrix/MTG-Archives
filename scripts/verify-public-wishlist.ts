@@ -51,7 +51,7 @@ async function seed() {
     { id: prefix + "manual-wish", ownerUserId: owner, cardId: cardId("manual"), quantity: 3, desiredFinish: "FOIL", notes: "PRIVATE-WISH-NOTE", desiredCondition: "PRIVATE-CONDITION", desiredLanguage: "PRIVATE-LANGUAGE" },
     { id: prefix + "foreign-wish", ownerUserId: peer, cardId: cardId("foreign"), quantity: 99, notes: "FOREIGN-NOTE" },
   ] });
-  for (const suffix of ["deck", "league"]) await db.deck.create({ data: {
+  for (const suffix of ["deck", "league"]) await db.deck.create({ data: { visibility: "PUBLIC",
     id: prefix + suffix, ownerUserId: owner, name: "PRIVATE-DECK-NAME-" + suffix,
     cards: { create: [{ cardId: cardId(suffix), oracleId: cardId(suffix), cardName: suffix, quantity: 3, notes: "PRIVATE-DECK-NOTE" },
       { cardId: cardId("basic"), cardName: "Plains", quantity: 20 }] },
