@@ -238,6 +238,7 @@ export async function verifyMemberConnector(db: PrismaClient) {
       "search_inventory",
       "summarize_inventory",
       "get_printing_price",
+      "analyze_deck_mana",
       "preview_member_change",
       "confirm_member_change",
       "list_open_batches",
@@ -452,6 +453,46 @@ export async function verifyMemberConnector(db: PrismaClient) {
       quantity: 1,
       expectedQuantity: 0,
     });
+    const manaDeck = await owner.call("create_deck", { name: "Mana evidence" });
+    const land = await db.card.create({ data: {
+      scryfallId: randomUUID(), oracleId: randomUUID(), name: tag + " land",
+      setCode: "tst", collectorNumber: "101", rarity: "common", typeLine: "Land", manaValue: 0, producedMana: ["U"],
+    } });
+    const spell = await db.card.create({ data: {
+      scryfallId: randomUUID(), oracleId: randomUUID(), name: tag + " spell",
+      setCode: "tst", collectorNumber: "102", rarity: "common", typeLine: "Creature", manaValue: 3, manaCost: "{1}{U}{U}",
+    } });
+    await db.deckCard.createMany({ data: [
+      { deckId: manaDeck.id, cardId: land.id, cardName: land.name, section: "MAINBOARD", quantity: 5 },
+      { deckId: manaDeck.id, cardId: spell.id, cardName: spell.name, section: "COMMANDER", quantity: 1, isCommander: true },
+      { deckId: manaDeck.id, cardName: tag + " unlinked", section: "MAINBOARD", quantity: 2 },
+      { deckId: manaDeck.id, cardName: tag + " side", section: "SIDEBOARD", quantity: 20 },
+    ] });
+    const mana = await reader.call("analyze_deck_mana", { deckId: manaDeck.id });
+    assert.equal(mana.curve.includedQuantity, 8);
+    assert.equal(mana.curve.unresolvedQuantity, 2);
+    assert.equal(mana.curve.averageWithoutLands, 3);
+    assert.equal(mana.curve.buckets[3].permanentQuantity, 1);
+    const blue = mana.production.colors.find((color: { color: string }) => color.color === "U");
+    assert.equal(blue.sourceCount, 5);
+    assert.equal(blue.fixedDemand, 2);
+    assert.equal(blue.spells, undefined);
+    assert.equal((await reader.call("analyze_deck_mana", { deckId: manaDeck.id, includeCommanders: false })).curve.spellQuantity, 0);
+    await assert.rejects(other.call("analyze_deck_mana", { deckId: manaDeck.id }), /unavailable/);
+    await assert.rejects(old.call("analyze_deck_mana", { deckId: manaDeck.id }), /authorized/);
+    await db.deck.update({ where: { id: manaDeck.id }, data: { visibility: "PUBLIC" } });
+    assert.deepEqual(await other.call("analyze_deck_mana", { deckId: manaDeck.id }), mana);
+    const evidence = await other.call("list_deck_cards", { deckId: manaDeck.id, cardName: land.name, includeCardDetails: true });
+    assert.deepEqual(evidence.rows[0].card.producedMana, ["U"]);
+    await db.deck.update({ where: { id: manaDeck.id }, data: { visibility: "INHERIT" } });
+    const previousDefaults = await db.user.findUniqueOrThrow({ where: { id: ids[0] }, select: { deckDefaultVisibility: true } });
+    await db.user.update({ where: { id: ids[0] }, data: { deckDefaultVisibility: "PRIVATE" } });
+    await assert.rejects(other.call("analyze_deck_mana", { deckId: manaDeck.id }), /unavailable/);
+    await db.user.update({ where: { id: ids[0] }, data: { deckDefaultVisibility: "PUBLIC" } });
+    assert.deepEqual(await other.call("analyze_deck_mana", { deckId: manaDeck.id }), mana);
+    await db.user.update({ where: { id: ids[0] }, data: { isActive: false } });
+    await assert.rejects(other.call("analyze_deck_mana", { deckId: manaDeck.id }), /unavailable/);
+    await db.user.update({ where: { id: ids[0] }, data: { isActive: true, deckDefaultVisibility: previousDefaults.deckDefaultVisibility } });
     const deckQuery = { deckId: deck.id, includeCardDetails: true };
     assert.equal((await reader.call("list_deck_cards", deckQuery)).rows[0].card.typeLine, "Land");
     assert.equal((await reader.call("list_deck_cards", { deckId: deck.id })).rows[0].card, undefined);
@@ -645,6 +686,7 @@ export async function verifyMemberConnector(db: PrismaClient) {
     });
     await db.user.deleteMany({ where: { id: { in: ids } } });
     await db.player.deleteMany({ where: { id: { in: ids } } });
+    await db.card.deleteMany({ where: { name: { in: [tag + " land", tag + " spell"] } } });
     await db.card.delete({ where: { id: card.id } });
   }
 }

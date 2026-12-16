@@ -6,6 +6,7 @@ Open **Settings → Connections** on the archive to find the server URL and clie
 | --- | --- |
 | “Where are all my Lightning Bolts? Which boxes have room?” | Search exact names or printings, count matching copies across pages, show owners, locations and sections, and check capacity after pending scans using your scan or move defaults. |
 | “What is my collection worth? What about this foil?” | Estimate collection, location or card value using your pricing provider. Collection totals show copies without a usable USD price. |
+| Does my mana base support the spells in this deck? | Analyze the same mana curve and land-source counts shown on Deck analysis, with or without commanders. Inspect individual printings to trace the totals and identify missing catalog data. |
 | “Which copies should I pull for this deck?” | Read deck plans, plan a card hunt, create a private deck, add a printing and commit physical copies. |
 | “What do I still need from this set or deck?” | Calculate deck needs, browse manual wishes and public wishlists, find missing set targets, and update your own wishes. |
 | “Which sets do I already have cards from?” | Browse the owned Collector set directory with counts of English copies and distinct printings, then check completion for a chosen set. |

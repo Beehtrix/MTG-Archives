@@ -20,7 +20,9 @@ const playtest = readFileSync("components/PlaytestSandbox.tsx", "utf8");
 const playtestReducer = readFileSync("lib/playtest.ts", "utf8");
 
 test("deck snapshot applies existing visibility policy and selects presentation-safe data", () => {
-  assert.match(snapshotSource, /canViewDeck\(user, deck, adminModeEnabled\)/);
+  assert.match(snapshotSource, /ownerUserId: user.id/);
+  assert.match(snapshotSource, /publicDeckWhere\(\)/);
+  assert.match(snapshotSource, /\.\.\.visibilityFilter/);
   assert.match(snapshotSource, /loadVisibleDeckSnapshot/);
   assert.match(snapshotSource, /isActive: true/);
   assert.doesNotMatch(snapshotSource, /publicProfileEnabled/);

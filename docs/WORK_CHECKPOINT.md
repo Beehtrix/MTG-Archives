@@ -1,3 +1,7 @@
+## Current - Deck mana analysis in ChatGPT, December 16, 2026
+
+Branch `feature/member-deck-mana` from `d91dd471` adds complete-deck curve and land-source analysis under the archive read grant for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). It shares the site snapshot, visibility rules and calculation functions. The PR records exact-head checks, database evidence and any remaining client acceptance. The sole laptop worker owns this source branch and has no local runtime reservation.
+
 ## Current - Physical section order for pull lists, December 16, 2026
 
 The sole laptop worker owns `fix/pull-storage-order` from `d91dd471` for [#1176](https://github.com/sefaction/MTG-Archives/issues/1176). Card Hunt and Bulk Cleanup use location-specific layout positions on site and in the shared planners. Clustered cleanup retains its pull-count priority. Local comparison tests and the hosted desktop and phone database fixture qualify ordering, including unconfigured section names. Exact-head results and review status are recorded in the PR. No shared local runtime is held.
