@@ -1072,7 +1072,7 @@ export function registerArchiveTools(
     },
     ({ requestId }) => run(false, async (tx, user) => {
       const request = await getCardRequestDetail(tx, user, requestId);
-      if (!request) throw new Error(CARD_REQUEST_STATUS_ERRORS.missing);
+      if (!request) throw new MemberInputError(CARD_REQUEST_STATUS_ERRORS.missing);
       return request;
     }),
   );
@@ -1084,7 +1084,7 @@ export function registerArchiveTools(
     },
     ({ requestId, expectedStatus, status }) => run(true, async (tx, user) => {
       const result = await setCardRequestStatus(tx, user.id, requestId, status, new Date(), expectedStatus);
-      if (!result.ok) throw new Error(CARD_REQUEST_STATUS_ERRORS[result.code]);
+      if (!result.ok) throw new MemberInputError(CARD_REQUEST_STATUS_ERRORS[result.code]);
       return result;
     }),
   );
