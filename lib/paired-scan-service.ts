@@ -183,6 +183,16 @@ export async function readPairedScanBatch(
     const imageCounts = new Map<string, number>();
     for (const source of repairSources)
       imageCounts.set(source.slotId, (imageCounts.get(source.slotId) ?? 0) + 1);
+    // The toolbar can jump to the first matching physical item even when it is
+    // outside the twelve entries loaded for review.
+    const firstPage = { pending: -1, confirmed: -1, added: -1, ignored: -1 };
+    let ignored = 0;
+    for (const [index, slot] of repair.entries()) {
+      const c = candidateBySlot.get(slot.id);
+      const status = c?.receipt ? "added" : c?.ignored ? "ignored" : c?.review ? "confirmed" : "pending";
+      if (firstPage[status] === -1) firstPage[status] = index;
+      if (status === "ignored") ignored++;
+    }
     return {
       id: row.id,
       profile: row.scanProfile as "TOKEN" | "ART",
@@ -194,6 +204,8 @@ export async function readPairedScanBatch(
       page: at,
       confirmed,
       committed,
+      firstPage,
+      ignored,
       defaults: row.reviewDefaults,
       scanner,
       repairSources,

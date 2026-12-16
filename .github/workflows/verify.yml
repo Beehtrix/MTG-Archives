@@ -16,7 +16,7 @@ jobs:
   paired-scans:
     name: Paired token and art-card integrity
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -44,6 +44,20 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/verify-paired-scans.ts --run
+      - name: Verify paired scan controls on desktop and phone
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/paired_scan_review?schema=public
+          UPLOADS_DATA_PATH: ${{ runner.temp }}/paired-review-uploads
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:13665
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          PGPASSWORD=ci createdb -U ci -h 127.0.0.1 paired_scan_review
+          npx prisma migrate deploy
+          npx tsx scripts/verify-paired-scans.ts --seed-browser
+          export MTG_PAIRED_REVIEW_FIXTURE="$(cat "$UPLOADS_DATA_PATH/browser-fixture.json")"
+          npx playwright install chromium
+          npx playwright test tests/ui/paired-scans.spec.ts
+
   backup-correction-drill:
     name: Backup correction lifecycle and real recovery drill
     # Use a runner that packages the PostgreSQL 16 tools for these archive jobs.

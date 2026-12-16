@@ -14,7 +14,7 @@ const format = (count: number) => count.toLocaleString("en-US");
 
 /** Where the batch is, the one recommended next action, and counts that
  * filter the saved cards. Rendered in the sticky scan toolbar. */
-export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, onNext, onFilter, pages, nextHref, scanner, excess = null, onBulk, onInventory }: {
+export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, onNext, onFilter, pages, nextHref, scanner, excess = null, onBulk, onInventory, waitingFilter }: {
   stage: AcquisitionBatchStage;
   paused: boolean;
   next: AcquisitionNextStep;
@@ -29,6 +29,7 @@ export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, 
   excess?: number | null;
   onBulk?: () => void;
   onInventory?: () => void;
+  waitingFilter?: { active: boolean; select: () => void };
 }) {
   const current = stages.findIndex(item => item.key === stage);
   const stageLabel = (key: AcquisitionBatchStage, label: string) =>
@@ -70,10 +71,11 @@ export function AcquisitionBatchProgress({ stage, paused, next, counts, filter, 
     <div role="group" aria-label="Card counts" data-testid="scan-review-summary"
       data-awaiting={counts.toReview + counts.waiting} className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
       {chips.filter(chip => !chip.hideZero || chip.count > 0).map(chip => {
-        const active = filter === chip.filter && (chip.filter !== "awaiting" || chip.label === "to review");
+        const waiting = chip.label === "waiting on batch" && waitingFilter;
+        const active = waiting ? waiting.active : filter === chip.filter && (chip.filter !== "awaiting" || chip.label === "to review");
         return <button key={chip.label} type="button" aria-pressed={active}
           className={button + " inline-flex items-center gap-1.5 px-2 py-1 text-xs " + (active ? "border-[var(--app-accent)] bg-[var(--app-accent-soft)]" : "")}
-          onClick={() => onFilter(active ? "all" : chip.filter)}>
+          onClick={waiting ? waiting.select : () => onFilter(active ? "all" : chip.filter)}>
           <span aria-hidden="true" className={"h-2 w-2 rounded-sm " + chip.tone} />
           {format(chip.count)} {chip.label}
         </button>;

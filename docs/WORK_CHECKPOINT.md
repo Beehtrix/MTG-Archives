@@ -1,3 +1,7 @@
+## Current - Paired scan review parity, December 16, 2026
+
+Branch `feature/paired-scan-parity` from `d91dd471` covers [#1299](https://github.com/sefaction/MTG-Archives/issues/1299). Paired batches share the progress strip and inventory requirements and retain their own Pairing controls. The PR tracks desktop and phone verification. The dedicated browser fixture uses synthetic scan data.
+
 ## Current - ChatGPT Bulk Cleanup plans and settings, December 16, 2026
 
 Branch `feature/plugin-bulk-plans` from `d91dd471` covers personal pull plans and settings under [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). The PR records the shared service checks, database fixture and remaining physical action coverage. Workspace discovery exposes 47 tools before this change. Review and deployment are separate.

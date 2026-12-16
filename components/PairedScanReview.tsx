@@ -8,6 +8,10 @@ import type { PairedDecision } from "@/lib/paired-scan-policy";
 import type { acquisitionProgressDto } from "@/lib/acquisition-api";
 import type { StorageLocation } from "@/lib/storage-sections";
 import type { AcquisitionOpenerChoice } from "@/lib/acquisition-review";
+import { ActionRequirements, actionRequirementsReady, type ActionRequirement } from "./ActionRequirements";
+import { AcquisitionBatchProgress } from "./AcquisitionBatchProgress";
+import { acquisitionBatchProgress, type AcquisitionNextStep } from "@/lib/acquisition-batch-progress";
+import type { AcquisitionReviewFilter } from "@/lib/acquisition-review-display";
 import { ScanToolbar, ScanGroup, ScanCardWorkspace } from "./ScanToolbar";
 import { AcquisitionCommitControls } from "./AcquisitionCommitControls";
 import { useVisiblePolling } from "./useVisiblePolling";
@@ -36,7 +40,7 @@ type State = Awaited<ReturnType<typeof readPairedScanBatch>>;
 type Choice = ReturnType<typeof pairedCatalogChoices>[number];
 type Progress = ReturnType<typeof acquisitionProgressDto>;
 type CheckedReview = { body: object; draftKey: string };
-function matchesEntry(entry: State["entries"][number], filter: string) {
+function matchesEntry(entry: State["entries"][number], filter: string, settled: boolean) {
   return filter === "ignored"
     ? entry.ignored
     : filter === "added"
@@ -44,7 +48,8 @@ function matchesEntry(entry: State["entries"][number], filter: string) {
       : !entry.ignored &&
         !entry.committed &&
         (filter === "confirmed"
-          ? entry.confirmed
+          ? entry.confirmed && settled
+          : filter === "waiting" ? entry.confirmed && !settled
           : filter === "pending"
             ? !entry.confirmed
             : true);
@@ -116,6 +121,7 @@ export function PairedScanReview({
     [selection, setSelection] = useState<string[]>([]),
     [preview, setPreview] = useState<{ id: number; all: boolean }>(),
     [clearNonce, setClearNonce] = useState(0);
+  const [excessPlan, setExcessPlan] = useState<{ total: number; ids: string[] } | null>(null);
   const [imageHeight, setImageHeight] = useState(280);
   const [tools, setTools] = useState<string | null>(null);
   const [toolbarCard, setToolbarCard] = useState<string | null>(null);
@@ -237,7 +243,7 @@ export function PairedScanReview({
   );
   const refresh = useVisiblePolling(load, 4000);
   const matchingEntries = (state?.entries ?? []).filter((entry) =>
-    matchesEntry(entry, filter),
+    matchesEntry(entry, filter, !!state?.scanner?.reconciliation),
   );
   const previousEntry = [...matchingEntries]
     .reverse()
@@ -314,6 +320,56 @@ export function PairedScanReview({
     scanner = state.scanner,
     settled = !!scanner?.reconciliation,
     feeding = scanner && ["QUEUED", "STARTED"].includes(scanner.status);
+  const counts = {
+    toReview: state.total - state.confirmed - state.committed - state.ignored,
+    waiting: settled ? 0 : state.confirmed,
+    ready: settled ? state.confirmed : 0,
+    added: state.committed,
+    ignored: state.ignored,
+    countUncertain: 0,
+  };
+  function showFilter(value: string) {
+    setFilter(value);
+    const key = value === "waiting" ? "confirmed" : value;
+    if (key in state!.firstPage) {
+      const target = state!.firstPage[key as keyof State["firstPage"]];
+      if (target >= 0) goToEntry(target);
+    }
+  }
+  const progressFilter: AcquisitionReviewFilter = filter === "pending" ? "awaiting"
+    : filter === "confirmed" ? "ready" : filter === "added" || filter === "ignored" ? filter : "all";
+  const excess = bulkCleanupEnabled ? excessPlan?.total ?? 0 : 0;
+  const steps = acquisitionBatchProgress({ phase: "REVIEW", scanner: true, counts, excess });
+  if (!settled) {
+    steps.stage = "capture";
+    steps.next = { kind: "capture", label: feeding ? "Show scanner status" : "Settle interrupted capture",
+      detail: "Paired reviews can be saved after the helper finishes and the transport is clear." };
+  } else if (state.unresolvedImages) {
+    steps.stage = "review";
+    steps.next = { kind: "review", label: "Review pairing", detail: "Match the missing sides against the physical cards in Pairing." };
+  }
+  function followStep(next: AcquisitionNextStep) {
+    if (next.kind === "review") {
+      if (state!.unresolvedImages) setTools("Pairing");
+      else { showFilter("pending"); setTools("Review"); }
+    } else if (next.kind === "bulk") setTools("Send to bulk");
+    else if (next.kind === "capture") setTools("Capture");
+    else setTools("Inventory");
+  }
+  const requirements: ActionRequirement[] = [
+    { key: "capture", state: settled ? "done" : "blocked", label: "Finish and settle capture",
+      fix: settled ? undefined : { label: "Open capture", onClick: () => setTools("Capture") } },
+    { key: "confirmed", state: state.confirmed ? "done" : "blocked", label: "Confirm a paired item",
+      fix: state.confirmed ? undefined : { label: "Open review", onClick: () => {
+        setFilter("pending");
+        if (state.firstPage.pending >= 0) setPage(state.firstPage.pending);
+        setTools("Review");
+      } } },
+    { key: "drafts", state: storageReady ? "done" : "blocked", label: "Make saved drafts available",
+      detail: storageReady ? undefined : "Allow browser storage for this site, then reload to check saved drafts." },
+    { key: "request", state: pending ? "blocked" : busy ? "waiting" : "done", label: "Finish the current request",
+      detail: pending ? "Use Retry saved request in the toolbar." : undefined },
+  ];
   return (
     <div
       className="scan-workspace space-y-4 min-w-0"
@@ -343,7 +399,13 @@ export function PairedScanReview({
           . Each confirmed pair counts as one physical copy.
         </p>
         <p className="text-sm font-medium">Batch defaults: {progress.defaults.finish.toLowerCase()} · {progress.defaults.condition ?? "condition unset"}</p>
-      <ScanToolbar active={tools} onChange={setTools} footer={pending && (
+      <ScanToolbar active={tools} onChange={setTools} footer={<>
+        <AcquisitionBatchProgress {...steps} counts={counts} filter={progressFilter}
+          waitingFilter={{ active: filter === "waiting", select: () => showFilter(filter === "waiting" ? "all" : "waiting") }}
+          pages={1} scanner nextHref={`/imports/scan?input=scanner${scanner ? "&continue=" + scanner.id : ""}#new-scan-batch`}
+          onNext={followStep} onFilter={value => showFilter(value === "awaiting" ? "pending" : value === "ready" ? "confirmed" : value)}
+          excess={excess} onBulk={() => setTools("Send to bulk")} onInventory={() => setTools("Inventory")} />
+        {pending && (
         <div className={panel + " space-y-2"}>
           <p role="alert">
             A saved request is awaiting acknowledgement. Retry it before making
@@ -371,7 +433,7 @@ export function PairedScanReview({
             </button>
           )}
         </div>
-      )}>
+      )}</>}>
         <ScanGroup label="Capture">
           <section id="scan-capture" tabIndex={-1} className={panel} aria-label="Capture controls">
             <h3 className="font-semibold">Capture controls</h3>
@@ -428,24 +490,6 @@ export function PairedScanReview({
           </section>
           {connection}
         </ScanGroup>
-        <ScanGroup label="Batch">
-          <a
-            className={button}
-            href={`/imports/batches?q=${state.batchNumber}&view=all`}
-          >
-            Manage batch
-          </a>
-          <div id="scan-defaults" tabIndex={-1}>
-            <AcquisitionBatchDefaults
-              key={batchId}
-              batchId={batchId}
-              defaults={progress.defaults}
-              revision={progress.defaultsRevision}
-              openerChoices={openerChoices}
-              refresh={() => void refresh()}
-            />
-          </div>
-        </ScanGroup>
         <ScanGroup label="Review">
           <nav
             className="flex flex-wrap gap-3 items-center"
@@ -482,16 +526,11 @@ export function PairedScanReview({
             <select
               className={input}
               value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value);
-                const first = state.entries.find((entry) =>
-                  matchesEntry(entry, e.target.value),
-                );
-                if (first) setPage(first.page);
-              }}
+              onChange={(e) => showFilter(e.target.value)}
             >
               <option value="all">Active cards</option>
               <option value="pending">Pending</option>
+              {!settled && <option value="waiting">Waiting on capture</option>}
               <option value="confirmed">Ready to preview</option>
               <option value="added">Added to Inventory</option>
               <option value="ignored">Ignored</option>
@@ -524,8 +563,7 @@ export function PairedScanReview({
             {toolbarCard === state.item.slotId ? "Close" : "Open"} card {state.page + 1} controls
           </button>}
           <div ref={setEditorHost} tabIndex={-1} />
-        </ScanGroup>
-        <ScanGroup label="View">
+
           <div className="scan-toolbar-options">
             <div
               role="group"
@@ -612,8 +650,7 @@ export function PairedScanReview({
               </button>
             </label>
           </div>
-        </ScanGroup>
-        <ScanGroup label="Bulk actions">
+
           <button
             className={primary}
             disabled={
@@ -641,7 +678,10 @@ export function PairedScanReview({
             Check both scans and the printing for each item. This saves the
             checked reviews; add confirmed items to Inventory when ready.
           </p>
+        </ScanGroup>
+        {bulkCleanupEnabled && <ScanGroup label="Send to bulk">
           <BulkCleanup
+            onPlan={setExcessPlan}
             actorId={userId}
             enabled={bulkCleanupEnabled}
             batchId={batchId}
@@ -660,7 +700,7 @@ export function PairedScanReview({
               }
             }}
           />
-        </ScanGroup>
+        </ScanGroup>}
         <ScanGroup label="Pairing">
           <section className={panel} id="scan-pair-repair" tabIndex={-1}>
             <h3 className="font-semibold">Repair pairing</h3>
@@ -678,11 +718,10 @@ export function PairedScanReview({
           </section>
         </ScanGroup>
         <ScanGroup label="Inventory">
+          <ActionRequirements items={requirements} label="Paired inventory requirements" action="add confirmed pairs" hideDone />
           <button
             className={primary}
-            disabled={
-              !storageReady || busy || !!pending || !settled || !state.confirmed
-            }
+            disabled={!actionRequirementsReady(requirements)}
             onClick={() => {
               setPreview({ id: Date.now(), all: true });
             }}
@@ -704,6 +743,24 @@ export function PairedScanReview({
               previewRequest={preview}
             />
           </section>
+        </ScanGroup>
+        <ScanGroup label="Batch">
+          <a
+            className={button}
+            href={`/imports/batches?q=${state.batchNumber}&view=all`}
+          >
+            Manage batch
+          </a>
+          <div id="scan-defaults" tabIndex={-1}>
+            <AcquisitionBatchDefaults
+              key={batchId}
+              batchId={batchId}
+              defaults={progress.defaults}
+              revision={progress.defaultsRevision}
+              openerChoices={openerChoices}
+              refresh={() => void refresh()}
+            />
+          </div>
         </ScanGroup>
       </ScanToolbar>
       {error && <p role="alert">{error}</p>}
