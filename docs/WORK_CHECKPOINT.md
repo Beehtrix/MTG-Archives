@@ -1,3 +1,7 @@
+## Current - Owned Collector set directory, December 16, 2026
+
+Branch `feature/member-owned-set-directory` from `d91dd471` covers the shared set directory for #1312 and the query cost in #1175. PostgreSQL groups positive English stock by set before results reach the website or ChatGPT. The PR records owner isolation and counting evidence. Fulfillment and overlapping set wishes remain on #1175.
+
 ## Current - Legacy pricing refresh interruption, December 16, 2026
 
 Brian chose explicit administrator resolution after verifying that the old worker stopped. Branch `fix/legacy-price-interruption` from `d91dd471` covers the remaining #1103 upgrade case. The PR records authorization, concurrent retry, original history, schedule conservation and desktop/phone fixtures. No existing installation or historical feed was modified.

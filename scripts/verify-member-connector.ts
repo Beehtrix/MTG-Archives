@@ -232,6 +232,34 @@ export async function verifyMemberConnector(db: PrismaClient) {
     );
     assert.equal((await owner.call("search_inventory")).totalCopies, 4);
     assert.equal((await other.call("search_inventory")).totalCopies, 0);
+    const directoryCards = [tag + "-printing", tag + "-set"];
+    await db.card.createMany({ data: directoryCards.map((id, i) => ({
+      id, name: id, setCode: i ? "aaa" : "tst", setName: i ? null : "Directory fixture",
+      collectorNumber: "42", rarity: "common", typeLine: "Land", lang: "en",
+    })) });
+    try {
+      const lot = { currentOwnerId: ids[0], condition: "NM", cardId: directoryCards[0], language: "EN" };
+      await db.inventoryItem.createMany({ data: [
+        ...Array.from({length: 1500}, (_, i) => ({ ...lot, quantity: i === 0 ? 96 : 100 })),
+        { ...lot, language: "fr", quantity: 7 },
+        { ...lot, cardId: directoryCards[1], language: "en", quantity: 2 },
+        { ...lot, cardId: directoryCards[1], quantity: 0 },
+        { ...lot, currentOwnerId: ids[1], quantity: 3 },
+      ] });
+      const directory = await reader.call("list_owned_collector_sets", { limit: 1 });
+      assert.equal(directory.totalSets, 2);
+      assert.deepEqual(directory.rows, [{ setCode: "aaa", setName: null, copies: 2, printings: 1 }]);
+      const remaining = await reader.call("list_owned_collector_sets", { afterSet: directory.nextAfterSet, limit: 1 });
+      assert.deepEqual(remaining.rows, [{ setCode: "tst", setName: "Directory fixture", copies: 150000, printings: 2 }]);
+      assert.equal(remaining.nextAfterSet, null);
+      const peer = await other.call("list_owned_collector_sets");
+      assert.equal(peer.totalSets, 1);
+      assert.equal(peer.rows[0].copies, 3);
+      await assert.rejects(other.call("list_owned_collector_sets", { afterSet: "aaa" }), /first page/);
+    } finally {
+      await db.inventoryItem.deleteMany({ where: { cardId: { in: directoryCards } } });
+      await db.card.deleteMany({ where: { id: { in: directoryCards } } });
+    }
     assert.equal(
       (await other.call("search_inventory", { scope: "public", cardName: tag }))
         .totalCopies,

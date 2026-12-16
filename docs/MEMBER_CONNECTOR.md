@@ -8,6 +8,7 @@ Open **Settings → Connections** on the archive to find the server URL and clie
 | “What is my collection worth? What about this foil?” | Estimate collection, location or card value using your pricing provider. Collection totals show copies without a usable USD price. |
 | “Which copies should I pull for this deck?” | Read deck plans, plan a card hunt, create a private deck, add a printing and commit physical copies. |
 | “What do I still need from this set or deck?” | Calculate deck needs, browse manual wishes and public wishlists, find missing set targets, and update your own wishes. |
+| “Which sets do I already have cards from?” | Browse the owned Collector set directory with counts of English copies and distinct printings, then check completion for a chosen set. |
 | “Is this wish already in an accepted trade? Who else has it?” | Read wishlist quantities, alternative partners, public stock, both sides of a trade and its current status. |
 | “Offer one of these cards to Sam.” | Prepare card proposals and counters, accept, decline or cancel a proposal, or confirm your side of an actual physical exchange. Each participant confirms separately. |
 | “Give this copy to Alex.” | Show eligible stock and recipients, record a handoff and look up its history. |

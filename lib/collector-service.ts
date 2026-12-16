@@ -8,6 +8,17 @@ import {
   type CollectorMode,
 } from "./collector";
 
+export async function readOwnedCollectorSets(db: Pick<Prisma.TransactionClient, "$queryRaw">, ownerId: string) {
+  const rows = await db.$queryRaw<{ setCode: string; setName: string | null; copies: bigint; printings: bigint }[]>`
+    SELECT c."setCode", min(c."setName") AS "setName", sum(i.quantity) AS copies,
+           count(DISTINCT i."cardId") AS printings
+    FROM "InventoryItem" i JOIN "Card" c ON c.id = i."cardId"
+    WHERE i."currentOwnerId" = ${ownerId} AND i.quantity > 0 AND lower(i.language) = 'en'
+    GROUP BY c."setCode" ORDER BY c."setCode"
+  `;
+  return rows.map(row => ({ ...row, copies: Number(row.copies), printings: Number(row.printings) }));
+}
+
 async function readCollectorInventory(db: Pick<Prisma.TransactionClient, "inventoryItem">,
   ownerId: string, set: string) {
   if (!ownerId || !/^[a-z0-9]{2,8}$/.test(set)) throw Error("An owner and valid set are required");
