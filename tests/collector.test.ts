@@ -36,8 +36,15 @@ test("missing oracle falls back to exact full name and etched is an independent 
   const result = collectorProgress(cards, [item("a", {foilStatus: "ETCHED"})], "me");
   assert.equal(result.grouped.total, 1); assert.equal(result.variants.total, 2); assert.equal(result.variants.owned, 1);
 });
-test("unknown printings and unsupported finishes do not fabricate ownership", () => {
-  assert.equal(collectorProgress([card("a", {finishes: ["foil"]})], [item("a"), item("b")], "me").grouped.owned, 0);
+test("a legacy finish counts in the group while exact variants require a matching finish", () => {
+  const cards = [card("a", {finishes: ["etched"]})];
+  const owned = [item("a", {quantity: 2, foilStatus: "FOIL"}), item("unknown", {quantity: 5})];
+  const tally = collectorProgress(cards, owned, "me");
+  assert.deepEqual(tally.grouped, {owned: 1, total: 1, percent: 100});
+  assert.deepEqual(tally.variants, {owned: 0, total: 1, percent: 0});
+  assert.equal(collectorWishlistTargets(cards, owned, "me", "grouped")[0].quantity, 2);
+  assert.equal(collectorWishlistTargets(cards, owned, "me", "variants")[0].quantity, 0);
+  assert.equal(collectorProgress(cards, [item("unknown")], "me").grouped.owned, 0);
 });
 test("set detail sums eligible owned copies across printings and finishes while preserving completion", () => {
   const cards = [
@@ -52,7 +59,7 @@ test("set detail sums eligible owned copies across printings and finishes while 
     item("c"), item("t", {quantity: 200}),
   ];
   const grouped = collectorDetail(cards, owned, "me", {mode: "grouped", page: 1, missingOnly: false});
-  assert.deepEqual(grouped.rows.map(row => [row.name, row.quantity]), [["Missing Card", 0], ["Test Card", 15]]);
+  assert.deepEqual(grouped.rows.map(row => [row.name, row.quantity]), [["Missing Card", 1], ["Test Card", 15]]);
   const variants = collectorDetail(cards, owned, "me", {mode: "variants", page: 1, missingOnly: false});
   assert.deepEqual(variants.rows.map(row => [row.id, row.collectorNumber, row.quantity]),
     [["c:etched", undefined, 0], ["b:foil", "2", 0], ["b:nonfoil", "2", 6], ["a:foil", "10", 4], ["a:nonfoil", "10", 5]]);

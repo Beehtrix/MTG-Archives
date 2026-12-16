@@ -1,3 +1,7 @@
+## Current - Grouped Set Completion and legacy finishes, December 16, 2026
+
+The sole laptop worker owns `fix/collector-grouped-finish` from `d91dd471` for [#1173](https://github.com/sefaction/MTG-Archives/issues/1173). An eligible owned English printing counts toward grouped Set Completion even when its recorded finish falls outside the catalog. Only a catalog-matching finish counts toward exact variants. The PR records local tests and the isolated database fixture for the missing-only view and Wishlist actions. No local runtime reservation is held.
+
 ## Current - Deck mana analysis in ChatGPT, December 16, 2026
 
 Branch `feature/member-deck-mana` from `d91dd471` adds complete-deck curve and land-source analysis under the archive read grant for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). It shares the site snapshot, visibility rules and calculation functions. The PR records exact-head checks, database evidence and any remaining client acceptance. The sole laptop worker owns this source branch and has no local runtime reservation.
