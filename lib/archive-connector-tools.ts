@@ -1,3 +1,4 @@
+import { MAX_DECK_TAG_LENGTH, normalizeDeckTagName } from "./deck-tags";
 import { bulkOwner, readBulkPlan } from "./bulk-cleanup-service";
 import { saveBulkSettingsInTransaction } from "./bulk-cleanup-actions";
 import { bulkSettingsInput } from "./bulk-cleanup-policy";
@@ -568,44 +569,61 @@ export function registerArchiveTools(
     }),
   );
   server.registerTool(
+    "list_deck_folders",
+    {
+      ...tool("Browse your own Deck Library folders and count their direct child folders and decks. Set parentId to null for the root, pass an ID for its children, or omit it to search across your library. Follow nextAfterId."),
+      inputSchema: { parentId: id.nullable().optional(), name: name.optional(), ...paging },
+    },
+    (input) => run(false, async (tx, user) => {
+      const own = { ownerUserId: user.id };
+      const rows = await tx.deckFolder.findMany({
+        where: { ...own, ...after(input), parentId: input.parentId, name: { contains: input.name, mode: "insensitive" } },
+        select: { id: true, parentId: true, name: true, sortOrder: true,
+          _count: { select: { decks: { where: own }, children: { where: own } } } },
+        ...pageArgs(input),
+      });
+      return page(rows.map(({ _count, ...folder }) => ({
+        ...folder, directDeckCount: _count.decks, childFolderCount: _count.children,
+      })), input);
+    }),
+  );
+  server.registerTool(
     "list_decks",
     {
-      ...tool("Find your own decks or published decks by name and format."),
+      ...tool("Find your own or published decks by name, format, exact tag and bracket. Set tag or bracket to null to find decks without one. For your own library you can also filter by folderId or use null for unfiled decks. Follow nextAfterId."),
       inputSchema: {
         scope: z.enum(["mine", "public"]).default("mine"),
         name: name.optional(),
         format: z.nativeEnum(DeckFormat).optional(),
+        bracket: z.number().int().min(1).max(5).nullable().optional(),
+        tag: z.string().trim().min(1).max(MAX_DECK_TAG_LENGTH).nullable().optional(),
+        folderId: id.nullable().optional(),
         ...paging,
       },
     },
-    (input) =>
-      run(false, async (tx, user) =>
-        page(
-          await tx.deck.findMany({
-            where: {
-              AND: [
-                input.scope === "mine"
-                  ? { ownerUserId: user.id }
-                  : publicDeckWhere(),
-                {
-                  ...after(input),
-                  name: { contains: input.name, mode: "insensitive" },
-                  format: input.format,
-                },
-              ],
-            },
-            select: {
-              id: true,
-              name: true,
-              format: true,
-              description: true,
-              bracket: true,
-            },
-            ...pageArgs(input),
-          }),
-          input,
-        ),
-      ),
+    (input) => run(false, async (tx, user) => {
+      const mine = input.scope === "mine";
+      if (!mine && input.folderId !== undefined) throw new MemberInputError("Choose your own library to filter by folder.");
+      let tags: Prisma.DeckWhereInput["tags"];
+      if (input.tag === null) tags = { none: {} };
+      else if (input.tag !== undefined) tags = { some: { tag: { normalizedName: normalizeDeckTagName(input.tag) } } };
+      const rows = await tx.deck.findMany({
+        where: {
+          AND: [mine ? { ownerUserId: user.id } : publicDeckWhere(), {
+            ...after(input),
+            name: { contains: input.name, mode: "insensitive" },
+            format: input.format,
+            bracket: input.bracket,
+            folderId: input.folderId,
+            tags,
+          }],
+        },
+        select: { id: true, name: true, format: true, description: true, bracket: true, folderId: mine,
+          tags: { select: { tag: { select: { name: true } } }, orderBy: { tag: { name: "asc" } } } },
+        ...pageArgs(input),
+      });
+      return page(rows.map(({ tags, ...deck }) => ({ ...deck, tags: tags.map(({ tag }) => tag.name) })), input);
+    }),
   );
   server.registerTool(
     "list_deck_cards",

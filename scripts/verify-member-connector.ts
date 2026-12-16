@@ -545,6 +545,9 @@ export async function verifyMemberConnector(db: PrismaClient) {
       ).result;
     };
     const deck = await owner.call("create_deck", { name: "Fixture deck" });
+    const unlabeled = await reader.call("list_decks", { tag: null, bracket: null, folderId: null });
+    assert.ok(unlabeled.rows.some((row: { id: string }) => row.id === deck.id));
+    await assert.rejects(old.call("list_deck_folders", {}));
     const row = await owner.call("add_deck_printing", {
       deckId: deck.id,
       cardId: card.id,
@@ -690,6 +693,31 @@ export async function verifyMemberConnector(db: PrismaClient) {
     assert.deepEqual(result.decks.map((d: { tags: string[] }) => d.tags), [["Playgroup"], ["Playgroup"]]);
     assert.equal((await context(deck.id)).bracket, 2);
     assert.equal((await owner.call("confirm_member_change", confirmation)).replay, true);
+    const root = await db.deckFolder.create({ data: { ownerUserId: ids[0], name: "Library root" } });
+    const child = await db.deckFolder.create({ data: { ownerUserId: ids[0], parentId: root.id, name: "Nested decks" } });
+    const empty = await db.deckFolder.create({ data: { ownerUserId: ids[0], name: "Empty folder" } });
+    const foreign = await db.deckFolder.create({ data: { ownerUserId: ids[1], name: "Library root" } });
+    await db.deck.update({ where: { id: deck.id }, data: { folderId: child.id } });
+    const roots = await reader.call("list_deck_folders", { parentId: null, limit: 1 });
+    const nextFolders = await reader.call("list_deck_folders", { parentId: null, limit: 1, afterId: roots.nextAfterId });
+    assert.deepEqual([...roots.rows, ...nextFolders.rows].map((folder: { id: string; directDeckCount: number }) => folder.id).sort(), [root.id, empty.id].sort());
+    assert.equal(nextFolders.nextAfterId, null);
+    assert.equal((await reader.call("list_deck_folders", { name: "LIBRARY" })).rows[0].childFolderCount, 1);
+    const nested = await reader.call("list_deck_folders", { parentId: root.id });
+    assert.deepEqual(nested.rows.map((folder: { id: string; directDeckCount: number }) => [folder.id, folder.directDeckCount]), [[child.id, 1]]);
+    assert.equal((await reader.call("list_deck_folders", { parentId: foreign.id })).rows.length, 0);
+    const filed = await reader.call("list_decks", { folderId: child.id, bracket: 2, tag: " PLAYGROUP " });
+    assert.deepEqual(filed.rows.map((deck: { id: string; folderId: string; tags: string[] }) => [deck.id, deck.folderId, deck.tags]), [[deck.id, child.id, ["Playgroup"]]]);
+    assert.deepEqual((await reader.call("list_decks", { folderId: null, bracket: null })).rows.map((deck: { id: string }) => deck.id), [second.id]);
+    assert.equal((await reader.call("list_decks", { folderId: child.id, tag: null })).rows.length, 0);
+    assert.equal((await other.call("list_decks", { folderId: child.id })).rows.length, 0);
+    await assert.rejects(other.call("list_decks", { scope: "public", folderId: child.id }));
+    await db.deck.update({ where: { id: deck.id }, data: { visibility: "PUBLIC" } });
+    const shared = await other.call("list_decks", { scope: "public", bracket: 2, tag: "Playgroup", name: "Fixture deck" });
+    assert.ok(shared.rows.some((row: { id: string; tags: string[] }) => row.id === deck.id && row.tags.includes("Playgroup") && !("folderId" in row)));
+    await db.deck.update({ where: { id: deck.id }, data: { visibility: "PRIVATE" } });
+    const hidden = await other.call("list_decks", { scope: "public", bracket: 2, tag: "Playgroup" });
+    assert.ok(!hidden.rows.some((row: { id: string }) => row.id === deck.id));
     const currentDeck = await context(deck.id), secondFresh = await context(second.id);
     const staleBatch = await owner.call("preview_member_change", { change: { ...organize, decks: [
       { ...organize.decks[0], sourceRevision: currentDeck.sourceRevision, bracket: 3 },

@@ -1,3 +1,7 @@
+## Current - Deck Library browsing in ChatGPT, December 16, 2026
+
+Branch `feature/member-library-browse` from `d91dd471` addresses part of #1312. Members can browse folders, count direct contents and combine folder, tag, bracket and format filters. The member PostgreSQL fixture compares two owners, public discovery and paged roots. The PR records exact-head checks and cumulative verification.
+
 ## Current - Hosted workflow regressions, December 16, 2026
 
 Branch `test/1278-review-regressions` from `d91dd471` addresses [#1278](https://github.com/sefaction/MTG-Archives/issues/1278). The acquisition PostgreSQL job already exercises scanner runs and acquisition commit. A dedicated hosted job exercises first-admin provisioning, six browser/API scenarios and a database move/delete race. The PR records exact-head results, failures and remaining checks. The disposable runner owns both fixture databases.
