@@ -373,6 +373,7 @@ WITH inserted_schedule AS (
       SELECT 1 FROM price_import_jobs interrupted_job
       WHERE interrupted_job.id = price_scheduler_runs.job_id
         AND interrupted_job.status = 'FAILED' AND interrupted_job.interrupted
+        AND interrupted_job.worker_run_id IS NOT NULL
     )
   RETURNING job_id, metadata_json
 ),

@@ -27,6 +27,10 @@ in the active normal configuration.
 
 Upgrading an installation with accounts automatically records initial administrator provisioning. A renamed administrator keeps their account, and existing installations can start with `SEED_ADMIN_PASSWORD` unset. A fresh database requires a private temporary seed password before its first startup.
 
+## Legacy pricing refreshes
+
+After a routine update, the pricing worker recovers refreshes whose recorded worker connections ended. A refresh created before worker tracking may still appear in **Admin Prices → Refreshes awaiting worker verification**. Check that the original pricing worker process or container has stopped. In Admin Mode, select that job, check the verification box and choose **Mark interrupted**. The archive retains its counts, request details and previous error, records who confirmed the interruption, and keeps the historical feed out of the automatic retry queue.
+
 ## Existing Compose Manager installations and long migrations
 
 An older installed `compose.yaml` starts the web health check while database

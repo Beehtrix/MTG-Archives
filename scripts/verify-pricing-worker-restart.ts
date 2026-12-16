@@ -5,6 +5,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
+import { interruptLegacyPricingRefresh } from "../lib/pricing-legacy-interruption";
 
 async function main() {
   assert.equal(process.env.MTG_LOCAL_PILOT_TEST, "1", "Local/CI database opt-in required");
@@ -130,6 +131,28 @@ async function main() {
     const legacy = await history();
     await start().success();
     assert.deepEqual(await history(), legacy);
+    const actor = { id: "fixture-admin", username: "Fixture admin" };
+    const interrupt = (id: string, verified = true) => interruptLegacyPricingRefresh(url.href, id, actor, verified);
+    await assert.rejects(interrupt("old-job", false), /verified/);
+    assert.deepEqual(await history(), legacy);
+    await db.query("UPDATE price_import_jobs SET processed_count=37, error='original note', requested_by='original requester' WHERE id='old-job'");
+    await db.query("INSERT INTO price_import_jobs(id,type,status,worker_run_id) VALUES ('owned-running','MTGJSON_REFRESH_ALL','RUNNING','old-run'), ('old-mapping','MTGJSON_MAP_IDENTIFIERS','RUNNING',NULL)");
+    assert.equal(await interrupt("owned-running"), false);
+    assert.equal(await interrupt("old-mapping"), false);
+    const old = (await history())[0];
+    const results = await Promise.all([interrupt("old-job"), interrupt("old-job")]);
+    assert.deepEqual(results.sort(), [false, true]);
+    const resolved = (await history())[0];
+    assert.deepEqual(resolved.run, old.run);
+    assert.deepEqual(resolved.job, { ...old.job, status: "FAILED", interrupted: true, finished_at: resolved.job.finished_at, error: resolved.job.error });
+    assert.ok(resolved.job.finished_at);
+    assert.match(resolved.job.error, /^original note\nMarked interrupted by Fixture admin/);
+    const receipts = await db.query("SELECT metadata_json FROM price_worker_logs WHERE metadata_json->>'jobId'='old-job'");
+    assert.deepEqual(receipts.rows, [{ metadata_json: { jobId: "old-job", actorUserId: actor.id, actorUsername: actor.username, workerStoppedVerified: true } }]);
+    await db.query("UPDATE price_scheduler_runs SET job_id='old-job' WHERE job_id=$1", [replacement.id]);
+    const beforeRestart = await jobs();
+    await start().success();
+    assert.deepEqual(await jobs(), beforeRestart, "manual interruption preserves the historical schedule without replaying its feed");
     console.log("PASS: dead worker and both claims settled, live and legacy claims preserved, daily retry deduplicated, retention plan unblocked.");
   } finally {
     for (const [child, ended] of children) {
