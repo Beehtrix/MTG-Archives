@@ -22,6 +22,10 @@ For deck questions, `list_deck_cards` can include rules text, face data, mana co
 
 The [plugin coverage tracker](https://github.com/sefaction/MTG-Archives/issues/1312) includes member workflows, explicitly authorized administrator workflows and verification in ChatGPT. Server tool discovery and the tools enabled in a particular ChatGPT workspace can differ. Workspace owners can check for tool changes in the plugin settings. [ChatGPT custom MCP server guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
+## Personal Bulk Cleanup
+
+Ask which excess copies you can pull from the fewest sections or which high-numbered boxes to empty first. ChatGPT can page through the same cleanup plan as the site, exclude locations or sections, and read excess scans from your own batch in physical order. A write-enabled connection can change how many copies to keep and whether deck copies count. Use the site to record the physical move, removal or handoff.
+
 ## Confirming changes
 
 For trade actions, partner wishlist activity, gifts, deck commitments and inventory deletion, ChatGPT shows the affected members, cards and quantities. Confirm in the following chat message. A preview expires after ten minutes. A change to the reviewed facts requires a new preview. Retrying a successful confirmation during that window returns its receipt. Claiming a physical exchange requires the member to say that the cards changed hands.
@@ -39,6 +43,6 @@ Ask to add or remove tags, assign or clear a bracket, or organize several decks 
 
 ## Workflows still on the site
 
-Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, bulk cleanup, pricing-alert and delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
+Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, physical bulk cleanup actions, pricing-alert and delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
 
 The standard database migration expands the existing grant scope constraint. The server URL, OAuth client ID and installation settings carry forward.

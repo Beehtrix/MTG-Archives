@@ -509,34 +509,40 @@ export async function saveBulkSettings(
   raw: unknown,
 ) {
   const input = bulkSettingsInput.parse(raw);
-  return db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`;
-    const actor = await bulkOwner(tx, userId);
-    const result = await tx.user.updateMany({
-      where: { id: userId, bulkCleanupRevision: input.revision },
-      data: {
-        bulkCleanupEnabled: input.enabled,
-        bulkCleanupMaxCopies: input.maxCopies,
-        bulkCleanupIncludeDecks: input.includeDecks,
-        bulkCleanupRevision: { increment: 1 },
-      },
-    });
-    if (result.count !== 1)
-      throw new HandoffError(
-        "Your settings changed in another tab. Reload Settings before saving.",
-      );
-    await tx.inventoryAuditLog.create({
-      data: {
-        changedByUserId: userId,
-        changeType: "bulk_cleanup_settings_updated",
-        beforeJson: json(bulkSettings(actor)),
-        afterJson: {
-          enabled: input.enabled,
-          maxCopies: input.maxCopies,
-          includeDecks: input.includeDecks,
-        },
-      },
-    });
-    return bulkSettings(await bulkOwner(tx, userId));
+  return db.$transaction((tx) => saveBulkSettingsInTransaction(tx, userId, input));
+}
+
+export async function saveBulkSettingsInTransaction(
+  tx: BulkTx,
+  userId: string,
+  input: ReturnType<typeof bulkSettingsInput.parse>,
+) {
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id=${userId} FOR UPDATE`;
+  const actor = await bulkOwner(tx, userId);
+  const result = await tx.user.updateMany({
+    where: { id: userId, bulkCleanupRevision: input.revision },
+    data: {
+      bulkCleanupEnabled: input.enabled,
+      bulkCleanupMaxCopies: input.maxCopies,
+      bulkCleanupIncludeDecks: input.includeDecks,
+      bulkCleanupRevision: { increment: 1 },
+    },
   });
+  if (result.count !== 1)
+    throw new HandoffError(
+      "Your settings changed in another tab. Reload Settings before saving.",
+    );
+  await tx.inventoryAuditLog.create({
+    data: {
+      changedByUserId: userId,
+      changeType: "bulk_cleanup_settings_updated",
+      beforeJson: json(bulkSettings(actor)),
+      afterJson: {
+        enabled: input.enabled,
+        maxCopies: input.maxCopies,
+        includeDecks: input.includeDecks,
+      },
+    },
+  });
+  return bulkSettings(await bulkOwner(tx, userId));
 }
