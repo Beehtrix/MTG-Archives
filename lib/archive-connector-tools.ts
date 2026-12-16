@@ -1,3 +1,5 @@
+import { analyzeManaCurve, analyzeManaProduction } from "./deck-analysis";
+import { loadVisibleDeckSnapshot } from "./deck-snapshot";
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
@@ -543,7 +545,7 @@ export function registerArchiveTools(
               isCommander: true,
               ...(input.includeCardDetails ? { card: { select: {
                 ...card, oracleId: true, typeLine: true, oracleText: true, cardFaces: true,
-                manaCost: true, manaValue: true, colorIdentity: true, keywords: true,
+                manaCost: true, manaValue: true, producedMana: true, colorIdentity: true, keywords: true,
               } } } : {}),
             },
             ...pageArgs(input),
@@ -551,6 +553,24 @@ export function registerArchiveTools(
           input,
         ),
       ),
+  );
+  server.registerTool(
+    "analyze_deck_mana",
+    {
+      ...tool("Analyze the full mana curve and colored spell demand versus land sources in your deck or a published deck. Includes mainboard and optionally commanders. Report unresolved quantities and lands without production data when interpreting results. Use list_deck_cards with includeCardDetails for individual contributors."),
+      inputSchema: { deckId: id, includeCommanders: z.boolean().default(true) },
+    },
+    (input) => run(false, async (tx, user) => {
+      const deck = await loadVisibleDeckSnapshot(input.deckId, user, false, tx);
+      if (!deck) throw new MemberInputError("Deck unavailable.");
+      const { buckets, ...curve } = analyzeManaCurve(deck.cards, input.includeCommanders);
+      const { colors, ...production } = analyzeManaProduction(deck.cards, input.includeCommanders);
+      return {
+        deckId: deck.id, name: deck.name, includeCommanders: input.includeCommanders,
+        curve: { ...curve, buckets: buckets.map(({ cards: _cards, ...bucket }) => bucket) },
+        production: { ...production, colors: colors.map(({ spells: _spells, lands: _lands, ...color }) => color) },
+      };
+    }),
   );
   server.registerTool(
     "get_deck_label_context",

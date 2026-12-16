@@ -1,3 +1,7 @@
+## Current - Deck mana analysis in ChatGPT, December 16, 2026
+
+Branch `feature/member-deck-mana` from `d91dd471` adds complete-deck curve and land-source analysis under the archive read grant for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). It shares the site snapshot, visibility rules and calculation functions. The PR records exact-head checks, database evidence and any remaining client acceptance. The sole laptop worker owns this source branch and has no local runtime reservation.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.
