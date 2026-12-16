@@ -1,6 +1,6 @@
 import { rejectedStockWrite, stockRejectionMessage } from "./stock-write-rejection";
 import { ordinaryStockLocation } from "./trade-inventory";
-import { Prisma, type PrismaClient } from "@prisma/client";
+import { Prisma, type InventoryLocation, type PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { locationIsBulk } from "./pull-scope";
 import { readStorageLayout, storageSectionKey } from "./storage-layout";
@@ -47,7 +47,7 @@ async function receipt(
   tx: BulkTx,
   userId: string,
   ownerId: string,
-  input: BulkActionInput,
+  input: Pick<BulkActionInput, "requestId" | "action">,
   hash: string,
 ) {
   const prior = await tx.bulkCleanupAction.findUnique({
@@ -69,7 +69,7 @@ async function save(
   tx: BulkTx,
   userId: string,
   ownerId: string,
-  input: BulkActionInput,
+  input: Pick<BulkActionInput, "requestId" | "action">,
   hash: string,
   result: BulkResult,
 ) {
@@ -85,45 +85,43 @@ async function save(
   });
   return result;
 }
-async function bulkDestination(
-  tx: BulkTx,
-  ownerId: string,
-  input: {
-    destinationId?: string;
-    destinationSection?: string;
-    boxName?: string;
-  },
-  quantity: number,
-) {
-  // Serialize name creation with other cleanup requests; an ordinary box is
-  // never silently relabeled or removed from the normal counting policy.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${ownerId + ":bulk-box"},251126))`;
-  const normalizedName = input.boxName
-    ? normalizeLocationName(input.boxName)
-    : "";
-  let target = await tx.inventoryLocation.findFirst({
+type BulkTarget = { destinationId?: string; destinationSection?: string; boxName?: string };
+
+async function findBulkDestination(tx: BulkTx, ownerId: string, input: BulkTarget) {
+  const target = await tx.inventoryLocation.findFirst({
     where: {
       ownerPlayerId: ownerId,
-      ...(input.destinationId
-        ? { id: input.destinationId }
-        : { normalizedName, parentLocationId: null }),
+      ...(input.destinationId ? { id: input.destinationId } : { normalizedName: normalizeLocationName(input.boxName!), parentLocationId: null }),
     },
   });
-  if (!target && input.destinationId)
-    throw new HandoffError("Choose your own bulk storage destination.", 403);
-  if (!target)
-    target = await tx.inventoryLocation.create({
-      data: {
-        ownerPlayerId: ownerId,
-        name: input.boxName!,
-        normalizedName,
-        type: BULK_BOX_TYPE,
-        isBulk: true,
-        storageLayout: { capacity: 1000, sections: [] },
-        description:
-          "Bulk/outgoing stock excluded from personal bulk cleanup counts.",
-      },
-    });
+  if (!target && input.destinationId) throw new HandoffError("Choose your own bulk storage destination.", 403);
+  return target;
+}
+
+const newBoxCapacity = 1000;
+
+export async function previewBulkDestination(tx: BulkTx, ownerId: string, input: BulkTarget, quantity: number) {
+  const target = await findBulkDestination(tx, ownerId, input);
+  if (target) return checkBulkDestination(tx, ownerId, input, quantity, target);
+  if (input.destinationSection) throw new HandoffError("A new bulk box has no configured sections.");
+  if (quantity > newBoxCapacity) throw new HandoffError("The new bulk box does not have enough space.");
+  return { targetId: null, targetSection: null, destination: input.boxName! };
+}
+
+async function bulkDestination(tx: BulkTx, ownerId: string, input: BulkTarget, quantity: number) {
+  // Serialize name creation with other cleanup requests. Ordinary boxes stay outside this workflow.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${ownerId + ":bulk-box"},251126))`;
+  const target = await findBulkDestination(tx, ownerId, input) ?? await tx.inventoryLocation.create({
+    data: {
+      ownerPlayerId: ownerId, name: input.boxName!, normalizedName: normalizeLocationName(input.boxName!),
+      type: BULK_BOX_TYPE, isBulk: true, storageLayout: { capacity: newBoxCapacity, sections: [] },
+      description: "Bulk/outgoing stock excluded from personal bulk cleanup counts.",
+    },
+  });
+  return checkBulkDestination(tx, ownerId, input, quantity, target);
+}
+
+async function checkBulkDestination(tx: BulkTx, ownerId: string, input: BulkTarget, quantity: number, target: InventoryLocation) {
   const ownerLocations = await tx.inventoryLocation.findMany({
     where: { ownerPlayerId: ownerId, ...ordinaryStockLocation },
   });
@@ -171,7 +169,7 @@ async function bulkDestination(
     );
   return { targetId: target.id, targetSection, destination: target.name };
 }
-async function apply(
+export async function performBulkActionInTransaction(
   tx: BulkTx,
   userId: string,
   input: BulkActionInput,
@@ -448,6 +446,17 @@ async function apply(
     message: `${verb} ${quantity} ${quantity === 1 ? "copy" : "copies"}${destination ? ` to ${destination}` : ""}.`,
   });
 }
+export async function rejectBulkActionInTransaction(
+  tx: BulkTx, userId: string, input: Pick<BulkActionInput, "requestId" | "action">, hash: string, message: string,
+) {
+  await gate(tx, userId, input.requestId);
+  const actor = await bulkOwner(tx, userId);
+  const previous = await receipt(tx, userId, actor.playerId, input, hash);
+  return previous ?? save(tx, userId, actor.playerId, input, hash, {
+    requestId: input.requestId, action: input.action, status: "REJECTED", quantity: 0, items: [], message,
+  });
+}
+
 export async function performBulkAction(
   db: PrismaClient,
   userId: string,
@@ -457,7 +466,7 @@ export async function performBulkAction(
     hash = handoffHash(input);
   for (let attempt = 0; ; attempt++) {
     try {
-      return await db.$transaction((tx) => apply(tx, userId, input, hash), {
+      return await db.$transaction((tx) => performBulkActionInTransaction(tx, userId, input, hash), {
         isolationLevel: "Serializable",
         timeout: 60000,
         maxWait: 10000,
@@ -481,23 +490,9 @@ export async function performBulkAction(
         throw error;
       // Close known rejections under the same request gate, recovering an
       // earlier success first. A late response cannot apply a canceled intent.
+      const message = error.message;
       return db.$transaction(
-        async (tx) => {
-          await gate(tx, userId, input.requestId);
-          const actor = await bulkOwner(tx, userId),
-            previous = await receipt(tx, userId, actor.playerId, input, hash);
-          return (
-            previous ??
-            save(tx, userId, actor.playerId, input, hash, {
-              requestId: input.requestId,
-              action: input.action,
-              status: "REJECTED",
-              quantity: 0,
-              items: [],
-              message: error.message,
-            })
-          );
-        },
+        (tx) => rejectBulkActionInTransaction(tx, userId, input, hash, message),
         { timeout: 20000 },
       );
     }

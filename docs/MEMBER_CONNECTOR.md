@@ -48,8 +48,12 @@ ChatGPT can read an owned ordinary deck's assigned tags and bracket, current dec
 
 Ask to add or remove tags, assign or clear a bracket, or organize several decks together. The preview shows each proposed change and reason. ChatGPT can submit up to twelve decks per preview and can prepare more previews for a larger library. Changes are applied together after confirmation and checked against the reviewed decklists. League decks follow their own workflow.
 
+## Recording a Bulk Cleanup pull
+
+After you physically pull excess copies, ChatGPT can record a move to a bulk box or section, a removal, or a gift or immediate trade with another member or a named external recipient. Enable personal Bulk Cleanup and authorize archive changes. Review the printing, source section, quantity and destination for each selection before confirming. The archive checks your current excess-copy plan, including its pull strategy, holds and exclusions. If the selection changes, request a fresh preview. Applied actions and recorded rejections appear in Card Hunt under Recent cleanup history.
+
 ## Workflows still on the site
 
-Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, physical bulk cleanup actions, pricing alerts, delivery destinations and test sends, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
+Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, scan-batch cleanup, pricing alerts, delivery destinations and test sends, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
 
 The standard database migration expands the existing grant scope constraint. The server URL, OAuth client ID and installation settings carry forward.

@@ -1,3 +1,7 @@
+## Current - Recording physical Bulk Cleanup pulls through ChatGPT, December 16, 2026
+
+[Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) includes recorded physical moves, removals, gifts and immediate trades. Branch `feature/member-bulk-actions` from `d91dd471` shares the site transaction and history. Coverage includes grant isolation, changed stock, replay, rollback after a source debit, and a desktop receipt with phone read-only consent. The PR tracks exact-head CI and the cumulative review branch. The worktree owns source only. Hosted checks provide the database and browser review while local Docker is offline. Next step after checks is review.
+
 ## Current - ChatGPT notification delivery preferences, December 16, 2026
 
 The sole laptop worker owns `feature/member-notification-preferences` from `d91dd471` for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Members can read and edit selected notification categories for their existing channels. The site and connector share the preference store. The PR records exact-head CI and the two-member PostgreSQL evidence. No local runtime is reserved.

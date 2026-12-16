@@ -140,6 +140,26 @@ for (const [label, width, allowWrite] of [
         await expect(page.getByText("Email preferences saved.")).toBeVisible();
         const saved = JSON.parse((await call("get_notification_delivery_preferences")).content[0].text);
         expect(saved.email).toEqual({ trades: true, wishlistDigest: false, cardRequests: allowWrite });
+        await db.user.update({ where: { id }, data: { bulkCleanupEnabled: true, bulkCleanupMaxCopies: 1 } });
+        const printing = await db.card.create({ data: { id, name: "Cleanup UI fixture", typeLine: "Land", setCode: "tst", collectorNumber: "1", rarity: "common", lang: "en" } });
+        const stock = await db.inventoryItem.create({ data: { currentOwnerId: id, cardId: printing.id, quantity: 2, condition: "NM" } });
+        const cleanup = await call("preview_member_change", { change: {
+          kind: "record_bulk_cleanup", operation: { action: "REMOVE" }, selected: [{ id: stock.id, quantity: 1 }],
+        } });
+        if (allowWrite) {
+          expect(cleanup.isError).toBeFalsy();
+          const preview = JSON.parse(cleanup.content[0].text);
+          expect(preview.summary.quantity).toBe(1);
+          expect(await db.bulkCleanupAction.count({ where: { actorUserId: id } })).toBe(0);
+          const confirmed = await call("confirm_member_change", { confirmationToken: preview.confirmationToken });
+          expect(JSON.parse(confirmed.content[0].text).result.status).toBe("APPLIED");
+          await page.goto("/card-hunt?mode=bulk");
+          await page.getByText("Recent cleanup history", { exact: true }).click();
+          await expect(page.getByText(/Removed 1 copy/)).toBeVisible();
+        } else {
+          expect(cleanup.isError).toBe(true);
+          expect((await db.inventoryItem.findUniqueOrThrow({ where: { id: stock.id } })).quantity).toBe(2);
+        }
         await page.goto("/settings/connections");
         const grants = page.getByRole("region", { name: "Connected accounts" });
         await expect(grants.getByText(/Read archive/)).toBeVisible();
@@ -157,6 +177,9 @@ for (const [label, width, allowWrite] of [
         await db.inventoryAuditLog.deleteMany({
           where: { changedByUserId: id },
         });
+        await db.bulkCleanupAction.deleteMany({ where: { actorUserId: id } });
+        await db.inventoryItem.deleteMany({ where: { currentOwnerId: id } });
+        await db.card.deleteMany({ where: { id } });
         await db.inventoryLocation.deleteMany({ where: { ownerPlayerId: id } });
         await db.user.deleteMany({ where: { id } });
         await db.player.deleteMany({ where: { id } });
