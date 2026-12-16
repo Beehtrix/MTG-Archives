@@ -1,4 +1,5 @@
 import { queryPricingJson } from "./pricing-db-query";
+import { listPageInfo } from "./list-browse";
 import { getPricingRetentionPolicy } from "./pricing-retention-policy";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -6,9 +7,11 @@ import { createHash, randomUUID } from "node:crypto";
 export type PricingWorkerStatus = {
   available: boolean;
   error?: string;
+  legacyRefreshes: Array<{id: string; created_at: string; started_at: string | null}>;
   stats: {
     activeJobCount: number;
     failedJobCount: number;
+    legacyRefreshCount: number;
   };
   heartbeats: Array<{
     worker_id: string;
@@ -30,6 +33,8 @@ export type PricingWorkerStatus = {
     type: string;
     status: string;
     requested_by: string | null;
+    legacy_unowned: boolean;
+    interrupted: boolean;
     created_at: string;
     started_at: string | null;
     finished_at: string | null;
@@ -721,20 +726,31 @@ export async function getPricingDashboard(
   }
 }
 
-export async function listPricingWorkerStatus(): Promise<PricingWorkerStatus> {
+export async function listPricingWorkerStatus(legacyPage = 1): Promise<PricingWorkerStatus> {
   try {
+    // A pre-upgrade pricing database has no ownership column at all. Only an
+    // explicit SQL NULL in the upgraded schema qualifies for manual resolution.
+    const legacy = `type = 'MTGJSON_REFRESH_ALL' AND status = 'RUNNING'
+      AND to_jsonb(j)->'worker_run_id' = 'null'::jsonb AND to_jsonb(j)->'interrupted' = 'false'::jsonb`;
     const [stats] = await queryPricingJson<PricingWorkerStatus["stats"]>(
       `SELECT COUNT(*) FILTER (WHERE status IN ('QUEUED','RUNNING'))::int AS "activeJobCount",
-        COUNT(*) FILTER (WHERE status = 'FAILED')::int AS "failedJobCount"
-       FROM price_import_jobs`,
+        COUNT(*) FILTER (WHERE status = 'FAILED')::int AS "failedJobCount",
+        COUNT(*) FILTER (WHERE ${legacy})::int AS "legacyRefreshCount"
+       FROM price_import_jobs j`,
       { timeoutMs: 10_000 },
     );
 
+    const page = listPageInfo(stats?.legacyRefreshCount ?? 0, legacyPage, 10);
     return {
       available: true,
+      legacyRefreshes: stats?.legacyRefreshCount ? await queryPricingJson(
+        `SELECT id, created_at, started_at FROM price_import_jobs j WHERE ${legacy}
+         ORDER BY created_at, id LIMIT 10 OFFSET ${page.from - 1}`,
+      ) : [],
       stats: stats ?? {
         activeJobCount: 0,
         failedJobCount: 0,
+        legacyRefreshCount: 0,
       },
       heartbeats: await queryPricingJson(
         `SELECT worker_id, status, last_seen_at, message
@@ -750,8 +766,9 @@ export async function listPricingWorkerStatus(): Promise<PricingWorkerStatus> {
       ),
       jobs: await queryPricingJson(
         `SELECT id, type, status, requested_by, created_at, started_at, finished_at, error,
+                (${legacy}) AS legacy_unowned, COALESCE(to_jsonb(j)->'interrupted' = 'true'::jsonb, false) AS interrupted,
                 processed_count, inserted_count, corrected_count, skipped_count
-         FROM price_import_jobs
+         FROM price_import_jobs j
          ORDER BY created_at DESC
          LIMIT 10`,
       ),
@@ -766,9 +783,11 @@ export async function listPricingWorkerStatus(): Promise<PricingWorkerStatus> {
     return {
       available: false,
       error: error instanceof Error ? error.message : String(error),
+      legacyRefreshes: [],
       stats: {
         activeJobCount: 0,
         failedJobCount: 0,
+        legacyRefreshCount: 0,
       },
       heartbeats: [],
       runs: [],

@@ -9,6 +9,9 @@ import { requireAdminMode } from "@/lib/auth";
 import { Nav } from "@/components/Nav";
 import { PricingDashboardAutoRefresh } from "@/components/admin/PricingDashboardAutoRefresh";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
+import { ServerListPagination } from "@/components/ServerListPagination";
+import { listPage, listPageInfo } from "@/lib/list-browse";
+import { interruptLegacyPricingRefresh } from "@/lib/pricing-legacy-interruption";
 import { prisma } from "@/lib/prisma";
 import {
   enqueueMtgjsonMappingJob,
@@ -44,6 +47,20 @@ async function enqueueMappingJob() {
   }
   revalidatePath("/admin/prices");
   redirect(`/admin/prices?queued=${encodeURIComponent(jobId)}`);
+}
+
+async function markInterrupted(jobId: string, form: FormData) {
+  "use server";
+  const admin = await requireAdminMode();
+  if (form.get("workerStopped") !== "verified") redirect("/admin/prices?resolution=unverified");
+  let changed: boolean;
+  try {
+    changed = await interruptLegacyPricingRefresh(process.env.PRICING_DATABASE_URL ?? "", jobId, admin, true);
+  } catch {
+    redirect("/admin/prices?resolution=unavailable");
+  }
+  revalidatePath("/admin/prices");
+  redirect("/admin/prices?resolution=" + (changed ? "saved" : "stale"));
 }
 
 function dateLabel(value: string | null) {
@@ -130,17 +147,15 @@ export default async function AdminPricesPage({
 }) {
   await requireAdminMode();
   const params = await searchParams;
+  const legacyPage = listPage(params.legacyPage);
   const [status, projection] = await Promise.all([
-    listPricingWorkerStatus(),
+    listPricingWorkerStatus(legacyPage),
     getCurrentPriceProjectionStats(),
   ]);
   const errorLogs = status.logs.filter((log) => log.level === "ERROR");
   const autoRefresh =
     Boolean(params.queued) ||
-    status.stats.activeJobCount > 0 ||
-    status.jobs.some(
-      (job) => job.status === "QUEUED" || job.status === "RUNNING",
-    );
+    status.stats.activeJobCount > status.stats.legacyRefreshCount;
 
   return (
     <main className="task-workspace min-w-0 space-y-4 p-4 sm:p-8">
@@ -183,6 +198,30 @@ export default async function AdminPricesPage({
             Pricing database is unavailable: {status.error}
           </div>
         ) : null}
+        {params.resolution && (
+          <p role="status" className="rounded border border-zinc-700 p-3 text-sm">
+            {params.resolution === "saved" ? "Refresh marked interrupted. The job history records the administrator and time."
+              : params.resolution === "stale" ? "This refresh has already changed. Review its current status."
+              : params.resolution === "unverified" ? "Verify that the original worker stopped before marking this refresh interrupted."
+              : "Unable to record the interruption. Check the pricing database and try again."}
+          </p>
+        )}
+        {status.legacyRefreshes.length > 0 && (
+          <section aria-label="Legacy refreshes" className="space-y-3 rounded border border-amber-800 p-4">
+            <h2 className="text-lg font-semibold">Refreshes awaiting worker verification</h2>
+            <p className="text-sm">These refreshes started before worker ownership was recorded. Verify the original worker stopped before marking its refresh interrupted.</p>
+            {status.legacyRefreshes.map(job => (
+              <form key={job.id} action={markInterrupted.bind(null, job.id)} className="space-y-2 border-t border-zinc-700 pt-3">
+                <p className="break-all font-mono text-sm">{job.id}</p>
+                <p className="text-xs text-zinc-400">Created {dateLabel(job.created_at)} · Started {dateLabel(job.started_at)}</p>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" required name="workerStopped" value="verified" />I verified this refresh’s worker stopped.</label>
+                <SubmitButton pendingLabel="Recording interruption..." className="rounded border border-amber-700 px-3 py-2 text-sm">Mark interrupted</SubmitButton>
+              </form>
+            ))}
+            {status.stats.legacyRefreshCount > 10 && <ServerListPagination path="/admin/prices" label="Legacy refreshes"
+              query={{}} pageKey="legacyPage" page={listPageInfo(status.stats.legacyRefreshCount, legacyPage, 10)} />}
+          </section>
+        )}
         {params.queued ? (
           <div className="rounded border border-emerald-800 bg-emerald-950/30 p-3 text-sm text-emerald-100">
             Pricing refresh queued. Job ID:{" "}
@@ -216,8 +255,8 @@ export default async function AdminPricesPage({
         />
         <StatCard
           label="Job queue"
-          value={`${numberLabel(status.stats.activeJobCount)} active`}
-          detail={`${numberLabel(status.stats.failedJobCount)} failed jobs`}
+          value={`${numberLabel(status.stats.activeJobCount - status.stats.legacyRefreshCount)} active`}
+          detail={`${numberLabel(status.stats.failedJobCount)} failed jobs · ${numberLabel(status.stats.legacyRefreshCount)} awaiting worker verification`}
         />
       </section>
 
@@ -285,12 +324,12 @@ export default async function AdminPricesPage({
                       ) : null}
                     </td>
                     <td className="py-2 pr-3">
-                      <StatusPill status={job.status} />
+                      <StatusPill status={job.interrupted ? "INTERRUPTED" : job.status} />
                       {job.status === "QUEUED" || job.status === "RUNNING" ? (
                         <div className="mt-2 text-xs text-sky-300">
                           {job.status === "QUEUED"
                             ? "Waiting for worker pickup"
-                            : "Worker is processing this job"}
+                            : job.legacy_unowned ? "Awaiting worker verification" : "Worker is processing this job"}
                         </div>
                       ) : null}
                       {job.error ? (

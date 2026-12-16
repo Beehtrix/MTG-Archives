@@ -1,3 +1,7 @@
+## Current - Legacy pricing refresh interruption, December 16, 2026
+
+Brian chose explicit administrator resolution after verifying that the old worker stopped. Branch `fix/legacy-price-interruption` from `d91dd471` covers the remaining #1103 upgrade case. The PR records authorization, concurrent retry, original history, schedule conservation and desktop/phone fixtures. No existing installation or historical feed was modified.
+
 ## Current - Scan language conflict ordering, December 16, 2026
 
 Branch `fix/recognition-language-order` from `d91dd471` investigates #1209. The fixture forces raw and dependent catalog results to share a timestamp in both ID orders. The PR records selected stages, controlled conflict positions and repeated PostgreSQL validation. No physical scanner is involved.

@@ -220,8 +220,12 @@ jobs:
       - name: Interrupted photo writer retention and same-identity recovery
         run: npx tsx scripts/verify-acquisition-interrupted-storage.ts --verify
 
-      - name: Verify desktop and phone member consent, MCP, revocation and trade wishlist warnings
+      - name: Verify member consent, trade wishlist warnings and admin pricing recovery
         env:
+          PRICING_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/pricing_legacy_ui
+          PRICING_AUTO_SCHEDULE_ENABLED: "0"
+          PRICING_ARCHIVE_MAINTENANCE_ENABLED: "0"
+          PRICING_RAW_ARCHIVE_RETENTION_ENABLED: "0"
           MTG_MEMBER_CONNECTOR_UI: "1"
           MTG_TRADE_WISHLIST_UI: "1"
           SCAN_CONNECTOR_ENABLED: "1"
@@ -229,8 +233,10 @@ jobs:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:13665
           NEXT_TELEMETRY_DISABLED: "1"
         run: |
+          psql 'postgresql://ci:ci@127.0.0.1:5432/postgres' --set ON_ERROR_STOP=1 --command 'CREATE DATABASE pricing_legacy_ui'
+          npx tsx scripts/pricing-worker.ts --once
           npx playwright install chromium
-          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts
+          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts tests/ui/legacy-price-interruption.spec.ts
 
   core:
     name: Core verification
