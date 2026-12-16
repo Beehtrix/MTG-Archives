@@ -1,4 +1,5 @@
 import { bulkCleanupChange, confirmBulkCleanup, describeBulkCleanup } from "./connector-bulk-cleanup";
+import { applyLibraryChange, describeLibraryChange, libraryChange } from "./connector-deck-folders";
 import { MemberInputError } from "./connector-input-error";
 import { applyDeckLabels, deckLabelsChange, describeDeckLabels } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
@@ -52,6 +53,7 @@ const lines = z
   );
 export const memberChange = z.discriminatedUnion("kind", [
   deckLabelsChange, bulkCleanupChange,
+  libraryChange,
   z.object({
     kind: z.literal("wish_from_member"),
     inventoryItemId: id,
@@ -270,6 +272,8 @@ async function describe(tx: Tx, actor: Actor, change: Change, confirming = false
       throw error;
     }
   }
+  if (change.kind === "manage_deck_folder")
+    return { action: change.kind, ...await describeLibraryChange(tx, actor.id, change.operation, confirming) };
   if (change.kind === "organize_decks")
     return { action: change.kind, decks: await describeDeckLabels(tx, actor.id, change.decks, confirming) };
   if (!actor.playerId)
@@ -621,6 +625,9 @@ async function applyReviewedChange(
     );
   let result;
   switch (change.kind) {
+    case "manage_deck_folder":
+      result = await applyLibraryChange(tx, actor.id, change.operation);
+      break;
     case "organize_decks":
       if (summary.action !== "organize_decks") throw new MemberInputError("Request a new deck preview.");
       result = { decks: await applyDeckLabels(tx, actor.id, summary.decks) };

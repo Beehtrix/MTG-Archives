@@ -1,3 +1,7 @@
+## Current - Deck Library folder actions, December 16, 2026
+
+Branch `feature/member-library-actions` from `d91dd471` implements the folder workflow in #1312. It shares the site writers and five-minute undo, with signed previews, grant checks and replay. The PR records the database and desktop/phone evidence. Local Docker is offline. The hosted runner owns the disposable databases. Further plugin parity remains on #1312.
+
 ## Current - Deck Library browsing in ChatGPT, December 16, 2026
 
 Branch `feature/member-library-browse` from `d91dd471` addresses part of #1312. Members can browse folders, count direct contents and combine folder, tag, bracket and format filters. The member PostgreSQL fixture compares two owners, public discovery and paged roots. The PR records exact-head checks and cumulative verification.

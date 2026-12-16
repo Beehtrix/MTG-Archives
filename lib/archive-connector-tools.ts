@@ -15,6 +15,7 @@ import { deckExportCardSelect, decklistFilename, formatDecklistText } from "./de
 import { connectorOrigin } from "./scan-connector-policy";
 import { readPriceDigest } from "./price-digest-detail";
 import { sampleHandInput, sampleDeckHand, openingOddsInput, openingHandOdds } from "./connector-sample-hands";
+import { FolderUndoError, lastDeckFolderChange } from "./deck-folder-undo";
 import { deckLabelContext } from "./connector-deck-labels";
 import { inboxCutoff, markInboxReadBefore } from "./notifications";
 import { cardRequestCounts, listCardRequests, getCardRequestDetail, setCardRequestStatus, CARD_REQUEST_STATUS_ERRORS } from "./card-request-inbox";
@@ -200,7 +201,7 @@ export function registerArchiveTools(
           {
             type: "text",
             text:
-              error instanceof MemberInputError
+              error instanceof MemberInputError || error instanceof FolderUndoError
                 ? error.message
                 : error instanceof Prisma.PrismaClientKnownRequestError &&
                     error.code === "P2034"
@@ -1788,10 +1789,15 @@ export function registerArchiveTools(
       ),
   );
   server.registerTool(
+    "get_deck_folder_undo",
+    { ...tool("Read your latest eligible Deck Library folder move or deletion and its undo token. Pass the token to a manage_deck_folder undo preview."), inputSchema: {} },
+    () => run(false, async (tx, user) => ({ undo: await lastDeckFolderChange(tx, user.id, false) ?? null })),
+  );
+  server.registerTool(
     "preview_member_change",
     {
       ...tool(
-        "Preview tag and bracket changes for your own decks with organize_decks, review personal physical bulk moves, removals or handoffs with record_bulk_cleanup, or prepare a wishlist request from a member, card trade proposal, counteroffer, trade response, physical exchange, handoff, inventory deletion or deck commitment. For physical Bulk Cleanup, show each selected source, quantity and destination and confirm that the user completed the physical action before recording it. Show the exact summary to the user and ask them to confirm in this chat. Preview does not change the archive.",
+        "Preview creating, renaming, moving, deleting or restoring your own folders and filing decks with manage_deck_folder. Preview tag and bracket changes for your own decks with organize_decks, review personal physical bulk moves, removals or handoffs with record_bulk_cleanup, or prepare a wishlist request from a member, card trade proposal, counteroffer, trade response, physical exchange, handoff, inventory deletion or deck commitment. For physical Bulk Cleanup, show each selected source, quantity and destination and confirm that the user completed the physical action before recording it. Show the exact summary to the user and ask them to confirm in this chat. Preview does not change the archive.",
       ),
       _meta: { securitySchemes: [{ type: "oauth2", scopes: writeScopes }] },
       inputSchema: { change: memberChange },
