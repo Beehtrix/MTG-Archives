@@ -118,7 +118,6 @@ test("single-sided detection, side-specific boundary repairs and normal review c
   await expect(
     page.getByRole("button", { name: "Retry saved request", exact: true }),
   ).toHaveCount(0);
-  await expect(page.locator("#paired-card-1")).toBeFocused();
   await expect(
     item.getByRole("combobox", { name: "Condition", exact: true }),
   ).toHaveValue("LP");
@@ -331,6 +330,9 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
   await expect(
     page.getByRole("button", { name: "Retry saved request", exact: true }),
   ).toHaveCount(0);
+  await expect(
+    page.locator("#paired-card-1"),
+  ).toBeFocused();
   await expect(
     (await openScanTools(page, "Review")).getByRole("spinbutton", { name: "Item number", exact: true }),
   ).toHaveValue("2");
