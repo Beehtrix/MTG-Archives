@@ -1,6 +1,11 @@
 import { DeckSection } from "@prisma/client";
 import { deckSectionLabel, deckSections } from "./decks";
 
+export const deckExportCardSelect = {
+  section: true, quantity: true, cardName: true,
+  card: { select: { setCode: true, collectorNumber: true } },
+} as const;
+
 type ExportCard = {
   section: DeckSection;
   quantity: number;

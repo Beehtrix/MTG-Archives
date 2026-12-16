@@ -1,3 +1,5 @@
+import { deckExportCardSelect, decklistFilename, formatDecklistText } from "./deck-export";
+import { connectorOrigin } from "./scan-connector-policy";
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
@@ -551,6 +553,24 @@ export function registerArchiveTools(
           input,
         ),
       ),
+  );
+  server.registerTool(
+    "export_decklist",
+    { ...tool("Export an owned or published deck in the site's importable text format, including sections and known printings. The download always contains the complete deck. For large exports, share the download link."), inputSchema: { deckId: id } },
+    ({ deckId }) => run(false, async (tx, user) => {
+      const inlineRowLimit = 500;
+      const deck = await tx.deck.findFirst({
+        where: { id: deckId, OR: [{ ownerUserId: user.id }, publicDeckWhere()] },
+        select: { name: true, cards: { where: { quantity: { gt: 0 } }, select: deckExportCardSelect, take: inlineRowLimit + 1 } },
+      });
+      if (!deck) throw new MemberInputError("This deck is unavailable.");
+      const text = deck.cards.length <= inlineRowLimit ? formatDecklistText(deck.cards) : null;
+      return {
+        filename: decklistFilename(deck.name),
+        downloadUrl: connectorOrigin() + "/api/decks/" + encodeURIComponent(deckId) + "/export",
+        text: text !== null && Buffer.byteLength(text, "utf8") <= 24_000 ? text : null,
+      };
+    }),
   );
   server.registerTool(
     "get_deck_label_context",

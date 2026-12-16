@@ -1,3 +1,7 @@
+## Current - Decklist export in ChatGPT, December 16, 2026
+
+Branch `feature/member-deck-export` from `d91dd471` covers the existing text export workflow for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Members can download an owned or published deck, with ordinary lists also returned inline. The site download checks current visibility. The PR records formatter tests, hosted two-account visibility and large-list checks, and desktop and phone file comparisons. Source worktree only. Hosted validation supplies the review runtime while local Docker is offline. Next step after qualification is review.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.
