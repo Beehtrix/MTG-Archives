@@ -88,9 +88,9 @@ export async function closeInterruptedRun(db: PrismaClient, userId: string, valu
     const { run, session, grant } = await ownedRun(tx, userId, input.runId);
     if (grant?.receipt) return grant.receipt;
     const current = await evidence(tx, run);
-    if (current.revision !== input.revision) throw conflict("Received images changed. Refresh the recovery details before closing.");
+    if (current.revision !== input.revision) throw conflict("Cannot close because the received images changed. Refresh the recovery details.");
     const lastReceived = current.received.at(-1) ?? 0;
-    if (input.expectedImages !== null && input.expectedImages < lastReceived) throw conflict("The expected total is below a received image number.");
+    if (input.expectedImages !== null && input.expectedImages < lastReceived) throw conflict("Choose an expected total at least as high as the last received image number.");
     const count = input.expectedImages ?? lastReceived;
     const received = new Set(current.received);
     const missing = Array.from({ length: count }, (_, i) => i + 1).filter(n => !received.has(n));

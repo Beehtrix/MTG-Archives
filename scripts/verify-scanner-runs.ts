@@ -18,9 +18,9 @@ import { createScannerBatch, claimScannerRun, pollScannerRun, receiveScannerImag
 import { scannerSiteEpoch, scannerStartMarkerExists } from "../lib/scanner-control-files";
 import { scannerRunError } from "../lib/scanner-errors";
 import { scannerContinuation, currentScannerContinuation } from "../lib/scanner-continuation";
-import { getAcquisitionSession } from "../lib/acquisition-store";
+import { beginAcquisitionPhoto, finalizeAcquisitionPhoto, getAcquisitionSession } from "../lib/acquisition-store";
 import { captureSummary } from "../lib/acquisition-domain";
-import { readAcquisitionPhotoBytes, photoDigest } from "../lib/acquisition-files";
+import { inspectAcquisitionPhoto, readAcquisitionPhotoBytes, photoDigest } from "../lib/acquisition-files";
 import { eligibleScannerOriginals } from "../lib/scanner-retention";
 import { purgeCommittedAcquisitionPhotos, purgeTrashedAcquisitionPhotos } from "../lib/acquisition-photo-retention";
 import { ensureCorrectionAccount } from "../lib/acquisition-correction-library";
@@ -515,6 +515,7 @@ export async function verifyScannerRuns(db: PrismaClient) {
     await assert.rejects(inspectRecovery(db, other, capturedBatch.runId));
     await assert.rejects(approveTransferRecovery(db, other, { runId: capturedBatch.runId, agentId: replacement.agentId, helperStopped: true }));
     const before = await inspectRecovery(db, tag, capturedBatch.runId);
+    assert.ok("revision" in before);
     assert.deepEqual(before.received, [1]);
     await approveTransferRecovery(db, tag, { runId: capturedBatch.runId, agentId: replacement.agentId, helperStopped: true });
     const instruction = await pollScannerRun(db, replacement.token, epoch);
@@ -540,14 +541,26 @@ export async function verifyScannerRuns(db: PrismaClient) {
     await claimScannerRun(db, partialHelper.token, partialClaim, epoch);
     const partialImage = { ...transfer(1), ...partialClaim };
     const original = await receiveScannerImage(db, partialHelper.token, partialImage, epoch, bytes, "image/png");
+    // A transfer can lose its connection between durable admission and finalization.
+    const inFlight = { ...transfer(2), ...partialClaim };
+    const partialRun = await db.scannerRun.findUniqueOrThrow({ where: { id: partial.runId } });
+    const pendingSlot = await db.acquisitionCaptureSlot.create({ data: { runId: partialRun.acquisitionRunId,
+      requestKey: inFlight.artifactId, position: 1 } });
+    const pendingPhoto = await beginAcquisitionPhoto(db, actor, partial.sessionId, { slotId: pendingSlot.id,
+      uploadKey: inFlight.artifactId, generation: 0, metadata: await inspectAcquisitionPhoto(bytes, "image/png"),
+      inputKind: "CARD_SCAN", sourceMetadata: inFlight });
     await revokeScannerAgent(db, tag, partialHelper.agentId);
     const saved = await inspectRecovery(db, tag, partial.runId);
+    assert.ok("revision" in saved);
+    assert.equal(saved.pending, 1);
     const close = { runId: partial.runId, revision: saved.revision, expectedImages: 4, helperStopped: true, originalsUnavailable: true };
     await assert.rejects(closeInterruptedRun(db, tag, { ...close, originalsUnavailable: false }));
     await assert.rejects(closeInterruptedRun(db, other, close));
     const receipt = await closeInterruptedRun(db, tag, close);
     assert.deepEqual([receipt.received, receipt.missing], [[1], [2,3,4]]);
     assert.deepEqual(await closeInterruptedRun(db, tag, close), receipt);
+    await assert.rejects(finalizeAcquisitionPhoto(db, actor, partial.sessionId, pendingPhoto.id), /closed/);
+    assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: partial.sessionId } })).scannerReleasedSlots, 1);
     assert.deepEqual((await inspectRecovery(db, tag, partial.runId)).closed, receipt);
     await assert.rejects(approveTransferRecovery(db, tag, { runId: partial.runId, agentId: replacement.agentId, helperStopped: true }));
     assert.deepEqual(await readAcquisitionPhotoBytes(original.photoId, "raw", original.digest), bytes);
