@@ -355,9 +355,9 @@ export async function verifyMemberConnector(db: PrismaClient) {
     const foreign = await db.deckFolder.create({ data: { ownerUserId: ids[1], name: "Library root" } });
     await db.deck.update({ where: { id: deck.id }, data: { folderId: child.id } });
     const roots = await reader.call("list_deck_folders", { parentId: null, limit: 1 });
-    const rest = await reader.call("list_deck_folders", { parentId: null, limit: 1, afterId: roots.nextAfterId });
-    assert.deepEqual([...roots.rows, ...rest.rows].map((folder: { id: string; directDeckCount: number }) => folder.id).sort(), [root.id, empty.id].sort());
-    assert.equal(rest.nextAfterId, null);
+    const nextFolders = await reader.call("list_deck_folders", { parentId: null, limit: 1, afterId: roots.nextAfterId });
+    assert.deepEqual([...roots.rows, ...nextFolders.rows].map((folder: { id: string; directDeckCount: number }) => folder.id).sort(), [root.id, empty.id].sort());
+    assert.equal(nextFolders.nextAfterId, null);
     assert.equal((await reader.call("list_deck_folders", { name: "LIBRARY" })).rows[0].childFolderCount, 1);
     const nested = await reader.call("list_deck_folders", { parentId: root.id });
     assert.deepEqual(nested.rows.map((folder: { id: string; directDeckCount: number }) => [folder.id, folder.directDeckCount]), [[child.id, 1]]);
