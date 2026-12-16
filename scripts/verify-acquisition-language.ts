@@ -125,6 +125,9 @@ export async function verifyAcquisitionLanguage(db:PrismaClient,actor:Acquisitio
       conflict:current.slots[position].reviewProblems.includes("conflict")};
   });
   assert(cases.every(row => row.conflict), "split/word language conflicts require the selected evidence: "+JSON.stringify(cases));
+  for (const position of positions) {
+    assert((await review(position)).catalog, "card detail must also show the catalog result at position "+position);
+  }
   for(const position of [1,2,3,4,7,8,9,10,11])assert.equal((await review(position)).review,null);
   for(const position of [12,13,14,15])assert.equal((await review(position)).review,null,"readable code words and persisted conditional options stay pending under the locked consumer");
   console.log("PASS: split primary/opposite language and simulated prior conditional option stay pending under locked confirmation; current producer creates no borrowed interpretation");
