@@ -128,6 +128,17 @@ for (const [label, width, allowWrite] of [
         if (allowWrite)
           expect(JSON.parse(edit.content[0].text).name).toBe("Review box");
         else expect(edit.isError).toBe(true);
+        const delivery = await call("set_notification_delivery_preferences", { channel: "email", cardRequests: true });
+        if (allowWrite) expect(JSON.parse(delivery.content[0].text).preferences.cardRequests).toBe(true);
+        else expect(delivery.isError).toBe(true);
+        await page.goto("/settings/email");
+        const requests = page.getByRole("checkbox", { name: "Email new card requests from visitors" });
+        await expect(requests).toBeChecked({ checked: allowWrite });
+        await page.getByRole("checkbox", { name: "Email trade activity" }).check();
+        await page.getByRole("button", { name: "Save email preferences" }).click();
+        await expect(page.getByText("Email preferences saved.")).toBeVisible();
+        const saved = JSON.parse((await call("get_notification_delivery_preferences")).content[0].text);
+        expect(saved.email).toEqual({ trades: true, wishlistDigest: false, cardRequests: allowWrite });
         await page.goto("/settings/connections");
         const grants = page.getByRole("region", { name: "Connected accounts" });
         await expect(grants.getByText(/Read archive/)).toBeVisible();
