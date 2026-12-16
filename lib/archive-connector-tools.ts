@@ -1,3 +1,7 @@
+import { bulkOwner, readBulkPlan } from "./bulk-cleanup-service";
+import { saveBulkSettingsInTransaction } from "./bulk-cleanup-actions";
+import { bulkSettingsInput } from "./bulk-cleanup-policy";
+import { bulkScopeInput, pullBrowseInput } from "./pull-scope";
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
@@ -55,7 +59,7 @@ import { createLocation } from "./inventory-locations";
 import { addInventoryCardToLocation } from "./inventory-manual";
 import { lockDeckOwners, lockWritableDeck } from "./deck-write-fence";
 import { cardViews } from "./card-view";
-import { readHandoffHistory, readHandoffOptions } from "./card-handoffs";
+import { HandoffError, readHandoffHistory, readHandoffOptions } from "./card-handoffs";
 
 const id = z.string().min(1).max(200);
 const name = z.string().trim().min(1).max(120);
@@ -215,6 +219,47 @@ export function registerArchiveTools(
     }
     return run(write, (tx, user) => work(tx, user, catalog));
   }
+  function runBulk(write: boolean, work: (tx: Tx, user: Member) => Promise<unknown>) {
+    return run(write, async (tx, user) => {
+      try {
+        return await work(tx, user);
+      } catch (error) {
+        if (error instanceof HandoffError) throw new MemberInputError(error.message);
+        throw error;
+      }
+    });
+  }
+  server.registerTool(
+    "get_bulk_cleanup_plan",
+    {
+      ...tool("Plan pulls of excess copies from your own inventory, or review a scan batch's excess. Use FEWER_SECTIONS to cluster inventory pulls, HIGHEST_BOX for the default. Page through plan.pages. Inventory stays in place until you physically pull it and record the action."),
+      inputSchema: {
+        batchId: id.optional(),
+        page: z.number().int().positive().default(1),
+        scope: bulkScopeInput.optional(),
+        browse: pullBrowseInput.optional(),
+      },
+    },
+    (input) => runBulk(false, async (tx, user) => {
+      if (input.batchId && (input.scope || input.browse))
+        throw new MemberInputError("Scan cleanup uses physical order. Supply a batch ID and page only.");
+      const context = await readBulkPlan(tx, await bulkOwner(tx, user.id), {
+        ...input,
+        browse: input.batchId ? undefined : pullBrowseInput.parse(input.browse ?? {}),
+      });
+      if (input.batchId && context.settings.enabled && !context.enabled)
+        throw new MemberInputError("This cleanup batch is unavailable.");
+      return { enabled: context.enabled, settings: context.settings, plan: context.plan };
+    }),
+  );
+  server.registerTool(
+    "set_bulk_cleanup_settings",
+    {
+      ...tool("Save your personal cleanup settings using the current revision from get_bulk_cleanup_plan. Choose whether cleanup is enabled, how many copies to keep and whether deck copies count.", true),
+      inputSchema: bulkSettingsInput.omit({ action: true }).shape,
+    },
+    (input) => runBulk(true, (tx, user) => saveBulkSettingsInTransaction(tx, user.id, { ...input, action: "SETTINGS" })),
+  );
   const setRequest = {
     set: z.string().regex(/^[a-z0-9]{2,8}$/),
     mode: z.enum(["grouped", "variants"]).default("grouped"),
