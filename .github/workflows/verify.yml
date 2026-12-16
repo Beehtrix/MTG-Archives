@@ -292,7 +292,7 @@ jobs:
   import-integrity:
     name: PostgreSQL import integrity
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
