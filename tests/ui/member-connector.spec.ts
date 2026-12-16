@@ -216,7 +216,7 @@ for (const [label, width, allowWrite] of [
         await page.getByPlaceholder("Folder name", { exact: true }).fill("Browser folder");
         await page.getByRole("button", { name: "Create folder", exact: true }).click();
         const folderNav = page.getByRole("navigation", { name: "Deck folders" });
-        await expect(folderNav.getByText("Browser folder", { exact: true })).toBeVisible();
+        await expect(folderNav.getByRole("button", { name: "Browser folder", exact: true })).toBeVisible();
         const folder = await db.deckFolder.findFirstOrThrow({ where: { ownerUserId: id, name: "Browser folder" } });
         const folderPreview = await call("preview_member_change", { change: { kind: "manage_deck_folder",
           operation: { type: "rename", folderId: folder.id, name: "Renamed through ChatGPT" } } });
@@ -226,10 +226,10 @@ for (const [label, width, allowWrite] of [
           const saved = await call("confirm_member_change", { confirmationToken: preview.confirmationToken });
           expect(JSON.parse(saved.content[0].text).result.name).toBe("Renamed through ChatGPT");
           await page.reload();
-          await expect(folderNav.getByText("Renamed through ChatGPT", { exact: true })).toBeVisible();
+          await expect(folderNav.getByRole("button", { name: "Renamed through ChatGPT", exact: true })).toBeVisible();
         } else {
           expect(folderPreview.isError).toBe(true);
-          await expect(folderNav.getByText("Browser folder", { exact: true })).toBeVisible();
+          await expect(folderNav.getByRole("button", { name: "Browser folder", exact: true })).toBeVisible();
         }
         await page.goto("/settings/connections");
         const grants = page.getByRole("region", { name: "Connected accounts" });
