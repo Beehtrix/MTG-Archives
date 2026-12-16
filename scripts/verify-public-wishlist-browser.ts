@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
-import { getPublicWishlistBrowse } from "../lib/public-wishlist-browser";
+import { getPublicWishlistReferences } from "../lib/public-wishlist";
+import { getPublicWishlistBrowse, publicWishNameSuggestions } from "../lib/public-wishlist-browser";
 
 export async function seedPublicWishlistBrowser(db: PrismaClient, tag: string, count = 27) {
   const password = randomUUID(), passwordHash = await bcrypt.hash(password, 4);
@@ -28,7 +29,7 @@ export async function seedPublicWishlistBrowser(db: PrismaClient, tag: string, c
     desiredFinish: i % 3 === 0 ? "NONFOIL" : i % 3 === 1 ? "FOIL" : null, notes: "PRIVATE-WISH-NOTE", desiredCondition: "PRIVATE-CONDITION", desiredLanguage: "PRIVATE-LANGUAGE" })) });
   const hidden = await db.card.create({ data: { scryfallId: randomUUID(), name: "FOREIGN-PRIVATE-WISH", setCode: "prv", collectorNumber: "1", typeLine: "Creature", rarity: "common" } });
   await db.wishlistItem.create({ data: { ownerUserId: peer, cardId: hidden.id, quantity: 999, notes: "PRIVATE-PEER-NOTE" } });
-  const deck = await db.deck.create({ data: { ownerUserId: owner, name: "PRIVATE-DECK", cards: { create: { cardId: cards[0].id, cardName: cards[0].name, quantity: 3 } } } });
+  const deck = await db.deck.create({ data: { ownerUserId: owner, visibility: "PUBLIC", name: "PRIVATE-DECK", cards: { create: { cardId: cards[0].id, cardName: cards[0].name, quantity: 3 } } } });
   const location = await db.inventoryLocation.create({ data: { ownerPlayerId: owner, name: "PRIVATE-STORAGE", normalizedName: "private-storage", kind: "DECK", deckId: deck.id } });
   await db.inventoryItem.createMany({ data: [
     { currentOwnerId: owner, cardId: cards[0].id, quantity: 1, condition: "NM", locationId: location.id },
@@ -41,6 +42,14 @@ export async function seedPublicWishlistBrowser(db: PrismaClient, tag: string, c
     { ownerUserId: owner, cardName: cards[2].name, setCode: "tst", mode: "variants", targetKey: "real", collectorNumber: cards[2].collectorNumber, preferredFinish: "NONFOIL", allowOtherSets: true, allowOtherFinishes: true },
     { ownerUserId: owner, cardName: "Missing catalog wish", setCode: "xyz", mode: "grouped", targetKey: "missing", preferredFinish: "NONFOIL" },
   ] });
+  // Both extra decks request the same card as the public one. Its quantity must
+  // reflect exactly the decks the visitor can see, even when names coincide.
+  for (const visibility of ["PRIVATE", "INHERIT"] as const) {
+    await db.deck.create({ data: { ownerUserId: owner, name: visibility, visibility, cards: { create: [
+      { cardId: cards[0].id, cardName: cards[0].name, quantity: visibility === "PRIVATE" ? 17 : 5 },
+      { cardId: hidden.id, cardName: hidden.name, quantity: 1 },
+    ] } } });
+  }
   return { owner, peer, admin, password, cards, deck, location };
 }
 
@@ -70,6 +79,15 @@ async function main() {
     assert.equal(shared.rows.filter(row => row.wishlist?.category === "sets").length, 2);
     assert.equal(shared.rows.find(row => row.cardName === "Missing catalog wish")!.cardId, "");
     assert.equal(shared.rows.find(row => row.wishlist?.category === "sets" && row.cardName === f.cards[2].name)!.imageUri, f.cards[2].imageUri);
+    const deckWishes = () => getPublicWishlistBrowse(db, f.owner, { category: "decks" });
+    assert.equal((await deckWishes())!.rows.length, 1);
+    const suggestions = async () => publicWishNameSuggestions(db, (await getPublicWishlistReferences(db, f.owner))!.wishes, "foreign");
+    assert.deepEqual(await suggestions(), []);
+    await db.user.update({ where: { id: f.owner }, data: { deckDefaultVisibility: "PUBLIC" } });
+    assert.equal((await deckWishes())!.rows.find(row => row.cardId === f.cards[0].id)!.quantity, 7);
+    assert.deepEqual(await suggestions(), ["FOREIGN-PRIVATE-WISH"]);
+    await db.user.update({ where: { id: f.owner }, data: { deckDefaultVisibility: "PRIVATE" } });
+    assert.deepEqual(await suggestions(), []);
     await db.user.update({ where: { id: f.owner }, data: { publicInventoryHidePricing: true } });
     const hidden = (await getPublicWishlistBrowse(db, f.owner, { sort: "preferredPriceLabel", sortDir: "desc" }))!;
     assert.equal(hidden.params.sort, "cardName");assert.equal(hidden.showPricing, false);assert.ok(hidden.rows.every(row => !JSON.stringify(row).includes("preferredPriceLabel")));

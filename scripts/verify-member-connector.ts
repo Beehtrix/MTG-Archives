@@ -320,6 +320,15 @@ export async function verifyMemberConnector(db: PrismaClient) {
     assert.equal((await reader.call("list_deck_cards", deckQuery)).rows[0].card.typeLine, "Land");
     assert.equal((await reader.call("list_deck_cards", { deckId: deck.id })).rows[0].card, undefined);
     assert.equal((await other.call("list_deck_cards", deckQuery)).rows.length, 0);
+    await db.user.update({ where: { id: ids[0] }, data: { publicWishlistCategories: ["decks"], deckDefaultVisibility: "PRIVATE" } });
+    const sharedNeeds = () => other.call("get_public_wishlist", { username: ids[0] });
+    assert.equal((await sharedNeeds()).totalMatches, 0);
+    await db.deck.update({ where: { id: deck.id }, data: { visibility: "INHERIT" } });
+    assert.equal((await sharedNeeds()).totalMatches, 0);
+    await db.user.update({ where: { id: ids[0] }, data: { deckDefaultVisibility: "PUBLIC" } });
+    assert.equal((await sharedNeeds()).totalMatches, 1);
+    await db.deck.update({ where: { id: deck.id }, data: { visibility: "PRIVATE" } });
+    assert.equal((await sharedNeeds()).totalMatches, 0);
     const second = await owner.call("create_deck", { name: "Second deck" });
     const context = (deckId: string) => reader.call("get_deck_label_context", { deckId });
     await db.commanderBracketRuleSet.create({ data: {

@@ -11,11 +11,11 @@ function database(categories: string[], missing = false) {
   const rows = {
     user: missing ? null : { id: "owner", username: "brian", playerId: "owner-player", publicWishlistCategories: categories },
     wishlistItem: [{ quantity: 3, desiredFinish: "FOIL", card, notes: "PRIVATE-NOTE" }],
-    deck: [{ id: "private-deck", name: "PRIVATE-DECK", cards: [
+    deck: [{ id: "deck-source-id", name: "PRIVATE-DECK", cards: [
       { cardId: card.id, oracleId: card.oracleId, cardName: card.name, quantity: 4, card },
       { cardId: "basic", oracleId: "basic", cardName: "Plains", quantity: 9, card: { ...card, name: "Plains", typeLine: "Basic Land — Plains" } },
     ] }],
-    inventoryItem: [{ quantity: 1, card, location: { deckId: "private-deck", name: "PRIVATE-STORAGE" } }],
+    inventoryItem: [{ quantity: 1, card, location: { deckId: "deck-source-id", name: "PRIVATE-STORAGE" } }],
     tradeWishlistItem: [{ quantity: 2, card, targetOwnerPlayer: { displayName: "PRIVATE-PARTNER" } }],
     collectorWishlistItem: [{ cardName: card.name, setCode: "tst", collectorNumber: "7", preferredFinish: "NONFOIL", allowOtherSets: true, allowOtherFinishes: true }],
   };
@@ -48,7 +48,7 @@ test("public projection keeps each reason's quantity and strips every private so
   assert.deepEqual(Object.fromEntries(view.wishes.map(wish => [wish.category, wish.quantity])), { manual: 3, decks: 3, members: 2, sets: 1 });
   for (const wish of view.wishes) assert.deepEqual(Object.keys(wish).sort(), ["category", "finish", "name", "printing", "quantity"]);
   assert.equal(JSON.stringify(view).includes("PRIVATE-"), false);
-  assert.equal(JSON.stringify(view).includes("private-deck"), false);
+  assert.equal(JSON.stringify(view).includes("deck-source-id"), false);
   assert.match(view.wishes.find(wish => wish.category === "sets")!.finish, /other finishes accepted/);
   for (const call of calls) {
     if (call.query.where.ownerUserId) assert.equal(call.query.where.ownerUserId, "owner");
@@ -56,7 +56,10 @@ test("public projection keeps each reason's quantity and strips every private so
     for (const field of ["notes", "targetOwnerPlayer", "targetInventoryItem", "displayName", "passwordHash", "email"])
       assert.equal(selection.includes(`"${field}"`), false, `${call.model} selected ${field}`);
   }
-  assert.deepEqual(calls.find(call => call.model === "deck")!.query.where, { ownerUserId: "owner", commanderLeagueDeck: null });
+  assert.deepEqual(calls.find(call => call.model === "deck")!.query.where, {
+    ownerUserId: "owner", commanderLeagueDeck: null, ownerUser: { isActive: true },
+    OR: [{ visibility: "PUBLIC" }, { visibility: "INHERIT", ownerUser: { deckDefaultVisibility: "PUBLIC" } }],
+  });
   assert.equal(calls.find(call => call.model === "inventoryItem")!.query.where.currentOwnerId, "owner-player");
   assert.equal(calls.find(call => call.model === "tradeWishlistItem")!.query.where.status, "OPEN");
 });
