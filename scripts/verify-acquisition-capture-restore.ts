@@ -84,8 +84,8 @@ function routes(db: PrismaClient, token: () => string) {
   return { upload: actual("app/api/acquisition/[sessionId]/photos/route.ts", replace),
     photo: actual("app/api/acquisition/[sessionId]/photos/[photoId]/route.ts", replace) };
 }
-function request(sessionId: string, slot: string, key: string, bytes: Buffer, mediaType: string) {
-  return new Request(`http://fixture.local/api/acquisition/${sessionId}/photos?slot=${slot}&key=${key}&generation=0`, {
+function request(sessionId: string, slot: string, key: string, bytes: Buffer, mediaType: string, generation = 0) {
+  return new Request(`http://fixture.local/api/acquisition/${sessionId}/photos?slot=${slot}&key=${key}&generation=${generation}`, {
     method: "POST", headers: { "content-type": mediaType, origin: "http://fixture.local", host: "fixture.local" }, body: new Uint8Array(bytes),
   });
 }
@@ -240,6 +240,33 @@ async function run() {
   assert.equal(duplicate.status, 200); assert.notEqual((await duplicate.json()).id, unacknowledged.id, "Equal bytes in a new physical slot must remain a distinct copy");
   assert.equal(await target.inventoryItem.count(), 1); assert.equal(await target.acquisitionPhoto.count(), 5);
   equalTables(await snapshot(source), after); assert.deepEqual(await files(sourceRoot), sourceFiles);
+  // Exercise the HTTP handler beyond the first review page in the isolated restored database.
+  const largeBox = await target.inventoryLocation.create({ data: {
+    ownerPlayerId: owner.player.id, name: "Photo pagination", normalizedName: tag + "-photos",
+    storageLayout: { capacity: 150, sections: [{ name: "A", capacity: 150 }] },
+  } });
+  const large = await createAcquisitionSession(target, actor, {
+    requestKey: randomUUID(), ownerPlayerId: owner.player.id, locationId: largeBox.id, section: "A",
+    policy: { kind: "MANUAL", quantity: 150 }, run: { providerId: "phone-photo-v1",
+      runId: randomUUID(), enforcement: "LOGICAL_ALLOCATION", controls: ["STOP", "CANCEL", "PAUSE", "RESUME"] },
+  });
+  const batchId = large.session.id, lateParams = { params: Promise.resolve({ sessionId: batchId }) };
+  await executeAcquisitionCommand(target, actor, batchId, { requestKey: randomUUID(), revision: 0, command: "START" });
+  for (let n = 1; n <= 150; n++) {
+    const { slot: late } = await reserveAcquisitionCaptureSlot(target, actor, batchId, randomUUID());
+    if (n <= 100) continue;
+    for (const generation of [0, 1]) {
+      const upload = request(batchId, late.id, randomUUID(), samples[generation], media[generation], generation);
+      const response = await targetRoutes.upload.POST(upload, lateParams);
+      assert.equal(response.status, 200, `slot ${n}, generation ${generation}: ${await response.clone().text()}`);
+      assert.equal((await response.json()).ready, true);
+    }
+  }
+  const wrongSlot = request(batchId, another.slot.id, randomUUID(), samples[0], media[0]);
+  const denied = await targetRoutes.upload.POST(wrongSlot, lateParams);
+  assert.ok(denied.status >= 400);
+  assert.match(await denied.text(), /slot unavailable/i);
+  assert.equal(wrongSlot.bodyUsed, false, "Reject wrong-batch slots before accepting bytes");
   console.log(JSON.stringify({ passed: true, publicTables: Object.keys(after).length, originalPhotos: 4,
     formats: ["JPEG", "PNG", "WebP"], committedCopies: 1, retainedPendingCopies: 2, retainedOverflowCopies: 1,
     overflowReviewPreserved: true, restoredOverflowCommitRefusedWithoutWrites: true, restoredAckReplays: 2,
