@@ -233,6 +233,34 @@ export async function verifyMemberConnector(db: PrismaClient) {
     } finally {
       await db.user.deleteMany({ where: { id: adminId } });
     }
+    const alertDefaults = await reader.call("get_price_alert_settings");
+    assert.equal(alertDefaults.enabled, false);
+    assert.equal(alertDefaults.minPercent, 25);
+    const setAlerts = (changes: Record<string, unknown>) => owner.call("set_price_alert_settings", { changes });
+    await assert.rejects(reader.call("set_price_alert_settings", { changes: { enabled: true } }), /authorized/);
+    await assert.rejects(old.call("get_price_alert_settings"), /authorized/);
+    await assert.rejects(setAlerts({}));
+    await assert.rejects(setAlerts({ minPercent: 20_000 }));
+    await assert.rejects(setAlerts({ userId: ids[1], enabled: true }));
+    assert.equal(await db.pricingAlertPreference.count({ where: { userId: ids[0] } }), 0);
+    await setAlerts({ enabled: true, provider: "cardmarket", finish: "foil", currency: "eur" });
+    const enabledAt = new Date("2026-09-20T14:00:00Z"), lastCheckedAt = new Date("2026-09-21T03:00:00Z");
+    const lastProcessedImportDate = new Date("2026-09-20T00:00:00Z");
+    await db.pricingAlertPreference.update({ where: { userId: ids[0] }, data: { enabledAt, lastCheckedAt, lastSentAt: lastCheckedAt, lastProcessedImportDate } });
+    const savedAlert = await setAlerts({ minPercent: 12.25 });
+    assert.equal(savedAlert.minPercent, 12.25);
+    assert.equal(savedAlert.currency, "EUR");
+    assert.equal(savedAlert.provider, "cardmarket");
+    assert.equal(savedAlert.finish, "foil");
+    assert.equal(savedAlert.enabledAt, enabledAt.toISOString());
+    assert.equal(savedAlert.lastCheckedAt, lastCheckedAt.toISOString());
+    assert.equal(savedAlert.lastSentAt, lastCheckedAt.toISOString());
+    assert.equal(savedAlert.lastProcessedImportDate, lastProcessedImportDate.toISOString());
+    assert.deepEqual(await other.call("get_price_alert_settings"), alertDefaults);
+    await setAlerts({ enabled: false });
+    const subscribedAgain = await setAlerts({ enabled: true });
+    assert.ok(Date.parse(subscribedAgain.enabledAt) > enabledAt.getTime());
+    assert.equal(subscribedAgain.lastProcessedImportDate, null);
     const discovery = await reader.client.listTools();
     for (const required of [
       "search_inventory",

@@ -160,6 +160,24 @@ for (const [label, width, allowWrite] of [
           expect(cleanup.isError).toBe(true);
           expect((await db.inventoryItem.findUniqueOrThrow({ where: { id: stock.id } })).quantity).toBe(2);
         }
+        const updateAlerts = await call("set_price_alert_settings", { changes: { minPercent: 14.25 } });
+        if (allowWrite) expect(JSON.parse(updateAlerts.content[0].text).minPercent).toBe(14.25);
+        else expect(updateAlerts.isError).toBe(true);
+        await page.goto("/settings/pricing-alerts");
+        const percent = page.getByLabel("Minimum percent", { exact: true });
+        await expect(percent).toHaveValue(allowWrite ? "14.25" : "25");
+        await expect(percent).toHaveAttribute("max", "10000");
+        await percent.fill("20000");
+        expect(await percent.evaluate(element => (element as HTMLInputElement).validity.rangeOverflow)).toBe(true);
+        // Exercise server validation independently of native browser validation.
+        await percent.evaluate(element => element.removeAttribute("max"));
+        await page.getByRole("button", { name: "Save Pricing digest" }).click();
+        await expect(page.getByRole("alert").filter({ hasText: /minimum percent/i })).toBeVisible();
+        await expect(percent).toHaveValue(allowWrite ? "14.25" : "25");
+        await percent.fill("11.75");
+        await page.getByRole("button", { name: "Save Pricing digest" }).click();
+        await expect(page.getByText("Preferences saved.")).toBeVisible();
+        expect(JSON.parse((await call("get_price_alert_settings")).content[0].text).minPercent).toBe(11.75);
         await page.goto("/settings/connections");
         const grants = page.getByRole("region", { name: "Connected accounts" });
         await expect(grants.getByText(/Read archive/)).toBeVisible();

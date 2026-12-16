@@ -52,8 +52,12 @@ Ask to add or remove tags, assign or clear a bracket, or organize several decks 
 
 After you physically pull excess copies, ChatGPT can record a move to a bulk box or section, a removal, or a gift or immediate trade with another member or a named external recipient. Enable personal Bulk Cleanup and authorize archive changes. Review the printing, source section, quantity and destination for each selection before confirming. The archive checks your current excess-copy plan, including its pull strategy, holds and exclusions. If the selection changes, request a fresh preview. Applied actions and recorded rejections appear in Card Hunt under Recent cleanup history.
 
+## Personal price alerts
+
+Ask ChatGPT to read or change your daily price digest settings, including the provider, finish, currency, price type and movement thresholds. For example, ask to use a 15% threshold for foil cards and keep the minimum prior price at USD 2. The percentage rule also needs the percent or either threshold mode. Changes apply to pending imports. Turning alerts on after a pause begins a new subscription window. You can review the same settings on the Price alerts page.
+
 ## Workflows still on the site
 
-Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, scan-batch cleanup, pricing alerts, delivery destinations and test sends, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
+Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, scan-batch cleanup, delivery destinations and test sends, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
 
 The standard database migration expands the existing grant scope constraint. The server URL, OAuth client ID and installation settings carry forward.

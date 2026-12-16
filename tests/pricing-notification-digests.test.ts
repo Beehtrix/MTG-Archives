@@ -7,6 +7,25 @@ import {
   priorUtcDay,
 } from "../lib/pricing-notification-digests";
 
+import { readPriceAlertForm, priceAlertView } from "../lib/pricing-alert-preferences";
+
+test("Price alert forms reject invalid thresholds and accept both endpoints", () => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(priceAlertView(null))) form.set(key, String(value));
+  for (const [field, maximum] of [["minAbsolute", 100_000], ["minPercent", 10_000], ["minPriorPrice", 100_000]] as const) {
+    for (const value of ["", "-1", "0.001", "invalid", "Infinity", String(maximum + 0.01)]) {
+      form.set(field, value);
+      assert.equal(readPriceAlertForm(form).success, false, field + " " + value);
+    }
+    for (const value of [0, 0.01, 1.15, maximum]) {
+      form.set(field, String(value));
+      const result = readPriceAlertForm(form);
+      assert.ok(result.success);
+      assert.equal(result.data[field], value);
+    }
+  }
+});
+
 test("Pricing digest uses the previous UTC observation day at date boundaries", () => {
   assert.equal(priorUtcDay(new Date("2026-01-01T02:00:00Z")), "2025-12-31");
   assert.equal(priorUtcDay(new Date("2026-03-01T23:59:59Z")), "2026-02-28");

@@ -10,97 +10,25 @@ import { requireLogin } from "@/lib/auth";
 import { queryPricingJson } from "@/lib/pricing-db-query";
 import { prisma } from "@/lib/prisma";
 
-const providers = [
-  "tcgplayer",
-  "cardmarket",
-  "cardkingdom",
-  "manapool",
-  "mtgo",
-  "cardhoarder",
-] as const;
-const finishes = ["normal", "foil", "etched"] as const;
-const modes = ["absolute", "percent", "either"] as const;
+import { finishes, providers, readPriceAlertForm, savePriceAlerts, thresholdLimits } from "@/lib/pricing-alert-preferences";
 
-function choice(
-  value: FormDataEntryValue | null,
-  options: readonly string[],
-  fallback: string,
-) {
-  const text = String(value ?? "");
-  return options.includes(text) ? text : fallback;
-}
-
-function threshold(
-  value: FormDataEntryValue | null,
-  fallback: number,
-  maximum: number,
-) {
-  if (value === null || String(value).trim() === "") return fallback;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 && parsed <= maximum
-    ? Number(parsed.toFixed(2))
-    : fallback;
-}
+const invalidMessages: Record<string, string> = {
+  minAbsolute: "Enter a minimum per-card change from 0 to 100,000 with up to two decimal places.",
+  minPercent: "Enter a minimum percent from 0 to 10,000 with up to two decimal places.",
+  minPriorPrice: "Enter a minimum prior price from 0 to 100,000 with up to two decimal places.",
+};
 
 async function savePricingAlerts(form: FormData) {
   "use server";
   const user = await requireLogin();
   if (!user.playerId)
     throw new Error("An inventory owner is required for pricing alerts.");
-  const previous = await prisma.pricingAlertPreference.findUnique({
-    where: { userId: user.id },
-  });
-  const enabled = form.get("enabled") === "on";
-  const provider = choice(form.get("provider"), providers, "tcgplayer");
-  const finish = choice(form.get("finish"), finishes, "normal");
-  const priceType = choice(
-    form.get("priceType"),
-    ["retail", "buylist"],
-    "retail",
-  );
-  const currencyInput = String(form.get("currency") ?? "USD").toUpperCase();
-  const currency = /^[A-Z]{3}$/.test(currencyInput) ? currencyInput : "USD";
-  const thresholdMode = choice(form.get("thresholdMode"), modes, "absolute");
-  const minAbsolute = threshold(form.get("minAbsolute"), 2, 100_000);
-  const minPercent = threshold(form.get("minPercent"), 25, 10_000);
-  const minPriorPrice = threshold(form.get("minPriorPrice"), 1, 100_000);
-  const changed =
-    !previous ||
-    previous.provider !== provider ||
-    previous.finish !== finish ||
-    previous.priceType !== priceType ||
-    previous.currency !== currency ||
-    previous.thresholdMode !== thresholdMode ||
-    Number(previous.minAbsolute) !== minAbsolute ||
-    Number(previous.minPercent) !== minPercent ||
-    Number(previous.minPriorPrice) !== minPriorPrice;
-  const data = {
-    enabled,
-    enabledAt: enabled
-      ? changed || !previous?.enabled
-        ? new Date()
-        : previous.enabledAt
-      : null,
-    provider,
-    finish,
-    priceType,
-    currency,
-    thresholdMode,
-    minAbsolute,
-    minPercent,
-    minPriorPrice,
-    lastSentAt: changed || !previous?.enabled ? null : previous.lastSentAt,
-    lastCheckedAt:
-      changed || !previous?.enabled ? null : previous.lastCheckedAt,
-    lastProcessedImportDate:
-      changed || !previous?.enabled ? null : previous.lastProcessedImportDate,
-    lastError: null,
-  };
-  await prisma.pricingAlertPreference.upsert({
-    where: { userId: user.id },
-    create: { userId: user.id, ...data },
-    update: data,
-  });
+  const parsed = readPriceAlertForm(form);
+  if (!parsed.success) {
+    const field = String(parsed.error.issues[0]?.path[0] ?? "settings");
+    redirect("/settings/pricing-alerts?invalid=" + encodeURIComponent(field));
+  }
+  await prisma.$transaction(tx => savePriceAlerts(tx, user.id, parsed.data));
   revalidatePath("/settings/pricing-alerts");
   redirect("/settings/pricing-alerts?saved=1");
 }
@@ -108,10 +36,10 @@ async function savePricingAlerts(form: FormData) {
 export default async function PricingAlertsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string }>;
+  searchParams: Promise<{ saved?: string; invalid?: string }>;
 }) {
   const user = await requireLogin();
-  const [{ saved }, preference, recent] = await Promise.all([
+  const [{ saved, invalid }, preference, recent] = await Promise.all([
     searchParams,
     prisma.pricingAlertPreference.findUnique({ where: { userId: user.id } }),
     prisma.notification.findMany({
@@ -162,6 +90,7 @@ export default async function PricingAlertsPage({
         <p className="text-sm text-zinc-400">
           The daily digest checks owned copies in one finish. Choose non-foil, foil or etched to get alerts when those copies cross your price threshold.
         </p>
+        {invalid && <p role="alert" className="text-amber-200">{Object.hasOwn(invalidMessages, invalid) ? invalidMessages[invalid] : "Choose a valid provider, finish, price type, currency and threshold rule."}</p>}
         {saved === "1" ? (
           <p role="status" className="text-emerald-200">
             Preferences saved.
@@ -262,6 +191,8 @@ export default async function PricingAlertsPage({
           Minimum per-card change
           <input
             name="minAbsolute"
+            required
+            max={thresholdLimits.minAbsolute}
             type="number"
             min="0"
             step="0.01"
@@ -273,6 +204,8 @@ export default async function PricingAlertsPage({
           Minimum percent
           <input
             name="minPercent"
+            required
+            max={thresholdLimits.minPercent}
             type="number"
             min="0"
             step="0.01"
@@ -284,6 +217,8 @@ export default async function PricingAlertsPage({
           Minimum prior price for percent
           <input
             name="minPriorPrice"
+            required
+            max={thresholdLimits.minPriorPrice}
             type="number"
             min="0"
             step="0.01"
