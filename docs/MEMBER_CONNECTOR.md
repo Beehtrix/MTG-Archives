@@ -11,6 +11,7 @@ Open **Settings → Connections** on the archive to find the server URL and clie
 | “Is this wish already in an accepted trade? Who else has it?” | Read wishlist quantities, alternative partners, public stock, both sides of a trade and its current status. |
 | “Offer one of these cards to Sam.” | Prepare card proposals and counters, accept, decline or cancel a proposal, or confirm your side of an actual physical exchange. Each participant confirms separately. |
 | “Give this copy to Alex.” | Show eligible stock and recipients, record a handoff and look up its history. |
+| “Which guest requests are waiting? Can I pull the cards for the oldest one?” | List requests sent to your collection, compare requested quantities with current public stock, and plan a Card Hunt from the request ID. Update its status when you are ready. |
 | “Add these copies to my box.” | Create storage, add copies, move stock between locations or sections, or delete a selected stack. |
 | “How did our league score? Which rows failed in my import?” | Read games, standings, import status and row messages, check notifications and update workflow defaults. |
 | “Mark my current inbox read.” | Read the unread count with `list_notifications`, then pass its `before` cutoff to `mark_inbox_read`. Later arrivals stay unread. |

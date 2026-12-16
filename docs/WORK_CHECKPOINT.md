@@ -1,3 +1,7 @@
+## Current - Guest card requests in ChatGPT, December 16, 2026
+
+Branch `feature/plugin-guest-card-requests` from `d91dd471` adds the member request inbox, current printing availability, and status changes for #1312. The PR records owner-only read and write tests, the Card Hunt handoff and status transition checks. Local and hosted tests use synthetic requests.
+
 ## Current - Member inbox, December 16, 2026
 
 Branch `fix/notification-inbox-snapshot` from `d91dd471` covers #1158 and the inbox workflow in #1312. Website and ChatGPT bulk reads use the same recipient and exclusive cutoff. The PR records browser pagination, later arrivals, replay and write-grant checks on synthetic accounts.
