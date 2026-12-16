@@ -22,6 +22,12 @@ For deck questions, `list_deck_cards` can include rules text, face data, mana co
 
 The [plugin coverage tracker](https://github.com/sefaction/MTG-Archives/issues/1312) includes member workflows, explicitly authorized administrator workflows and verification in ChatGPT. Server tool discovery and the tools enabled in a particular ChatGPT workspace can differ. Workspace owners can check for tool changes in the plugin settings. [ChatGPT custom MCP server guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
+## Sample hands and opening odds
+
+Ask to deal a hand from your deck or a published deck. Reuse its seed on the Sample Hands page to see the same draw. ChatGPT can simulate a London mulligan, let you choose the exact copies to put on the bottom, and draw after you keep. The simulation includes the mainboard, with commanders in the command zone and sideboards and maybeboards excluded.
+
+For questions like "What are the odds of opening at least two lands?", ChatGPT can calculate the probability without replacement before mulligans, using up to seven cards. You can also pick specific deck rows. A spell with a land face counts as land-capable. Unknown card types produce lower and upper bounds. Chat simulations support up to 50,000 playable copies, 25 mulligans and 500 additional draws per request. The odds calculation works directly from quantities.
+
 ## Confirming changes
 
 For trade actions, partner wishlist activity, gifts, deck commitments and inventory deletion, ChatGPT shows the affected members, cards and quantities. Confirm in the following chat message. A preview expires after ten minutes. A change to the reviewed facts requires a new preview. Retrying a successful confirmation during that window returns its receipt. Claiming a physical exchange requires the member to say that the cards changed hands.

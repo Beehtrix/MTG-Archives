@@ -1,3 +1,7 @@
+## Current - Member sample hands and opening probabilities, December 16, 2026
+
+Branch `feature/member-sample-hands` from `d91dd471` covers [#1312](https://github.com/sefaction/MTG-Archives/issues/1312) seeded opening hands, London mulligans and opening odds for owned or published decks. Reuses the site engine and the transactional snapshot reader shared with #1330. The PR tracks probability and replay tests, desktop and phone seeded draws, and private access and freshness in PostgreSQL. Source worktree only. Hosted review supplies the database and browser while local Docker is offline. Next step after exact-head checks is review.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.

@@ -320,6 +320,32 @@ export async function verifyMemberConnector(db: PrismaClient) {
     assert.equal((await reader.call("list_deck_cards", deckQuery)).rows[0].card.typeLine, "Land");
     assert.equal((await reader.call("list_deck_cards", { deckId: deck.id })).rows[0].card, undefined);
     assert.equal((await other.call("list_deck_cards", deckQuery)).rows.length, 0);
+    const practice = await db.deck.create({ data: { ownerUserId: ids[0], name: "Practice", visibility: "PRIVATE", cards: { create: [
+      { cardName: tag, cardId: card.id, section: "MAINBOARD", quantity: 4 },
+      { cardName: "Unknown fixture", section: "MAINBOARD", quantity: 7 }, { cardName: "Side fixture", section: "SIDEBOARD", quantity: 8 },
+    ] } } });
+    const practiceInput = { deckId: practice.id, seed: "repeatable" };
+    const hand = await reader.call("sample_deck_hand", practiceInput);
+    assert.equal(hand.hand.length, 7);
+    assert.equal(hand.remainingLibrary, 4);
+    assert.deepEqual(await reader.call("sample_deck_hand", practiceInput), hand);
+    const oddsInput = { deckId: practice.id, match: { kind: "land_capable" }, atLeast: 2 };
+    const odds = await reader.call("get_opening_hand_odds", oddsInput);
+    assert.equal(odds.matchingCopies, 4);
+    assert.equal(odds.unknownCopies, 7);
+    assert.equal(odds.maximumProbability, 1);
+    assert.ok(odds.minimumProbability > 0 && odds.minimumProbability < 1);
+    await assert.rejects(old.call("sample_deck_hand", practiceInput), /authorized/);
+    await assert.rejects(other.call("get_opening_hand_odds", oddsInput), /unavailable/);
+    await assert.rejects(other.call("sample_deck_hand", practiceInput), /unavailable/);
+    await db.deck.update({ where: { id: practice.id }, data: { visibility: "PUBLIC" } });
+    assert.deepEqual(await other.call("sample_deck_hand", practiceInput), hand);
+    const redeal = await reader.call("sample_deck_hand", { ...practiceInput, revision: hand.revision, mulligans: 1 });
+    const keep = { ...practiceInput, revision: redeal.revision, mulligans: 1, bottomInstanceIds: [redeal.hand[0].instanceId], drawCount: 1 };
+    assert.equal((await reader.call("sample_deck_hand", keep)).hand.length, 7);
+    await db.deckCard.updateMany({ where: { deckId: practice.id, cardId: card.id }, data: { quantity: 3 } });
+    await assert.rejects(reader.call("sample_deck_hand", keep), /changed/);
+    await db.deck.update({ where: { id: practice.id }, data: { visibility: "PRIVATE" } });
     const second = await owner.call("create_deck", { name: "Second deck" });
     const context = (deckId: string) => reader.call("get_deck_label_context", { deckId });
     await db.commanderBracketRuleSet.create({ data: {

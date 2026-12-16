@@ -1,11 +1,11 @@
 import {
+  type Prisma,
   DeckFormat,
   DeckSection,
   DefaultCollectionVisibility,
   Visibility,
 } from "@prisma/client";
-import type { CurrentUser } from "./auth";
-import { canViewDeck } from "./decks";
+import { publicDeckWhere } from "./decks";
 import { prisma } from "./prisma";
 import { resolveDeckVisibility } from "./visibility";
 
@@ -107,11 +107,18 @@ function cardFaces(value: unknown): DeckSnapshotFace[] {
 
 export async function loadVisibleDeckSnapshot(
   deckId: string,
-  user: CurrentUser | null,
+  user: { id: string; playerId: string | null } | null,
   adminModeEnabled = false,
+  store: Pick<Prisma.TransactionClient, "deck"> = prisma,
 ): Promise<DeckSnapshot | null> {
-  const deck = await prisma.deck.findUnique({
-    where: { id: deckId },
+  const visibilityFilter = adminModeEnabled ? {} : {
+    OR: [...(user ? [{ ownerUserId: user.id }] : []), publicDeckWhere()],
+  };
+  const deck = await store.deck.findFirst({
+    where: {
+      id: deckId,
+      ...visibilityFilter,
+    },
     select: {
       id: true,
       name: true,
@@ -131,7 +138,7 @@ export async function loadVisibleDeckSnapshot(
         },
       },
       cards: {
-        orderBy: [{ section: "asc" }, { cardName: "asc" }],
+        orderBy: [{ section: "asc" }, { cardName: "asc" }, { id: "asc" }],
         select: {
           id: true,
           cardId: true,
@@ -162,7 +169,7 @@ export async function loadVisibleDeckSnapshot(
       },
     },
   });
-  if (!deck || !canViewDeck(user, deck, adminModeEnabled)) return null;
+  if (!deck) return null;
 
   const league = deck.commanderLeagueDeck?.league;
   return {

@@ -124,6 +124,19 @@ for (const [label, width, allowWrite] of [
           JSON.parse((await call("search_inventory")).content[0].text)
             .totalCopies,
         ).toBe(0);
+        const practiceDeck = await db.deck.create({ data: {
+          ownerUserId: id, name: "Sample fixture", visibility: "PRIVATE",
+          cards: { create: Array.from({ length: 10 }, (_, i) => ({ cardName: "Sample card " + i, quantity: 1 })) },
+        } });
+        const practice = { deckId: practiceDeck.id, seed: "site-parity" };
+        const hand = JSON.parse((await call("sample_deck_hand", practice)).content[0].text);
+        await page.goto("/decks/" + practiceDeck.id + "/hands");
+        await page.getByText("Reproduce a hand with a seed").click();
+        await page.getByLabel("Simulation seed").fill(hand.seed);
+        await page.getByRole("button", { name: "Deal seeded hand" }).click();
+        const handCards = page.getByRole("region", { name: "Sample hand cards" }).locator("article");
+        await expect(handCards).toHaveCount(7);
+        for (const [index, card] of hand.hand.entries()) await expect(handCards.nth(index)).toContainText(card.name);
         const edit = await call("create_location", { name: "Review box" });
         if (allowWrite)
           expect(JSON.parse(edit.content[0].text).name).toBe("Review box");

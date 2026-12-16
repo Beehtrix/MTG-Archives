@@ -1,3 +1,4 @@
+import { openingHandOdds, sampleDeckHand } from "../lib/connector-sample-hands";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DeckSection } from "@prisma/client";
@@ -232,4 +233,45 @@ test("empty and undersized decks deal gracefully", () => {
   const mulligan = mulliganSampleHand(small);
   assert.equal(mulligan.hand.length, 3);
   assert.equal(requiredMulliganBottomCount(mulligan), 1);
+});
+
+test("Opening odds count deck rows without replacement and bound unresolved land types", () => {
+  const entries = [
+    entry("land", { quantity: 2, card: printing({ typeLine: "Land" }) }),
+    entry("spell", { quantity: 7 }), entry("unknown", { card: null, quantity: 1 }),
+    entry("commander", { isCommander: true, quantity: 1 }), entry("side", { section: "SIDEBOARD", quantity: 5 }),
+  ];
+  const result = openingHandOdds(entries, { deckId: "deck", match: { kind: "land_capable" }, atLeast: 1 });
+  assert.equal(result.libraryCopies, 10);
+  assert.equal(result.matchingCopies, 2);
+  assert.equal(result.unknownCopies, 1);
+  assert.ok(Math.abs(result.minimumProbability - 14 / 15) < 1e-12);
+  assert.ok(Math.abs(result.maximumProbability - 119 / 120) < 1e-12);
+  const options = { deckId: "deck", match: { kind: "deck_rows" as const, rowIds: ["land", "land", "side"] }, atLeast: 2 };
+  const exact = openingHandOdds(entries, options);
+  assert.equal(exact.unknownCopies, 0);
+  assert.ok(Math.abs(exact.minimumProbability - 7 * 6 / 90) < 1e-12);
+  assert.equal(exact.minimumProbability, exact.maximumProbability);
+  assert.equal(openingHandOdds(entries, { ...options, atLeast: 3 }).maximumProbability, 0);
+  assert.equal(openingHandOdds([], { deckId: "deck", match: { kind: "land_capable" }, atLeast: 0 }).minimumProbability, 1);
+  assert.throws(() => openingHandOdds(entries, { ...options, match: { kind: "deck_rows", rowIds: ["missing"] } }));
+});
+
+test("A shared seed replays the site hand across mulligans, bottom choices and subsequent draws", () => {
+  const entries = Array.from({ length: 12 }, (_, i) => entry("row-" + i, { quantity: 1 }));
+  const input = { deckId: "deck", seed: "repeat", mulligans: 1, drawCount: 0 };
+  const pending = sampleDeckHand(entries, input);
+  const site = mulliganSampleHand(createSampleHandState(entries, input.seed));
+  assert.deepEqual(pending.hand.map(c => c.instanceId), site.hand.map(c => c.instanceId));
+  const bottomInstanceIds = [pending.hand[0].instanceId];
+  const kept = sampleDeckHand(entries, { ...input, revision: pending.revision, bottomInstanceIds, drawCount: 2 });
+  const expected = drawSampleHandCard(drawSampleHandCard(keepSampleHand(site, bottomInstanceIds)));
+  assert.deepEqual(kept.hand.map(c => c.instanceId), expected.hand.map(c => c.instanceId));
+  assert.equal(kept.remainingLibrary, expected.library.length);
+  assert.throws(() => sampleDeckHand(entries, { ...input, bottomInstanceIds: ["missing"] }), /current hand/);
+  assert.throws(() => sampleDeckHand(entries.slice(1), { ...input, revision: pending.revision }), /changed/);
+  assert.throws(() => sampleDeckHand([entry("huge", { quantity: 2_000_000_000 })], input), /too large/);
+  assert.equal(openingHandOdds([entry("huge", { quantity: 2_000_000_000 })], {
+    deckId: "deck", match: { kind: "deck_rows", rowIds: ["huge"] }, atLeast: 7,
+  }).minimumProbability, 1);
 });
