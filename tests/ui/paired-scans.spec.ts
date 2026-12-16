@@ -118,6 +118,7 @@ test("single-sided detection, side-specific boundary repairs and normal review c
   await expect(
     page.getByRole("button", { name: "Retry saved request", exact: true }),
   ).toHaveCount(0);
+  await expect(page.locator("#paired-card-1")).toBeFocused();
   await expect(
     item.getByRole("combobox", { name: "Condition", exact: true }),
   ).toHaveValue("LP");
@@ -469,7 +470,7 @@ test("profiles are visible at setup and private paired sources reject foreign us
   baseURL,
 }) => {
   await page.goto("/imports/scan?input=scanner");
-  await openScanTools(page, "Scan settings");
+  await openScanTools(page, "Scan settings", "Scan setup");
   await page.getByRole("checkbox", { name: "Scan from a connected scanner" }).check();
   await page
     .getByRole("combobox", { name: "Scan profile", exact: true })
