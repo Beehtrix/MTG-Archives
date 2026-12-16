@@ -1,3 +1,7 @@
+## Current - Scanner credential loss after START, December 16, 2026
+
+Branch `fix/scanner-credential-recovery` from `d91dd471` covers the owner-observed no-feed part of #1148. The original pairing must be permanently invalid for a STARTED segment. Existing marker, zero-evidence and stopped/empty-spool controls still apply. The PR records simulated PostgreSQL and desktop/phone evidence. Recovery of already-fed cards and pending originals remains on #1148.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.

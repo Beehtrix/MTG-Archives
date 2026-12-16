@@ -22,8 +22,8 @@ export function ScannerNoFeedForm({ runId, onSettled }: { runId: string; onSettl
     finally { setBusy(false); }
   }
   return <fieldset className="space-y-2" disabled={busy}>
-    <legend className="font-semibold">Uncertain scanner start</legend>
-    <p>The start was recorded before the batch could confirm it. If any card fed or an original is pending, keep the batch for recovery.</p>
+    <legend className="font-semibold">Verify an interrupted scanner start</legend>
+    <p>Use this only if you saw that the scanner fed no cards. If any card fed or an original is pending, keep the batch for recovery.</p>
     <label className="flex items-start gap-2"><input type="checkbox" checked={observed} onChange={e => setObserved(e.target.checked)} />
       I observed no cards feed in this segment. The helper has stopped, the transport is clear and the helper has no pending originals for this segment.</label>
     <button type="button" className={filterButtonClass} disabled={!observed || busy} onClick={() => void settle()}>

@@ -210,13 +210,15 @@ jobs:
         env:
           MTG_MEMBER_CONNECTOR_UI: "1"
           MTG_TRADE_WISHLIST_UI: "1"
+          MTG_SCANNER_CREDENTIAL_REVIEW: "1"
+          UPLOADS_DATA_PATH: ${{ runner.temp }}/scanner-credential-review
           SCAN_CONNECTOR_ENABLED: "1"
           APP_BASE_URL: http://127.0.0.1:13665
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:13665
           NEXT_TELEMETRY_DISABLED: "1"
         run: |
           npx playwright install chromium
-          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts
+          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts tests/ui/scanner-credential-recovery.spec.ts
 
   core:
     name: Core verification
