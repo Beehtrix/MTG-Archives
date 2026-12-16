@@ -1,3 +1,7 @@
+## Current - PostgreSQL import CI timeout, December 16, 2026
+
+Branch `fix/import-ci-time-budget` from `d91dd471` addresses [#1316](https://github.com/sefaction/MTG-Archives/issues/1316). Hosted CI cancelled the import job on #1320 exactly ten minutes after it started. The PR qualifies a fifteen-minute budget with the full existing suite. Only GitHub-hosted test resources are involved.
+
 ## Current - Public Wishlist deck visibility, December 16, 2026
 
 Branch `fix/public-wishlist-deck-visibility` from `d91dd471` covers [#1193](https://github.com/sefaction/MTG-Archives/issues/1193). Brian chose public decks only. The public Wishlist reader applies the existing effective visibility rule before computing needs. The PR records shared reader, suggestion and connector coverage.
