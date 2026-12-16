@@ -1,3 +1,7 @@
+## Current - Member inbox, December 16, 2026
+
+Branch `fix/notification-inbox-snapshot` from `d91dd471` covers #1158 and the inbox workflow in #1312. Website and ChatGPT bulk reads use the same recipient and exclusive cutoff. The PR records browser pagination, later arrivals, replay and write-grant checks on synthetic accounts.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.

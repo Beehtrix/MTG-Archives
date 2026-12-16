@@ -113,6 +113,22 @@ export async function verifyMemberConnector(db: PrismaClient) {
     const owner = await member(ids[0], "archive:read archive:write", true),
       other = await member(ids[1], "archive:read archive:write", true);
     const directoryScopes = "archive:read admin:users:read";
+    const notification = { category: "test", type: "test", title: "Inbox fixture", createdAt: new Date(0) };
+    await db.notification.createMany({ data: [ids[0], ids[0], ids[1]].map(recipientUserId => ({ ...notification, recipientUserId })) });
+    const inbox = await owner.call("list_notifications", { limit: 1 });
+    assert.equal(inbox.unreadCount, 2);
+    assert.ok(inbox.nextAfterId);
+    const arrival = await db.notification.create({ data: { ...notification, recipientUserId: ids[0], createdAt: new Date() } });
+    const nextPage = await owner.call("list_notifications", { limit: 1, before: inbox.before, afterId: inbox.nextAfterId });
+    assert.equal(nextPage.rows.length, 1);
+    assert.equal(nextPage.nextAfterId, null);
+    assert.notEqual(nextPage.rows[0].id, arrival.id);
+    await assert.rejects(reader.call("mark_inbox_read", { before: inbox.before }));
+    await assert.rejects(owner.call("mark_inbox_read", { before: "2100-01-01T00:00:00.000Z" }));
+    assert.equal((await owner.call("mark_inbox_read", { before: inbox.before })).count, 2);
+    assert.equal((await owner.call("mark_inbox_read", { before: inbox.before })).count, 0);
+    assert.equal((await db.notification.findUniqueOrThrow({ where: { id: arrival.id } })).readAt, null);
+    assert.equal(await db.notification.count({ where: { recipientUserId: ids[1], readAt: null } }), 1);
     const checked = { adminMode: true, userDirectory: true };
     const adminId = tag + "-admin";
     await db.user.create({ data: {

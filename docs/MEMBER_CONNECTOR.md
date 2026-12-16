@@ -13,6 +13,7 @@ Open **Settings → Connections** on the archive to find the server URL and clie
 | “Give this copy to Alex.” | Show eligible stock and recipients, record a handoff and look up its history. |
 | “Add these copies to my box.” | Create storage, add copies, move stock between locations or sections, or delete a selected stack. |
 | “How did our league score? Which rows failed in my import?” | Read games, standings, import status and row messages, check notifications and update workflow defaults. |
+| “Mark my current inbox read.” | Read the unread count with `list_notifications`, then pass its `before` cutoff to `mark_inbox_read`. Later arrivals stay unread. |
 
 ## Questions across inventory, catalog and decks
 

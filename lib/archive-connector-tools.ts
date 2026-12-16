@@ -1,4 +1,5 @@
 import { deckLabelContext } from "./connector-deck-labels";
+import { inboxCutoff, markInboxReadBefore } from "./notifications";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
 import { readCollectorDetail, saveCollectorWishes } from "./collector-service";
@@ -1121,31 +1122,34 @@ export function registerArchiveTools(
   server.registerTool(
     "list_notifications",
     {
-      ...tool("Read your inbox or only unread notifications."),
-      inputSchema: { unreadOnly: z.boolean().default(false), ...paging },
+      ...tool("Read your inbox or only unread notifications. Reuse the returned before value to page the same inbox or mark its unread notifications read."),
+      inputSchema: { unreadOnly: z.boolean().default(false), before: z.string().datetime().optional(), ...paging },
     },
     (input) =>
-      run(false, async (tx, user) =>
-        page(
-          await tx.notification.findMany({
-            where: {
-              ...after(input),
-              recipientUserId: user.id,
-              readAt: input.unreadOnly ? null : undefined,
-            },
-            select: {
-              id: true,
-              title: true,
-              message: true,
-              category: true,
-              readAt: true,
-              createdAt: true,
-            },
-            ...pageArgs(input),
-          }),
-          input,
-        ),
-      ),
+      run(false, async (tx, user) => {
+        const before = input.before ? inboxCutoff(input.before) : new Date();
+        const rows = await tx.notification.findMany({
+          where: {
+            ...after(input),
+            recipientUserId: user.id,
+            createdAt: { lt: before },
+            readAt: input.unreadOnly ? null : undefined,
+          },
+          select: {
+            id: true,
+            title: true,
+            message: true,
+            category: true,
+            readAt: true,
+            createdAt: true,
+          },
+          ...pageArgs(input),
+        });
+        const unreadCount = await tx.notification.count({
+          where: { recipientUserId: user.id, readAt: null, createdAt: { lt: before } },
+        });
+        return { ...page(rows, input), before: before.toISOString(), unreadCount };
+      }),
   );
   server.registerTool(
     "get_preferences",
@@ -1212,6 +1216,14 @@ export function registerArchiveTools(
           where: { ownerUserId: user.id, cardId: input.cardId },
         }),
       ),
+  );
+  server.registerTool(
+    "mark_inbox_read",
+    {
+      ...tool("Mark your unread notifications from before the cutoff returned by list_notifications as read, across every page.", true, false, true),
+      inputSchema: { before: z.string().datetime() },
+    },
+    ({ before }) => run(true, (tx, user) => markInboxReadBefore(tx, user.id, before)),
   );
   server.registerTool(
     "mark_notification_read",

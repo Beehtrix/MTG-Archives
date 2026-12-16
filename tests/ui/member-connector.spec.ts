@@ -195,3 +195,35 @@ test("account directory consent requires Admin Mode and a separate checkbox", as
     await db.$disconnect();
   }
 });
+
+test("inbox pages show older activity and mark only notifications present at page load", async ({ page, context, baseURL }) => {
+  test.skip(process.env.MTG_MEMBER_CONNECTOR_UI !== "1", "Requires disposable connector review");
+  test.setTimeout(120_000);
+  expect(baseURL).toBe("http://127.0.0.1:13665");
+  const database = new URL(process.env.DATABASE_URL!);
+  expect(database.hostname).toBe("127.0.0.1");
+  expect(["/acquisition_integrity", "/member_connector_review"]).toContain(database.pathname);
+  const db = new PrismaClient();
+  const id = "inbox-ui-" + randomUUID();
+  try {
+    const user = await db.user.create({ data: { id, username: id, passwordHash: randomUUID(), displayName: id } });
+    await context.addCookies([{ name: "mtg_inventory_session", value: await createStoredSession(db, user), url: baseURL! }]);
+    const message = { recipientUserId: id, category: "test", type: "test" };
+    await db.notification.createMany({
+      data: Array.from({ length: 251 }, (_, i) => ({ ...message, title: "Notification " + i, createdAt: new Date(1000 * i) })),
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/notifications?pageSize=250");
+    await expect(page.locator("article")).toHaveCount(250);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("navigation", { name: "Notifications pagination" }).getByRole("link", { name: "Next", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Notification 0", exact: true })).toBeVisible();
+    await db.notification.create({ data: { ...message, title: "Later arrival" } });
+    await page.getByRole("button", { name: "Mark all read (251)", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Mark all read (1)", exact: true })).toBeVisible();
+    expect(await db.notification.findMany({ where: { recipientUserId: id, readAt: null }, select: { title: true } })).toEqual([{ title: "Later arrival" }]);
+  } finally {
+    await db.user.deleteMany({ where: { id } });
+    await db.$disconnect();
+  }
+});
