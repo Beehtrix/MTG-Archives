@@ -3,7 +3,17 @@ import { PRINTING_STAGE } from "./acquisition-printing";
 import { VISUAL_STAGE } from "./acquisition-visual";
 import { acquisitionRecognitionDto, type RecognitionResponse } from "./acquisition-recognition-dto";
 
-type EvidenceJob = {id: string; stage: string; status: RecognitionResponse["status"]; output: unknown};
+type EvidenceJob = {id: string; stage: string; status: RecognitionResponse["status"]; output: unknown; input?: unknown; createdAt?: Date | string};
+
+// A catalog job depends on one specific OCR result. A timestamp tie can put
+// that parent first because UUID order is independent of execution order.
+function newestSource<T extends EvidenceJob>(sources: T[]): T | undefined {
+  const first = sources[0];
+  if (!first?.createdAt || first.stage === CATALOG_RECONCILIATION_STAGE) return first;
+  return sources.find(job => job.stage === CATALOG_RECONCILIATION_STAGE &&
+    job.createdAt?.valueOf() === first.createdAt?.valueOf() &&
+    (job.input as {recognitionJobId?: string} | null)?.recognitionJobId === first.id) ?? first;
+}
 // Callers provide newest-first, owner-authorized jobs for this immutable photo.
 // A failed/pending supplemental check retains prior photos and suggestions.
 export function acquisitionRecognitionSelection<T extends EvidenceJob>(
@@ -13,8 +23,8 @@ export function acquisitionRecognitionSelection<T extends EvidenceJob>(
   const visualStatus = visual?.status ?? (visualEnabled ? "WAITING" : undefined);
   const sources = jobs.filter(j=>j.stage !== VISUAL_STAGE && j.stage !== PRINTING_STAGE&&
     (j.output as {referenceAdmission?:{status?:string}}|null)?.referenceAdmission?.status!=="SKIPPED");
-  const latest = sources[0];
-  const completed = sources.find(j=>j.status === "COMPLETE");
+  const latest = newestSource(sources);
+  const completed = newestSource(sources.filter(j => j.status === "COMPLETE"));
   const printing = completed?.stage === CATALOG_RECONCILIATION_STAGE
     ? jobs.find(j=>j.stage === PRINTING_STAGE &&
       (j.output as {sourceCatalogJobId?: string} | null)?.sourceCatalogJobId === completed.id)

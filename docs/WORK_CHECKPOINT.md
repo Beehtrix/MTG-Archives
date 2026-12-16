@@ -1,3 +1,7 @@
+## Current - Scan language conflict ordering, December 16, 2026
+
+Branch `fix/recognition-language-order` from `d91dd471` investigates #1209. The fixture forces raw and dependent catalog results to share a timestamp in both ID orders. The PR records selected stages, controlled conflict positions and repeated PostgreSQL validation. No physical scanner is involved.
+
 ## Current - Guest card requests in ChatGPT, December 16, 2026
 
 Branch `feature/plugin-guest-card-requests` from `d91dd471` adds the member request inbox, current printing availability, and status changes for #1312. The PR records owner-only read and write tests, the Card Hunt handoff and status transition checks. Local and hosted tests use synthetic requests.

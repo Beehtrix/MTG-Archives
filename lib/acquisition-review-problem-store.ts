@@ -20,7 +20,8 @@ export async function readAcquisitionProblemJobs(tx: Prisma.TransactionClient, r
       AND slot.generation=p.generation
     LEFT JOIN LATERAL (
       SELECT work.id,work.stage,work.status,work."createdAt",
-        jsonb_build_object('catalogJobId',left(work.input->>'catalogJobId',200)) AS input,
+        jsonb_build_object('catalogJobId',left(work.input->>'catalogJobId',200),
+          'recognitionJobId',left(work.input->>'recognitionJobId',200)) AS input,
         jsonb_build_object('sourceCatalogJobId',left(work.output->>'sourceCatalogJobId',200),
           'referenceAdmission',jsonb_build_object('status',left(work.output#>>'{referenceAdmission,status}',40))) AS output,
         left(work.output#>>'{proposals,status}',40) AS "resultStatus",
