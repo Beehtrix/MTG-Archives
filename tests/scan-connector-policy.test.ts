@@ -47,3 +47,12 @@ test("assistant reviews retain distinct unverified provenance",()=>{
   const entry=correctionHistoryEntry({id:"event",candidateRevision:1,createdAt:new Date(0),origin:"ASSISTANT",classification:"ASSISTANT_SELECTION",payload:{version:1,independentVerification:"UNVERIFIED"}});
   assert.equal(entry.origin,"ChatGPT review");assert.equal(entry.kind,"AI review");assert.equal(entry.verification,"UNVERIFIED");
 });
+
+
+test("delivery health is a separate archive permission", () => {
+  const read = "archive:read", health = "admin:deliveries:read";
+  assert.deepEqual(parseConnectorScopes(read + " " + health), [read, health]);
+  assert.throws(() => parseConnectorScopes(health));
+  assert.throws(() => parseConnectorScopes("scans:read " + health));
+  assert.throws(() => parseConnectorScopes(read + " admin:deliveries:write"));
+});

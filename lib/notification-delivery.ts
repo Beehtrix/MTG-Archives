@@ -378,12 +378,20 @@ export const builtInNotificationDeliveryHandlers: NotificationDeliveryHandlers =
     },
   };
 
+export async function deliveryStatusCounts(db: Pick<PrismaClient, "notificationDeliveryJob">, transport?: string) {
+  const counts = await db.notificationDeliveryJob.groupBy({
+    by: ["status"], where: { transport }, _count: { _all: true },
+  });
+  const byStatus = Object.fromEntries(
+    Object.values(NotificationDeliveryStatus).map((status) => [status, 0]),
+  ) as Record<NotificationDeliveryStatus, number>;
+  for (const row of counts) byStatus[row.status] = row._count._all;
+  return byStatus;
+}
+
 export async function getNotificationDeliveryHealth() {
-  const [counts, recentJobs] = await Promise.all([
-    prisma.notificationDeliveryJob.groupBy({
-      by: ["status"],
-      _count: { _all: true },
-    }),
+  const [byStatus, recentJobs] = await Promise.all([
+    deliveryStatusCounts(prisma),
     prisma.notificationDeliveryJob.findMany({
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: 30,
@@ -403,9 +411,5 @@ export async function getNotificationDeliveryHealth() {
       },
     }),
   ]);
-  const byStatus = Object.fromEntries(
-    Object.values(NotificationDeliveryStatus).map((status) => [status, 0]),
-  ) as Record<NotificationDeliveryStatus, number>;
-  for (const row of counts) byStatus[row.status] = row._count._all;
   return { byStatus, recentJobs };
 }
