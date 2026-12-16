@@ -138,7 +138,7 @@ export async function loadVisibleDeckSnapshot(
         },
       },
       cards: {
-        orderBy: [{ section: "asc" }, { cardName: "asc" }],
+        orderBy: [{ section: "asc" }, { cardName: "asc" }, { id: "asc" }],
         select: {
           id: true,
           cardId: true,

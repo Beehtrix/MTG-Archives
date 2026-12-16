@@ -1,3 +1,7 @@
+## Current - Member sample hands and opening probabilities, December 16, 2026
+
+Branch `feature/member-sample-hands` from `d91dd471` covers [#1312](https://github.com/sefaction/MTG-Archives/issues/1312) seeded opening hands, London mulligans and opening odds for owned or published decks. Reuses the site engine and the transactional snapshot reader shared with #1330. The PR tracks probability and replay tests, desktop and phone seeded draws, and private access and freshness in PostgreSQL. Source worktree only. Hosted review supplies the database and browser while local Docker is offline. Next step after exact-head checks is review.
+
 ## Current - Administrator notification delivery health, December 16, 2026
 
 Branch `feature/admin-delivery-health` from `d91dd471` adds separately authorized queue and attempt reads under [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Admin Mode and explicit checkbox consent grant access. The site and connector share full status counts. The PR tracks exact-head migration, scoped PostgreSQL, revocation, paging, and desktop and phone checks. The isolated source worktree owns this batch. Hosted jobs provide runtime review while local Docker is offline. Next step after validation is review.

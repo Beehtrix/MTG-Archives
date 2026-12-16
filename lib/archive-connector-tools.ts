@@ -13,6 +13,7 @@ import { priceAlertPatch, priceAlertView, savePriceAlerts } from "./pricing-aler
 import { deckExportCardSelect, decklistFilename, formatDecklistText } from "./deck-export";
 import { connectorOrigin } from "./scan-connector-policy";
 import { readPriceDigest } from "./price-digest-detail";
+import { sampleHandInput, sampleDeckHand, openingOddsInput, openingHandOdds } from "./connector-sample-hands";
 import { deckLabelContext } from "./connector-deck-labels";
 import { inboxCutoff, markInboxReadBefore } from "./notifications";
 import { cardRequestCounts, listCardRequests, getCardRequestDetail, setCardRequestStatus, CARD_REQUEST_STATUS_ERRORS } from "./card-request-inbox";
@@ -547,6 +548,24 @@ export function registerArchiveTools(
           input,
         ),
       ),
+  );
+  server.registerTool(
+    "sample_deck_hand",
+    { ...tool("Deal a simulated opening hand for an owned or public deck. Reuse its seed and revision to reproduce it, mulligan, keep with bottomInstanceIds (empty to keep the first seven), or draw additional cards. Sideboards and commanders stay outside the library."), inputSchema: sampleHandInput.shape },
+    input => run(false, async (tx, user) => {
+      const deck = await loadVisibleDeckSnapshot(input.deckId, user, false, tx);
+      if (!deck) throw new MemberInputError("Deck unavailable.");
+      return { deckId: deck.id, name: deck.name, ...sampleDeckHand(deck.cards, input) };
+    }),
+  );
+  server.registerTool(
+    "get_opening_hand_odds",
+    { ...tool("Calculate the chance of at least a chosen number of land-capable copies or selected deck row IDs in an opening hand before mulligans. Probabilities run from 0 to 1. Unknown card types produce lower and upper bounds."), inputSchema: openingOddsInput.shape },
+    input => run(false, async (tx, user) => {
+      const deck = await loadVisibleDeckSnapshot(input.deckId, user, false, tx);
+      if (!deck) throw new MemberInputError("Deck unavailable.");
+      return { deckId: deck.id, name: deck.name, ...openingHandOdds(deck.cards, input) };
+    }),
   );
   server.registerTool(
     "list_decks",

@@ -177,9 +177,9 @@ export function keepSampleHand(
   };
 }
 
-export function drawSampleHandCard(state: SampleHandState): SampleHandState {
+export function drawSampleHandCard(state: SampleHandState, count = 1): SampleHandState {
   if (!state.kept || state.library.length === 0) return state;
-  const draw = drawFromLibrary(state.library, 1);
+  const draw = drawFromLibrary(state.library, count);
   return {
     ...state,
     library: draw.library,
@@ -187,7 +187,7 @@ export function drawSampleHandCard(state: SampleHandState): SampleHandState {
   };
 }
 
-function faceTypeLines(entry: DeckSnapshotEntry) {
+export function sampleFaceTypeLines(entry: DeckSnapshotEntry) {
   const faces = entry.card?.cardFaces ?? [];
   if (faces.length) return faces.map((face) => face.typeLine);
   return (entry.card?.typeLine ?? "")
@@ -196,16 +196,16 @@ function faceTypeLines(entry: DeckSnapshotEntry) {
     .filter(Boolean);
 }
 
-function typeLineIsLand(typeLine: string) {
+export function typeLineIsLand(typeLine: string) {
   return /\bLand\b/i.test(typeLine);
 }
 
 export function isLandCapableSampleCard(card: SimulatedDeckCard) {
-  return faceTypeLines(card.entry).some(typeLineIsLand);
+  return sampleFaceTypeLines(card.entry).some(typeLineIsLand);
 }
 
 export function isCastableSampleSpell(card: SimulatedDeckCard) {
-  return faceTypeLines(card.entry).some(
+  return sampleFaceTypeLines(card.entry).some(
     (typeLine) => !typeLineIsLand(typeLine),
   );
 }

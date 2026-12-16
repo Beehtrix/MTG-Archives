@@ -37,6 +37,12 @@ Ask which excess copies you can pull from the fewest sections or which high-numb
 
 Ask which owned printings contributed the largest changes to a daily price digest, how many copies were counted, or which earlier alerts were corrected. ChatGPT can find your dated digests and page through their stored movements and retractions. Each record reports the provider, finish, currency and time of capture. If a digest retained only its largest movements, the remaining individual movements cannot be reconstructed from that digest. Catch-up digests use the quantities owned when the worker generated them.
 
+## Sample hands and opening odds
+
+Ask to deal a hand from your deck or a published deck. Reuse its seed on the Sample Hands page to see the same draw. ChatGPT can simulate a London mulligan, let you choose the exact copies to put on the bottom, and draw after you keep. The simulation includes the mainboard, with commanders in the command zone and sideboards and maybeboards excluded.
+
+For questions like "What are the odds of opening at least two lands?", ChatGPT can calculate the probability without replacement before mulligans, using up to seven cards. You can also pick specific deck rows. A spell with a land face counts as land-capable. Unknown card types produce lower and upper bounds. Chat simulations support up to 50,000 playable copies, 25 mulligans and 500 additional draws per request. The odds calculation works directly from quantities.
+
 ## Confirming changes
 
 For trade actions, partner wishlist activity, gifts, deck commitments and inventory deletion, ChatGPT shows the affected members, cards and quantities. Confirm in the following chat message. A preview expires after ten minutes. A change to the reviewed facts requires a new preview. Retrying a successful confirmation during that window returns its receipt. Claiming a physical exchange requires the member to say that the cards changed hands.
