@@ -1,7 +1,7 @@
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
-import { readCollectorDetail, saveCollectorWishes } from "./collector-service";
+import { readCollectorDetail, readOwnedCollectorSets, saveCollectorWishes } from "./collector-service";
 import { getStorageLocations } from "./storage-summary";
 import { scannerCapacityDestinations } from "./scanner-capacity";
 import {
@@ -219,6 +219,20 @@ export function registerArchiveTools(
     set: z.string().regex(/^[a-z0-9]{2,8}$/),
     mode: z.enum(["grouped", "variants"]).default("grouped"),
   };
+  server.registerTool(
+    "list_owned_collector_sets",
+    {
+      ...tool("List the sets represented by positive English-language stock in your Collector directory, including copies and distinct printings. Use a set code with get_set_completion to see missing targets."),
+      inputSchema: { afterSet: z.string().max(200).optional(), limit: paging.limit },
+    },
+    (input) => run(false, async (tx, user) => {
+      const sets = await readOwnedCollectorSets(tx, player(user));
+      const index = input.afterSet === undefined ? 0 : sets.findIndex(set => set.setCode === input.afterSet) + 1;
+      if (input.afterSet !== undefined && !index) throw new MemberInputError("The set directory changed. Start again from the first page.");
+      const rows = sets.slice(index, index + input.limit);
+      return { totalSets: sets.length, rows, nextAfterSet: index + rows.length < sets.length ? rows[rows.length - 1].setCode : null };
+    }),
+  );
   server.registerTool(
     "get_set_completion",
     {

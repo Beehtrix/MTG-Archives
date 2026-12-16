@@ -1,3 +1,7 @@
+## Current - Owned Collector set directory, December 16, 2026
+
+Branch `feature/member-owned-set-directory` from `d91dd471` covers the shared set directory for #1312 and the query cost in #1175. PostgreSQL groups positive English stock by set before results reach the website or ChatGPT. The PR records owner isolation and counting evidence. Fulfillment and overlapping set wishes remain on #1175.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.
