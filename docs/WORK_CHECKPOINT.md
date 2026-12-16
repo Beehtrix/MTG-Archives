@@ -1,3 +1,7 @@
+## Current - Scanner credential loss after START, December 16, 2026
+
+Branch `fix/scanner-credential-recovery` from `d91dd471` covers the owner-observed no-feed part of #1148. The original pairing must be permanently invalid for a STARTED segment. Existing marker, zero-evidence and stopped/empty-spool controls still apply. The PR records simulated PostgreSQL and desktop/phone evidence. Recovery of already-fed cards and pending originals remains on #1148.
+
 ## Current - Deck Library folder actions, December 16, 2026
 
 Branch `feature/member-library-actions` from `d91dd471` implements the folder workflow in #1312. It shares the site writers and five-minute undo, with signed previews, grant checks and replay. The PR records the database and desktop/phone evidence. Local Docker is offline. The hosted runner owns the disposable databases. Further plugin parity remains on #1312.

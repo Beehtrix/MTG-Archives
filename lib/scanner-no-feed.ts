@@ -1,3 +1,4 @@
+import { scannerPairingLost } from "./scanner-credential-loss";
 import type { PrismaClient } from "@prisma/client";
 import { readAcquisitionRow } from "./acquisition-store";
 import { z } from "zod";
@@ -23,7 +24,8 @@ export async function settleScannerNoFeed(db: PrismaClient, userId: string, valu
     const saved = run.reconciliation as { mode?: string } | null;
     if (run.status === "DRAINED" && saved?.mode === "OPERATOR_OBSERVED_NO_FEED")
       return { runId: run.id, settled: true, replay: true };
-    if (run.status !== "RECONCILIATION" || run.outcome || run.reconciliation || session.deletedAt)
+    const lostPairing = run.status === "STARTED" && await scannerPairingLost(tx, userId, run.agentId);
+    if ((!lostPairing && run.status !== "RECONCILIATION") || run.outcome || run.reconciliation || session.deletedAt)
       throw new ScannerRunConflict("Cannot settle this run as an uncertain start.");
     const marker = await readScannerStartMarker(run.id);
     if (!marker || marker.epoch !== run.epoch || marker.executionId !== run.executionId)
@@ -47,7 +49,7 @@ export async function settleScannerNoFeed(db: PrismaClient, userId: string, valu
     await persistScannerStartRetirement(run.id, userId, run.epoch, { action: "OPERATOR_OBSERVED_NO_FEED", ...observation });
     await tx.scannerRun.update({ where: { id: run.id }, data: { status: "DRAINED",
       admissionReleasedAt: run.admissionReleasedAt ?? now, stopRequestedAt: run.stopRequestedAt ?? now,
-      reconciliation: { mode: "OPERATOR_OBSERVED_NO_FEED", actorUserId: userId, observedAt: now.toISOString(), marker, observation } } });
+      reconciliation: { mode: "OPERATOR_OBSERVED_NO_FEED", actorUserId: userId, ...(lostPairing ? { originalPairingLost: true } : {}), observedAt: now.toISOString(), marker, observation } } });
     await tx.acquisitionSession.update({ where: { id: session.id }, data: {
       phase: session.cancelledAt || session.trashedAt || run.segment === 0 ? "CANCELLED" : "COMPLETE",
       scannerReserved: session.cancelledAt || session.trashedAt ? 0 : run.sequenceOffset, revision: { increment: 1 },

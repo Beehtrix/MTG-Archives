@@ -1,3 +1,4 @@
+import { scannerPairingLost } from "./scanner-credential-loss";
 import { storageSectionKey } from "./storage-layout";
 import {finishPairedScannerRun} from "./paired-scanner-finish";
 import {unpairedEvidenceSchema} from "./paired-scan-profile";
@@ -421,7 +422,8 @@ export async function getScannerBatch(db: PrismaClient, userId: string, runId: s
     await readAcquisitionRow(tx, { userId, adminMode: false }, run.acquisitionRun.sessionId, {});
     const series = run.seriesRootId ? await lockScannerSeries(tx, run.seriesRootId, userId) : null;
     const policy = run.acquisitionRun.session.policy as unknown as TargetPolicy;
-    return { ...command(run), agentId: run.agentId, device: run.device, outcome: run.outcome, reconciliation: run.reconciliation,
+    const pairingLost = run.status === "STARTED" && await scannerPairingLost(tx, userId, run.agentId);
+    return { ...command(run), pairingLost, agentId: run.agentId, device: run.device, outcome: run.outcome, reconciliation: run.reconciliation,
       batchLimit: run.counted && policy.kind === "MANUAL" ? policy.quantity : null,
       series: series ? { rootRunId: series.root.id, ordinal: run.seriesOrdinal, stopped: !!series.root.seriesStoppedAt,
         latestRunId: series.latest.id, current: series.latest.acquisitionRunId === run.acquisitionRunId } : null,

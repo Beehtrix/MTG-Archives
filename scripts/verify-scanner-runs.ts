@@ -1,3 +1,4 @@
+import { getAcquisitionBatchDashboard } from "../lib/acquisition-batch-dashboard";
 import { settleScannerNoFeed } from "../lib/scanner-no-feed";
 import { manageAcquisitionBatch } from "../lib/acquisition-batch-lifecycle";
 import assert from "node:assert/strict";
@@ -467,6 +468,46 @@ export async function verifyScannerRuns(db: PrismaClient) {
     await assert.rejects(claimScannerRun(db, first.token, claim, epoch), permanentDenial);
     await assert.rejects(receiveScannerImage(db, first.token, t1, epoch, bytes, "image/png"), permanentDenial);
     await assert.rejects(finishScannerRun(db, first.token, { ...claim, outcome }, epoch), permanentDenial);
+    for (const loss of ["revoked", "expired", "password"] as const) {
+      const helper = await enroll();
+      const batch = await createScannerBatch(db, actor, { ...input, agentId: helper.agentId, requestKey: randomUUID() }, epoch);
+      const active = { ...claim, runId: batch.runId, executionId: randomUUID() };
+      await claimScannerRun(db, helper.token, active, epoch);
+      const observed = { runId: batch.runId, observedNoFeed: true, helperStoppedAndSpoolEmpty: true };
+      await db.scannerAgent.update({ where: { id: helper.agentId }, data: { lastSeenAt: new Date(0) } });
+      assert.equal((await getScannerBatch(db, tag, batch.runId)).pairingLost, false);
+      await assert.rejects(settleScannerNoFeed(db, tag, observed));
+      if (loss === "revoked") await revokeScannerAgent(db, tag, helper.agentId);
+      else if (loss === "expired") await db.scannerAgent.update({ where: { id: helper.agentId }, data: { expiresAt: new Date(0) } });
+      else await db.user.update({ where: { id: tag }, data: { passwordHash: randomUUID() } });
+      assert.equal((await getScannerBatch(db, tag, batch.runId)).pairingLost, true);
+      await assert.rejects(settleScannerNoFeed(db, other, observed));
+      await assert.rejects(settleScannerNoFeed(db, tag, { ...observed, helperStoppedAndSpoolEmpty: false }));
+      await assert.rejects(claimScannerRun(db, helper.token, active, epoch));
+      await manageAcquisitionBatch(db, actor, batch.sessionId, "trash");
+      const dashboard = await getAcquisitionBatchDashboard(db, actor, { view: "trash" });
+      assert.equal(dashboard.rows.find(row => row.id === batch.sessionId)?.uncertainScannerRunId, batch.runId);
+      assert.equal((await settleScannerNoFeed(db, tag, observed)).replay, false);
+      assert.equal((await settleScannerNoFeed(db, tag, observed)).replay, true);
+      const closed = await db.scannerRun.findUniqueOrThrow({ where: { id: batch.runId } });
+      assert.equal(closed.outcome, null);
+      assert.equal((closed.reconciliation as { originalPairingLost: boolean }).originalPairingLost, true);
+      assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: batch.sessionId } })).scannerReserved, 0);
+    }
+    // A revoked pairing can also have real retained images. A mistaken operator
+    // observation must leave the original, the open segment and its reservation intact.
+    const capturedHelper = await enroll();
+    const capturedBatch = await createScannerBatch(db, actor, { ...input, agentId: capturedHelper.agentId, requestKey: randomUUID() }, epoch);
+    const capturedStart = { ...claim, runId: capturedBatch.runId, executionId: randomUUID() };
+    await claimScannerRun(db, capturedHelper.token, capturedStart, epoch);
+    const retained = await receiveScannerImage(db, capturedHelper.token, { ...transfer(1), ...capturedStart }, epoch, bytes, "image/png");
+    await revokeScannerAgent(db, tag, capturedHelper.agentId);
+    const held = await db.acquisitionSession.findUniqueOrThrow({ where: { id: capturedBatch.sessionId } });
+    await assert.rejects(settleScannerNoFeed(db, tag, { runId: capturedBatch.runId,
+      observedNoFeed: true, helperStoppedAndSpoolEmpty: true }), /capture evidence/);
+    assert.deepEqual(await readAcquisitionPhotoBytes(retained.photoId, "raw", retained.digest), bytes);
+    assert.equal((await db.scannerRun.findUniqueOrThrow({ where: { id: capturedBatch.runId } })).status, "STARTED");
+    assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: capturedBatch.sessionId } })).scannerReserved, held.scannerReserved);
     console.log("PASS: native claim/replay/restore fencing, scoped originals/sequence/ACK replay, retained overflow, operator counts and server-gated original expiry; no motor or Inventory");
   } finally {
     // Include orphan DRAFT sessions from explicitly rejected/retry creation.

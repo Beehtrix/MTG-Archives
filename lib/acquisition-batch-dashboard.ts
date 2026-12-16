@@ -1,3 +1,4 @@
+import { invalidScannerPairing } from "./scanner-credential-loss";
 import { listPageSize } from "./list-browse";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
@@ -44,7 +45,9 @@ export async function getAcquisitionBatchDashboard(db: PrismaClient, actor: Acqu
       SELECT s.*, r.id AS "runId", l.name AS location, p."displayName" AS owner,
         (s."cancelledAt" IS NOT NULL OR s.phase='CANCELLED') AS cancelled,
         (s."trashedAt" IS NOT NULL) AS trashed,
-        (SELECT CASE WHEN scan.status='RECONCILIATION' THEN scan.id END FROM "ScannerRun" scan
+        (SELECT CASE WHEN scan.status='RECONCILIATION' OR (scan.status='STARTED' AND EXISTS (
+            SELECT FROM "ScannerAgent" agent WHERE agent.id=scan."agentId" AND agent."userId"=s."createdByUserId"
+              AND ${invalidScannerPairing(user.passwordHash)})) THEN scan.id END FROM "ScannerRun" scan
           WHERE scan."acquisitionRunId"=r.id AND s."createdByUserId"=${actor.userId} ORDER BY scan.segment DESC LIMIT 1) AS "uncertainScannerRunId",
         EXISTS (SELECT 1 FROM "ScannerRun" scan WHERE scan."acquisitionRunId"=r.id AND NOT
           (scan.status IN ('DRAINED','CANCELLED_BEFORE_START') OR scan.status='ERROR' AND scan.outcome IS NOT NULL AND scan.outcome<>'null'::jsonb)) AS draining,
