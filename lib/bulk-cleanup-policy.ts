@@ -139,6 +139,7 @@ export type BulkItem = {
   pulledQuantity?: number;
   location: string;
   section: string | null;
+  sectionRank?: number;
   imageUri: string | null;
   owned: number;
   deckCopies: number;

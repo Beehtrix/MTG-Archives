@@ -1,3 +1,7 @@
+## Current - Physical section order for pull lists, December 16, 2026
+
+The sole laptop worker owns `fix/pull-storage-order` from `d91dd471` for [#1176](https://github.com/sefaction/MTG-Archives/issues/1176). Card Hunt and Bulk Cleanup use location-specific layout positions on site and in the shared planners. Clustered cleanup retains its pull-count priority. Local comparison tests and the hosted desktop and phone database fixture qualify ordering, including unconfigured section names. Exact-head results and review status are recorded in the PR. No shared local runtime is held.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.

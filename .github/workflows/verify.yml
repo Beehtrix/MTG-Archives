@@ -209,6 +209,7 @@ jobs:
       - name: Verify desktop and phone member consent, MCP, revocation and trade wishlist warnings
         env:
           MTG_MEMBER_CONNECTOR_UI: "1"
+          MTG_PULL_ORDER_UI: "1"
           MTG_TRADE_WISHLIST_UI: "1"
           SCAN_CONNECTOR_ENABLED: "1"
           APP_BASE_URL: http://127.0.0.1:13665
@@ -216,7 +217,7 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
         run: |
           npx playwright install chromium
-          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts
+          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts tests/ui/pull-storage-order.spec.ts
 
   core:
     name: Core verification
