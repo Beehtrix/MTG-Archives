@@ -1,3 +1,4 @@
+import { deckLocationName, ensureDeckLocation } from "../lib/deck-commitments";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
@@ -338,6 +339,21 @@ export async function verifyMemberConnector(db: PrismaClient) {
     assert.equal((await reader.call("list_deck_cards", deckQuery)).rows[0].card.typeLine, "Land");
     assert.equal((await reader.call("list_deck_cards", { deckId: deck.id })).rows[0].card, undefined);
     assert.equal((await other.call("list_deck_cards", deckQuery)).rows.length, 0);
+    const renameTest = await owner.call("create_deck", { name: "Before storage" });
+    await owner.call("rename_deck", { deckId: renameTest.id, name: "Before commitments" });
+    assert.equal(await db.inventoryLocation.count({ where: { deckId: renameTest.id } }), 0);
+    const publicDeck = await db.deck.update({
+      where: { id: renameTest.id }, data: { visibility: "PUBLIC" }, include: { ownerUser: true },
+    });
+    const location = await ensureDeckLocation(db, publicDeck);
+    const newName = "Updated public deck";
+    assert.deepEqual(await owner.call("rename_deck", { deckId: publicDeck.id, name: newName }), { id: publicDeck.id, name: newName });
+    await assert.rejects(other.call("rename_deck", { deckId: publicDeck.id, name: "Foreign rename" }));
+    const publicLocation = await db.inventoryLocation.findUniqueOrThrow({ where: { id: location.id } });
+    assert.equal(publicLocation.name, deckLocationName(newName));
+    assert.equal(publicLocation.visibility, "PUBLIC");
+    assert.equal(publicLocation.ownerPlayerId, ids[0]);
+    assert.equal(publicLocation.description, "System-managed deck location for " + newName + ".");
     const second = await owner.call("create_deck", { name: "Second deck" });
     const context = (deckId: string) => reader.call("get_deck_label_context", { deckId });
     await db.commanderBracketRuleSet.create({ data: {

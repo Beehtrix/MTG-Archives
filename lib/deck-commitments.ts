@@ -90,6 +90,12 @@ export async function ensureDeckLocation(
   return prisma.inventoryLocation.create({ data });
 }
 
+/** Renaming a deck only changes storage when it already has a managed location. */
+export async function syncExistingDeckLocation(tx: Prisma.TransactionClient, deck: DeckLocationDeck) {
+  const location = await tx.inventoryLocation.findUnique({ where: { deckId: deck.id }, select: { id: true } });
+  if (location) await ensureDeckLocation(tx, deck);
+}
+
 export function isDeckLocation(
   location?: {
     kind?: InventoryLocationKind | string;

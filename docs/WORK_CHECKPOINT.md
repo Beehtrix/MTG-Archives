@@ -1,3 +1,7 @@
+## Current - ChatGPT deck rename parity, December 16, 2026
+
+Branch `fix/plugin-deck-location-name` from `d91dd471` addresses [#1198](https://github.com/sefaction/MTG-Archives/issues/1198). Connector and site deck edits synchronize existing storage names inside the owner-locked transaction. The PR records the MCP regression and CI.
+
 ## Current - Photo uploads beyond the first review page, December 16, 2026
 
 Branch `fix/photo-upload-slot-1146` from `d91dd471` addresses [#1146](https://github.com/sefaction/MTG-Archives/issues/1146). The HTTP handler checks the exact reserved slot before reading bytes. The capture fixture exercises uploads and retakes for slots 101 through 150 and rejects a slot belonging to another batch. The PR records qualification and review status.

@@ -2,6 +2,7 @@ import { bulkOwner, readBulkPlan } from "./bulk-cleanup-service";
 import { saveBulkSettingsInTransaction } from "./bulk-cleanup-actions";
 import { bulkSettingsInput } from "./bulk-cleanup-policy";
 import { bulkScopeInput, pullBrowseInput } from "./pull-scope";
+import { syncExistingDeckLocation } from "./deck-commitments";
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
@@ -1440,11 +1441,13 @@ export function registerArchiveTools(
           throw new MemberInputError(
             "Use the league deck workflow for this deck.",
           );
-        return tx.deck.update({
+        const deck = await tx.deck.update({
           where: { id: input.deckId },
           data: { name: input.name },
-          select: { id: true, name: true },
+          select: { id: true, name: true, visibility: true },
         });
+        await syncExistingDeckLocation(tx, { ...deck, ownerUser: { playerId: user.playerId } });
+        return { id: deck.id, name: deck.name };
       }),
   );
   server.registerTool(
