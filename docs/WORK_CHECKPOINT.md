@@ -1,3 +1,7 @@
+## Current - Saved Set Completion wishes, December 16, 2026
+
+Brian chose to keep wishes and their preferences when a matching copy is owned and show them again when the last match leaves. Branch `fix/active-set-wishes` from `d91dd471` covers owner and public Wishlist reads, ChatGPT, card detail and grouped/variant overlap in #1175. The related directory improvement is in #1327. The PR records database and layout verification on synthetic data.
+
 ## Current - Owned Collector set directory, December 16, 2026
 
 Branch `feature/member-owned-set-directory` from `d91dd471` covers the shared set directory for #1312 and the query cost in #1175. PostgreSQL groups positive English stock by set before results reach the website or ChatGPT. The PR records owner isolation and counting evidence. Fulfillment and overlapping set wishes remain on #1175.

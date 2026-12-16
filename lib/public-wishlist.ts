@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { publicDeckWhere } from "./decks";
 import { isBasicLandCard } from "./card-types";
+import { listActiveCollectorWishes } from "./active-collector-wishes";
 import { matchesDeckCardPrinting } from "./deck-commitments";
 
 export const publicWishlistCategories = [
@@ -107,11 +108,7 @@ export async function readPublicWishlistReferences(tx: Prisma.TransactionClient,
         printing: printing(row.card), finish: "Any finish", category: "members" }, row.card, null));
     }
     if (categories.includes("sets")) {
-      const rows = await tx.collectorWishlistItem.findMany({
-        where: { ownerUserId: owner.id },
-        select: { cardName: true, setCode: true, collectorNumber: true, preferredFinish: true,
-          allowOtherSets: true, allowOtherFinishes: true },
-      });
+      const rows = await listActiveCollectorWishes(tx, owner.id);
       for (const row of rows) wishes.push(reference({ name: row.cardName, quantity: 1,
         printing: `${printing(row)} preferred${row.allowOtherSets ? "; other sets accepted" : ""}`,
         finish: `${finish(row.preferredFinish)} preferred${row.allowOtherFinishes ? "; other finishes accepted" : ""}`,

@@ -1,5 +1,6 @@
 import type { FoilStatus, Prisma } from "@prisma/client";
 import { buildLocationPathMap } from "./inventory-locations";
+import { countActiveCollectorWishes } from "./active-collector-wishes";
 import { formatSelectedPrice, selectPreferredCardPrice } from "./price-history";
 
 export type DetailTarget = {
@@ -41,7 +42,7 @@ export async function readCardDetail(
     }) : [],
     db.wishlistItem.aggregate({ where: { ownerUserId: viewer.id, card }, _sum: { quantity: true } }),
     db.tradeWishlistItem.aggregate({ where: { ownerUserId: viewer.id, status: "OPEN", card }, _sum: { quantity: true } }),
-    db.collectorWishlistItem.count({ where: { ownerUserId: viewer.id, cardName: nameFilter } }),
+    countActiveCollectorWishes(db, viewer.id, { cardName: name }),
     db.deckCard.findMany({
       where: { deck: { ownerUserId: viewer.id, commanderLeagueDeck: null }, OR: [
         { card },

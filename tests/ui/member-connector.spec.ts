@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { createStoredSession } from "../../lib/auth-sessions";
+import { publicWishlistLink } from "../../lib/public-inventory-link";
 import {
   CONNECTOR_CLIENT_ID,
   pkceChallenge,
@@ -153,6 +154,52 @@ for (const [label, width, allowWrite] of [
     },
   );
 }
+
+test("saved set wishes return after the last copy leaves", async ({ page, context, browser, baseURL }) => {
+  test.skip(process.env.MTG_MEMBER_CONNECTOR_UI !== "1", "Requires disposable review database");
+  test.setTimeout(120_000);
+  expect(baseURL).toBe("http://127.0.0.1:13665");
+  const database = new URL(process.env.DATABASE_URL!);
+  expect([database.hostname, database.pathname]).toEqual(["127.0.0.1", "/acquisition_integrity"]);
+  const db = new PrismaClient();
+  const id = "set-wish-ui-" + randomUUID(), printing = randomUUID(), name = "Set wish " + printing.slice(0, 8);
+  const guest = await browser.newContext({ baseURL });
+  try {
+    await db.player.create({ data: { id, name: id, displayName: id } });
+    const user = await db.user.create({ data: { id, username: id, displayName: id, passwordHash: randomUUID(),
+      playerId: id, publicWishlistCategories: ["sets"] } });
+    await context.addCookies([{ name: "mtg_inventory_session", value: await createStoredSession(db, user), url: baseURL! }]);
+    await db.card.create({ data: { id: printing, scryfallId: printing, name, setCode: "tst", collectorNumber: "7", lang: "en", rarity: "common", typeLine: "Artifact" } });
+    await db.collectorWishlistItem.create({ data: { ownerUserId: id, cardName: name, setCode: "tst",
+      preferredFinish: "foil", collectorNumber: "7", mode: "variants", targetKey: printing + ":foil" } });
+    const visitor = await guest.newPage();
+    const publicPath = publicWishlistLink(id);
+    await page.goto("/wishlist?reason=sets");
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await visitor.goto(publicPath);
+    await expect(visitor.locator("main")).toContainText(name);
+    const lot = await db.inventoryItem.create({ data: { currentOwnerId: id, cardId: printing, foilStatus: "FOIL", quantity: 1, language: "EN", condition: "NM" } });
+    await page.reload();
+    await expect(page.getByText("No missing Set Completion wishes.")).toBeVisible();
+    await visitor.reload();
+    await expect(visitor.locator("main")).not.toContainText(name);
+    await page.setViewportSize({width:390,height:844});
+    await page.getByRole("link", {name:"Manage all saved wishes"}).click();
+    await expect(page.getByText(name, {exact:true})).toBeVisible();
+    await db.inventoryItem.update({ where: { id: lot.id }, data: { quantity: 0 } });
+    await page.getByRole("link", {name:"Show missing wishes"}).click();
+    await expect(page.getByText(name, {exact:true})).toBeVisible();
+    await visitor.reload();
+    await expect(visitor.locator("main")).toContainText(name);
+  } finally {
+    await guest.close();
+    await db.inventoryItem.deleteMany({where:{cardId:printing,currentOwnerId:id}});
+    await db.user.deleteMany({where:{id}});
+    await db.player.deleteMany({where:{id}});
+    await db.card.deleteMany({where:{id:printing}});
+    await db.$disconnect();
+  }
+});
 
 test("account directory consent requires Admin Mode and a separate checkbox", async ({ page, context, baseURL }) => {
   test.skip(process.env.MTG_MEMBER_CONNECTOR_UI !== "1", "Requires disposable connector review");

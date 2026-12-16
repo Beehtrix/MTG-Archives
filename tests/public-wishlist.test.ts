@@ -25,7 +25,7 @@ function database(categories: string[], missing = false) {
       return data;
     },
   }]));
-  return { calls, db: { $transaction: (fn: any) => fn(tx) } as unknown as PrismaClient };
+  return { calls, db: { $transaction: (fn: any) => fn({ ...tx, $queryRaw: async () => rows.collectorWishlistItem }) } as unknown as PrismaClient };
 }
 
 test("none-shared and unknown accounts never query private sources", async () => {
