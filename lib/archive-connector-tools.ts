@@ -1,3 +1,7 @@
+import {
+  getLocalNotificationPreferences, getEmailNotificationPreferences, getWebhookNotificationPreferences,
+  setLocalNotificationPreferences, setEmailNotificationPreferences, setWebhookNotificationPreferences,
+} from "./notification-preferences";
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
@@ -1146,6 +1150,51 @@ export function registerArchiveTools(
           input,
         ),
       ),
+  );
+  server.registerTool(
+    "get_notification_delivery_preferences",
+    {
+      ...tool("Read your saved in-app, email and webhook choices for trade and Wishlist digests, plus guest card-request email. Delivery also depends on your configured destinations."),
+      inputSchema: {},
+    },
+    () => run(false, async (tx, user) => ({
+      inApp: await getLocalNotificationPreferences(user.id, tx),
+      email: await getEmailNotificationPreferences(user.id, tx),
+      webhook: await getWebhookNotificationPreferences(user.id, tx),
+    })),
+  );
+  server.registerTool(
+    "set_notification_delivery_preferences",
+    {
+      ...tool("Change selected notification preferences for your own account on one channel. Omitted choices are preserved. Guest card-request preferences apply to email only.", true, false, true),
+      inputSchema: {
+        channel: z.enum(["inApp", "email", "webhook"]),
+        trades: z.boolean().optional(), wishlistDigest: z.boolean().optional(), cardRequests: z.boolean().optional(),
+      },
+    },
+    ({ channel, ...choices }) => run(true, async (tx, user) => {
+      if (Object.values(choices).every(value => value === undefined))
+        throw new MemberInputError("Choose at least one notification preference.");
+      if (channel !== "email" && choices.cardRequests !== undefined)
+        throw new MemberInputError("Card-request delivery preferences apply to email.");
+      if (channel === "email") {
+        await setEmailNotificationPreferences(user.id, choices, tx);
+        return { channel, preferences: await getEmailNotificationPreferences(user.id, tx) };
+      }
+      if (channel === "webhook") {
+        await setWebhookNotificationPreferences(user.id, choices, tx);
+        return { channel, preferences: await getWebhookNotificationPreferences(user.id, tx) };
+      }
+      const before = await getLocalNotificationPreferences(user.id, tx);
+      await setLocalNotificationPreferences(user.id, choices, tx);
+      const after = await getLocalNotificationPreferences(user.id, tx);
+      if (before.trades !== after.trades || before.wishlistDigest !== after.wishlistDigest) {
+        await tx.inventoryAuditLog.create({ data: {
+          changedByUserId: user.id, changeType: "account_notifications_updated", beforeJson: before, afterJson: after,
+        } });
+      }
+      return { channel, preferences: after };
+    }),
   );
   server.registerTool(
     "get_preferences",

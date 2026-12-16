@@ -12,6 +12,7 @@ Open **Settings → Connections** on the archive to find the server URL and clie
 | “Offer one of these cards to Sam.” | Prepare card proposals and counters, accept, decline or cancel a proposal, or confirm your side of an actual physical exchange. Each participant confirms separately. |
 | “Give this copy to Alex.” | Show eligible stock and recipients, record a handoff and look up its history. |
 | “Add these copies to my box.” | Create storage, add copies, move stock between locations or sections, or delete a selected stack. |
+| Which notifications go to email? | Read and edit personal trade and Wishlist digest preferences for in-app, email and webhook delivery. Guest card-request email has its own switch. |
 | “How did our league score? Which rows failed in my import?” | Read games, standings, import status and row messages, check notifications and update workflow defaults. |
 
 ## Questions across inventory, catalog and decks
@@ -39,6 +40,6 @@ Ask to add or remove tags, assign or clear a bracket, or organize several decks 
 
 ## Workflows still on the site
 
-Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, bulk cleanup, pricing-alert and delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
+Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, bulk cleanup, pricing alerts, delivery destinations and test sends, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
 
 The standard database migration expands the existing grant scope constraint. The server URL, OAuth client ID and installation settings carry forward.
