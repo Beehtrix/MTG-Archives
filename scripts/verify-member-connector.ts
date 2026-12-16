@@ -742,12 +742,12 @@ export async function verifyMemberConnector(db: PrismaClient) {
     const moved = await confirmCleanup(freshMove);
     assert.equal(moved.result.status, "APPLIED");
     assert.equal((await confirmCleanup(freshMove)).replay, true);
-    const target = await box();
-    assert.ok(target);
-    await db.inventoryLocation.update({ where: { id: target.id }, data: { storageLayout: { capacity: 10, sections: [{ name: "Front", capacity: 2 }] } } });
-    const sectionMove = { ...remove, operation: { action: "MOVE", destinationId: target.id, destinationSection: "Front" } };
+    const outgoingBox = await box();
+    assert.ok(outgoingBox);
+    await db.inventoryLocation.update({ where: { id: outgoingBox.id }, data: { storageLayout: { capacity: 10, sections: [{ name: "Front", capacity: 2 }] } } });
+    const sectionMove = { ...remove, operation: { action: "MOVE", destinationId: outgoingBox.id, destinationSection: "Front" } };
     assert.equal((await apply(owner, sectionMove)).status, "APPLIED");
-    assert.equal(await db.inventoryItem.count({ where: { cardId: bulkCard.id, locationId: target.id, locationSection: "Front" } }), 1);
+    assert.equal(await db.inventoryItem.count({ where: { cardId: bulkCard.id, locationId: outgoingBox.id, locationSection: "Front" } }), 1);
     for (const operation of [
       { action: "GIVE", kind: "GIFT", recipient: { type: "ARCHIVE", playerId: ids[1] } },
       { action: "GIVE", kind: "TRADE", recipient: { type: "EXTERNAL", name: "Fixture recipient" } },
