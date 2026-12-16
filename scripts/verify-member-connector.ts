@@ -463,6 +463,75 @@ export async function verifyMemberConnector(db: PrismaClient) {
       "COMPLETED",
     );
     assert.equal((await other.call("search_inventory")).totalCopies, 2);
+    await db.user.updateMany({ where: { id: { in: ids } }, data: { bulkCleanupEnabled: true, bulkCleanupMaxCopies: 1 } });
+    const bulkCard = await db.card.create({ data: {
+      id: tag + "-bulk", name: tag + " Bulk", setCode: "tst", collectorNumber: "2", rarity: "common", lang: "en", typeLine: "Creature",
+    } });
+    const stack = await db.inventoryItem.create({ data: {
+      currentOwnerId: ids[0], locationId: ids[0], cardId: bulkCard.id, condition: "NM", quantity: 7,
+    } });
+    const selected = [{ id: stack.id, quantity: 1 }];
+    const remove = { kind: "record_bulk_cleanup", operation: { action: "REMOVE" }, selected };
+    const previewCleanup = (change: Record<string, unknown>) => owner.call("preview_member_change", { change });
+    const confirmCleanup = (preview: { confirmationToken: string }) =>
+      owner.call("confirm_member_change", { confirmationToken: preview.confirmationToken });
+    await assert.rejects(reader.call("preview_member_change", { change: remove }), /authorized/);
+    await assert.rejects(old.call("preview_member_change", { change: remove }), /authorized/);
+    await assert.rejects(other.call("preview_member_change", { change: remove }), /available/);
+    await assert.rejects(previewCleanup({ ...remove, selected: [...selected, ...selected] }), /once/);
+    await assert.rejects(previewCleanup({ ...remove, selected: [{ id: stack.id, quantity: 7 }] }), /available/);
+    await assert.rejects(previewCleanup({ ...remove, scope: { excludedItems: [stack.id] } }), /available/);
+    const stale = await previewCleanup(remove);
+    await assert.rejects(other.call("confirm_member_change", { confirmationToken: stale.confirmationToken }), /invalid/);
+    await db.inventoryItem.update({ where: { id: stack.id }, data: { notes: "connector-cleanup-rollback-fixture" } });
+    const rejected = await confirmCleanup(stale);
+    assert.equal(rejected.result.status, "REJECTED");
+    assert.equal(rejected.result.quantity, 0);
+    assert.deepEqual((await confirmCleanup(stale)).result, rejected.result);
+
+    const boxName = tag + " Outgoing";
+    const move = { ...remove, scope: { strategy: "FEWER_SECTIONS" }, operation: { action: "MOVE", boxName } };
+    const previewMove = await previewCleanup(move);
+    assert.equal(previewMove.summary.destination.targetId, null);
+    assert.equal(previewMove.summary.rows[0].name, bulkCard.name);
+    const box = () => db.inventoryLocation.findFirst({ where: { name: boxName, ownerPlayerId: ids[0] } });
+    assert.equal(await box(), null);
+    // A real constraint failure on the destination insert occurs after the source debit and box creation.
+    // Only this disposable fixture's marked destination row can trip the trigger.
+    const fault = "connector_bulk_" + randomUUID().replaceAll("-", "");
+    await db.$executeRawUnsafe(`CREATE FUNCTION ${fault}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture destination rejected' USING ERRCODE='23514'; END $$`);
+    try {
+      await db.$executeRawUnsafe(`CREATE TRIGGER ${fault} BEFORE INSERT ON "InventoryItem" FOR EACH ROW WHEN (NEW.notes = 'connector-cleanup-rollback-fixture') EXECUTE FUNCTION ${fault}()`);
+      const failedMove = await confirmCleanup(previewMove);
+      assert.equal(failedMove.result.status, "REJECTED");
+      assert.equal((await confirmCleanup(previewMove)).replay, true);
+      assert.equal(await box(), null);
+      assert.equal((await db.inventoryItem.findUniqueOrThrow({ where: { id: stack.id } })).quantity, 7);
+    } finally {
+      await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${fault} ON "InventoryItem"`);
+      await db.$executeRawUnsafe(`DROP FUNCTION ${fault}()`);
+    }
+    const freshMove = await previewCleanup(move);
+    const moved = await confirmCleanup(freshMove);
+    assert.equal(moved.result.status, "APPLIED");
+    assert.equal((await confirmCleanup(freshMove)).replay, true);
+    const target = await box();
+    assert.ok(target);
+    await db.inventoryLocation.update({ where: { id: target.id }, data: { storageLayout: { capacity: 10, sections: [{ name: "Front", capacity: 2 }] } } });
+    const sectionMove = { ...remove, operation: { action: "MOVE", destinationId: target.id, destinationSection: "Front" } };
+    assert.equal((await apply(owner, sectionMove)).status, "APPLIED");
+    assert.equal(await db.inventoryItem.count({ where: { cardId: bulkCard.id, locationId: target.id, locationSection: "Front" } }), 1);
+    for (const operation of [
+      { action: "GIVE", kind: "GIFT", recipient: { type: "ARCHIVE", playerId: ids[1] } },
+      { action: "GIVE", kind: "TRADE", recipient: { type: "EXTERNAL", name: "Fixture recipient" } },
+    ]) assert.equal((await apply(owner, { ...remove, operation })).status, "APPLIED");
+    const discarded = await apply(owner, { ...remove, selected: [{ id: stack.id, quantity: 2 }] });
+    assert.equal(discarded.quantity, 2);
+    assert.equal((await db.inventoryItem.findUniqueOrThrow({ where: { id: stack.id } })).quantity, 1);
+    assert.equal((await db.inventoryItem.aggregate({ where: { cardId: bulkCard.id, currentOwnerId: ids[1] }, _sum: { quantity: true } }))._sum.quantity, 1);
+    const nativeReceipt = await db.bulkCleanupAction.findUniqueOrThrow({ where: { actorUserId_requestId: { actorUserId: ids[0], requestId: discarded.requestId } } });
+    assert.deepEqual(nativeReceipt.resultJson, discarded);
+    await assert.rejects(previewCleanup(remove), /available/);
     await revokeConnectorToken(db, owner.token);
     await assert.rejects(owner.call("search_inventory"), /authorized/);
     console.log(
@@ -471,6 +540,7 @@ export async function verifyMemberConnector(db: PrismaClient) {
   } finally {
     for (const c of connections) await c.close();
     await db.commanderBracketRuleSet.deleteMany({ where: { id: tag } });
+    await db.bulkCleanupAction.deleteMany({ where: { actorUserId: { in: ids } } });
     await db.cardHandoff.deleteMany({ where: { actorUserId: { in: ids } } });
     await db.trade.deleteMany({ where: { proposerPlayerId: { in: ids } } });
     await db.deck.deleteMany({ where: { ownerUserId: { in: ids } } });
@@ -485,6 +555,6 @@ export async function verifyMemberConnector(db: PrismaClient) {
     });
     await db.user.deleteMany({ where: { id: { in: ids } } });
     await db.player.deleteMany({ where: { id: { in: ids } } });
-    await db.card.delete({ where: { id: card.id } });
+    await db.card.deleteMany({ where: { id: { in: [card.id, tag + "-bulk"] } } });
   }
 }

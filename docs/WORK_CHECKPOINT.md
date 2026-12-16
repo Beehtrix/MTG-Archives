@@ -1,3 +1,7 @@
+## Current - Recording physical Bulk Cleanup pulls through ChatGPT, December 16, 2026
+
+[Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) includes recorded physical moves, removals, gifts and immediate trades. Branch `feature/member-bulk-actions` from `d91dd471` shares the site transaction and history. Coverage includes grant isolation, changed stock, replay, rollback after a source debit, and a desktop receipt with phone read-only consent. The PR tracks exact-head CI and the cumulative review branch. The worktree owns source only. Hosted checks provide the database and browser review while local Docker is offline. Next step after checks is review.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.

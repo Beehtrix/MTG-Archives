@@ -125,6 +125,7 @@ export function registerArchiveTools(
   async function run(
     write: boolean,
     work: (tx: Tx, user: Member, grant: ScanConnectorGrant) => Promise<unknown>,
+    timeout = 30000,
   ): Promise<CallToolResult> {
     try {
       const result = await db.$transaction(
@@ -148,11 +149,11 @@ export function registerArchiveTools(
         write
           ? {
               isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-              timeout: 30000,
+              timeout,
             }
           : {
               isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-              timeout: 30000,
+              timeout,
             },
       );
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
@@ -1518,14 +1519,15 @@ export function registerArchiveTools(
     "preview_member_change",
     {
       ...tool(
-        "Preview tag and bracket changes for your own decks with organize_decks, or prepare a wishlist request from a member, card trade proposal, counteroffer, trade response, physical exchange, handoff, inventory deletion or deck commitment. Show the exact summary to the user and ask them to confirm in this chat. Preview does not change the archive.",
+        "Preview tag and bracket changes for your own decks with organize_decks, review personal physical bulk moves, removals or handoffs with record_bulk_cleanup, or prepare a wishlist request from a member, card trade proposal, counteroffer, trade response, physical exchange, handoff, inventory deletion or deck commitment. For physical Bulk Cleanup, show each selected source, quantity and destination and confirm that the user completed the physical action before recording it. Show the exact summary to the user and ask them to confirm in this chat. Preview does not change the archive.",
       ),
       _meta: { securitySchemes: [{ type: "oauth2", scopes: writeScopes }] },
       inputSchema: { change: memberChange },
     },
     (input) =>
-      run(true, (tx, user, grant) =>
-        previewChange(tx, user, grant, input.change),
+      run(
+        true, (tx, user, grant) => previewChange(tx, user, grant, input.change),
+        input.change.kind === "record_bulk_cleanup" ? 60000 : 30000,
       ),
   );
   server.registerTool(
@@ -1540,8 +1542,6 @@ export function registerArchiveTools(
       inputSchema: { confirmationToken: z.string().min(1).max(65536) },
     },
     (input) =>
-      run(true, (tx, user, grant) =>
-        confirmChange(tx, user, grant, input.confirmationToken),
-      ),
+      run(true, (tx, user, grant) => confirmChange(tx, user, grant, input.confirmationToken), 60000),
   );
 }
