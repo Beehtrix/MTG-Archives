@@ -1,3 +1,4 @@
+import { readPriceDigest } from "./price-digest-detail";
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
@@ -961,6 +962,34 @@ export function registerArchiveTools(
           input,
         ),
       ),
+  );
+  server.registerTool(
+    "list_price_digests",
+    { ...tool("Find your own daily price digests, newest import date first. Follow nextBeforeDate for older digests."),
+      inputSchema: { beforeDate: z.string().date().optional(), limit: z.number().int().min(1).max(100).default(25) } },
+    ({ beforeDate, limit }) => run(false, async (tx, user) => {
+      const matches = await tx.notification.findMany({
+        where: { recipientUserId: user.id, sourceType: "pricing_digest", sourceId: { not: null, lt: beforeDate } },
+        orderBy: { sourceId: "desc" }, take: limit + 1,
+        select: { sourceId: true, title: true, createdAt: true },
+      });
+      const rows = matches.slice(0, limit).map(({ sourceId, ...item }) => ({ observedDate: sourceId, ...item }));
+      return { rows, nextBeforeDate: matches.length > limit ? rows[limit - 1].observedDate : null };
+    }),
+  );
+  server.registerTool(
+    "get_price_digest",
+    { ...tool("Read a dated personal price digest. Page through captured movers or retractions. Prices and owned quantities are historical. When totalMovers exceeds storedMovers, only the largest impacts were retained."),
+      inputSchema: { observedDate: z.string().date(), section: z.enum(["movers", "retractions"]).default("movers"),
+        offset: z.number().int().min(0).max(100).default(0), limit: z.number().int().min(1).max(50).default(25) } },
+    ({ observedDate, section, offset, limit }) => run(false, async (tx, user) => {
+      const digest = await readPriceDigest(tx, user.id, observedDate);
+      if (!digest) throw new MemberInputError("This price digest is unavailable.");
+      const { shownMovers, retractedMovers = [], ...facts } = digest.data;
+      const all = section === "movers" ? shownMovers : retractedMovers;
+      return { title: digest.title, ...facts, storedMovers: shownMovers.length, storedRetractions: retractedMovers.length,
+        section, rows: all.slice(offset, offset + limit), nextOffset: offset + limit < all.length ? offset + limit : null };
+    }),
   );
   server.registerTool(
     "get_printing_price",

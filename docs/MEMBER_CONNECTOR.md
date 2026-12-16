@@ -22,6 +22,10 @@ For deck questions, `list_deck_cards` can include rules text, face data, mana co
 
 The [plugin coverage tracker](https://github.com/sefaction/MTG-Archives/issues/1312) includes member workflows, explicitly authorized administrator workflows and verification in ChatGPT. Server tool discovery and the tools enabled in a particular ChatGPT workspace can differ. Workspace owners can check for tool changes in the plugin settings. [ChatGPT custom MCP server guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
+## Reading past price alerts
+
+Ask which owned printings contributed the largest changes to a daily price digest, how many copies were counted, or which earlier alerts were corrected. ChatGPT can find your dated digests and page through their stored movements and retractions. Each record reports the provider, finish, currency and time of capture. If a digest retained only its largest movements, the remaining individual movements cannot be reconstructed from that digest. Catch-up digests use the quantities owned when the worker generated them.
+
 ## Confirming changes
 
 For trade actions, partner wishlist activity, gifts, deck commitments and inventory deletion, ChatGPT shows the affected members, cards and quantities. Confirm in the following chat message. A preview expires after ten minutes. A change to the reviewed facts requires a new preview. Retrying a successful confirmation during that window returns its receipt. Claiming a physical exchange requires the member to say that the cards changed hands.
