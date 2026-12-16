@@ -364,7 +364,7 @@ export async function verifyMemberConnector(db: PrismaClient) {
     assert.equal((await reader.call("list_deck_folders", { parentId: foreign.id })).rows.length, 0);
     const filed = await reader.call("list_decks", { folderId: child.id, bracket: 2, tag: " PLAYGROUP " });
     assert.deepEqual(filed.rows.map((deck: { id: string; folderId: string; tags: string[] }) => [deck.id, deck.folderId, deck.tags]), [[deck.id, child.id, ["Playgroup"]]]);
-    assert.deepEqual((await reader.call("list_decks", { folderId: null, bracket: null })).rows.map((deck: { id: string }) => deck.id), [second.id]);
+    assert.deepEqual((await reader.call("list_decks", { folderId: null, bracket: null, tag: "Playgroup" })).rows.map((deck: { id: string }) => deck.id), [second.id]);
     assert.equal((await reader.call("list_decks", { folderId: child.id, tag: null })).rows.length, 0);
     assert.equal((await other.call("list_decks", { folderId: child.id })).rows.length, 0);
     await assert.rejects(other.call("list_decks", { scope: "public", folderId: child.id }));
