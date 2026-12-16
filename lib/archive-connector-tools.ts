@@ -1,4 +1,5 @@
 import { deckLabelContext } from "./connector-deck-labels";
+import { listActiveCollectorWishes } from "./active-collector-wishes";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
 import { readCollectorDetail, saveCollectorWishes } from "./collector-service";
@@ -1062,30 +1063,15 @@ export function registerArchiveTools(
   server.registerTool(
     "list_set_completion_wishes",
     {
-      ...tool("Browse your set completion targets and finish preferences."),
+      ...tool("Browse your missing set completion wishes and finish preferences. Saved wishes return if the last matching copy leaves your collection."),
       inputSchema: { setCode: name.optional(), ...paging },
     },
     (input) =>
       run(false, async (tx, user) =>
         page(
-          await tx.collectorWishlistItem.findMany({
-            where: {
-              ...after(input),
-              ownerUserId: user.id,
-              setCode: input.setCode,
-            },
-            select: {
-              id: true,
-              setCode: true,
-              cardName: true,
-              collectorNumber: true,
-              preferredFinish: true,
-              allowOtherSets: true,
-              allowOtherFinishes: true,
-              mode: true,
-            },
-            ...pageArgs(input),
-          }),
+          (await listActiveCollectorWishes(tx, user.id, { setCode: input.setCode, afterId: input.afterId, byId: true, take: input.limit + 1 }))
+            .map(({ id, setCode, cardName, collectorNumber, preferredFinish, allowOtherSets, allowOtherFinishes, mode }) =>
+              ({ id, setCode, cardName, collectorNumber, preferredFinish, allowOtherSets, allowOtherFinishes, mode })),
           input,
         ),
       ),

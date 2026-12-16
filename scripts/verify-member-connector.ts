@@ -113,6 +113,46 @@ export async function verifyMemberConnector(db: PrismaClient) {
     const owner = await member(ids[0], "archive:read archive:write", true),
       other = await member(ids[1], "archive:read archive:write", true);
     const directoryScopes = "archive:read admin:users:read";
+    const oracle = randomUUID(), setPrinting = randomUUID(), alternative = randomUUID();
+    const setCard = { name: tag + "-set-wish", oracleId: oracle, collectorNumber: "7", rarity: "common", typeLine: "Artifact", digital: false, lang: "en" };
+    await db.card.createMany({ data: [
+      { ...setCard, id: setPrinting, scryfallId: setPrinting, setCode: "tst" },
+      { ...setCard, id: alternative, scryfallId: alternative, setCode: "alt" },
+    ] });
+    try {
+      const target = { ownerUserId: ids[0], setCode: "tst", cardName: setCard.name, preferredFinish: "nonfoil" };
+      const group = await db.collectorWishlistItem.create({ data: { ...target, mode: "grouped", targetKey: oracle } });
+      const variant = await db.collectorWishlistItem.create({ data: { ...target, mode: "variants", targetKey: setPrinting + ":nonfoil", collectorNumber: "7" } });
+      await db.user.update({ where: { id: ids[0] }, data: { publicWishlistCategories: ["sets"] } });
+      const mine = async () => (await reader.call("list_set_completion_wishes")).rows.map((row: { id: string }) => row.id);
+      const shared = () => other.call("get_public_wishlist", { username: ids[0] });
+      const stock = { cardId: setPrinting, quantity: 1, condition: "NM", language: "EN" };
+      await db.inventoryItem.create({ data: { ...stock, currentOwnerId: ids[1] } });
+      const held = await db.inventoryItem.create({ data: { ...stock, currentOwnerId: ids[0], foilStatus: "FOIL" } });
+      assert.deepEqual(await mine(), [variant.id], "the specific printing covers the overlapping group without an extra request");
+      assert.equal((await shared()).rows[0].quantity, 1);
+      await db.inventoryItem.update({ where: { id: held.id }, data: { foilStatus: "NONFOIL", language: "FR" } });
+      assert.deepEqual(await mine(), [variant.id]);
+      await db.inventoryItem.update({ where: { id: held.id }, data: { language: "en" } });
+      assert.deepEqual(await mine(), []);
+      assert.equal((await shared()).totalMatches, 0);
+      await db.inventoryItem.update({ where: { id: held.id }, data: { quantity: 0 } });
+      assert.deepEqual(await mine(), [variant.id]);
+      await db.inventoryItem.update({ where: { id: held.id }, data: { cardId: alternative, quantity: 1, foilStatus: "FOIL" } });
+      await db.collectorWishlistItem.update({ where: { id: variant.id }, data: { allowOtherSets: true, allowOtherFinishes: true } });
+      assert.deepEqual(await mine(), [group.id], "the alternate satisfies only the wish that accepts it");
+      await db.inventoryItem.update({ where: { id: held.id }, data: { currentOwnerId: ids[1] } });
+      assert.deepEqual(await mine(), [variant.id]);
+      assert.equal((await shared()).rows[0].quantity, 1);
+      const saved = await db.collectorWishlistItem.findUniqueOrThrow({ where: { id: variant.id } });
+      assert.ok(saved.allowOtherSets && saved.allowOtherFinishes);
+      assert.equal(await db.collectorWishlistItem.count({ where: { ownerUserId: ids[0] } }), 2);
+    } finally {
+      await db.user.update({ where: { id: ids[0] }, data: { publicWishlistCategories: [] } });
+      await db.collectorWishlistItem.deleteMany({ where: { ownerUserId: ids[0], cardName: setCard.name } });
+      await db.inventoryItem.deleteMany({ where: { cardId: { in: [setPrinting, alternative] } } });
+      await db.card.deleteMany({ where: { id: { in: [setPrinting, alternative] } } });
+    }
     const checked = { adminMode: true, userDirectory: true };
     const adminId = tag + "-admin";
     await db.user.create({ data: {

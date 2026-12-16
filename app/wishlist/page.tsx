@@ -86,7 +86,7 @@ export default async function WishlistPage({
         {heading}
         {reason === "members"
           ? <MemberWishlist ownerUserId={user.id} viewerPlayerId={user.playerId} page={params.memberPage} size={pageSize} />
-          : <SetCompletionWishlist ownerUserId={user.id} page={params.setPage} size={pageSize} />}
+          : <SetCompletionWishlist ownerUserId={user.id} page={params.setPage} size={pageSize} allSaved={params.saved === "all"} />}
       </main>
     );
   }
