@@ -1,3 +1,7 @@
+## Current - Member price alert settings and digest continuity, December 16, 2026
+
+Branch `feature/member-price-alerts` from `d91dd471` covers [#1157](https://github.com/sefaction/MTG-Archives/issues/1157) and part of [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). The site and ChatGPT share validated price-alert settings, preserve the active window and digest progress on edits, and start a fresh window on re-enabling. The PR tracks pure tests, PostgreSQL grant and cursor assertions, desktop and phone form checks, and exact-head CI. Source worktree only. Hosted review supplies the database and browser while local Docker is offline. Next step after qualification is review.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.

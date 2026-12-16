@@ -1,3 +1,4 @@
+import { priceAlertPatch, priceAlertView, savePriceAlerts } from "./pricing-alert-preferences";
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
@@ -1496,6 +1497,23 @@ export function registerArchiveTools(
           ],
         }),
       ),
+  );
+  server.registerTool(
+    "get_price_alert_settings",
+    { ...tool("Read your daily price digest settings, tracking start, last check and last sent time."), inputSchema: {} },
+    () => run(false, async (tx, user) =>
+      priceAlertView(await tx.pricingAlertPreference.findUnique({ where: { userId: user.id } }))),
+  );
+  server.registerTool(
+    "set_price_alert_settings",
+    { ...tool("Change your daily price digest subscription, source, finish, currency or thresholds. Send only the fields the user asks to change.", true, false, true),
+      inputSchema: { changes: priceAlertPatch },
+    },
+    ({ changes }) => run(true, (tx, user) => {
+      player(user);
+      if (!Object.keys(changes).length) throw new MemberInputError("Choose at least one price alert setting.");
+      return savePriceAlerts(tx, user.id, changes);
+    }),
   );
   server.registerTool(
     "prepare_card_handoff",

@@ -37,8 +37,12 @@ ChatGPT can read an owned ordinary deck's assigned tags and bracket, current dec
 
 Ask to add or remove tags, assign or clear a bracket, or organize several decks together. The preview shows each proposed change and reason. ChatGPT can submit up to twelve decks per preview and can prepare more previews for a larger library. Changes are applied together after confirmation and checked against the reviewed decklists. League decks follow their own workflow.
 
+## Personal price alerts
+
+Ask ChatGPT to read or change your daily price digest settings, including the provider, finish, currency, price type and movement thresholds. For example, ask to use a 15% threshold for foil cards and keep the minimum prior price at USD 2. The percentage rule also needs the percent or either threshold mode. Changes apply to pending imports. Turning alerts on after a pause begins a new subscription window. You can review the same settings on the Price alerts page.
+
 ## Workflows still on the site
 
-Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, bulk cleanup, pricing-alert and delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
+Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, bulk cleanup, delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
 
 The standard database migration expands the existing grant scope constraint. The server URL, OAuth client ID and installation settings carry forward.
