@@ -75,6 +75,17 @@ async function main() {
       console.log(JSON.stringify({case: "collector-postgres", tables: Object.keys(baseline).length, progress, peer, deckOwnership: "pass", tokenConservation: "pass", privacy: "pass"}));
       const owner = {userId: f.user.id, playerId: f.user.playerId!};
       const peerOwner = {userId: f.peerUser.id, playerId: f.peerUser.playerId!};
+      const foilOnly: CollectorCard[] = [{...catalog[0], id: deckOnly.scryfallId!, oracle_id: deckOnly.oracleId!,
+        name: deckOnly.name, finishes: ["foil"]}];
+      const missing = (mode: "grouped" | "variants", playerId: string) =>
+        readCollectorDetail(tx, playerId, "tst", foilOnly, {mode, page: 1, missingOnly: true});
+      assert.equal((await missing("grouped", owner.playerId)).matches, 0);
+      assert.equal((await missing("variants", owner.playerId)).matches, 1);
+      assert.equal((await missing("variants", peerOwner.playerId)).matches, 0);
+      assert.deepEqual(await saveCollectorWishes(tx, owner, "tst", foilOnly, "grouped", {scope: "all"}),
+        {valid: true, added: 0, alreadySaved: 0});
+      assert.deepEqual(await saveCollectorWishes(tx, owner, "tst", foilOnly, "grouped", {scope: "one", targetId: deckOnly.oracleId!}),
+        {valid: true, added: 0, alreadySaved: 0});
       const single = {scope: "one", targetId: `${deckOnly.scryfallId!}:foil`} as const;
       await tx.wishlistItem.create({data: {ownerUserId: owner.userId, cardId: deckOnly.id, quantity: 7}});
       const wishesBaseline = await cardHuntSnapshot(tx);

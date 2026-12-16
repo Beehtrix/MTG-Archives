@@ -1,3 +1,7 @@
+## Current - Grouped Set Completion and legacy finishes, December 16, 2026
+
+The sole laptop worker owns `fix/collector-grouped-finish` from `d91dd471` for [#1173](https://github.com/sefaction/MTG-Archives/issues/1173). An eligible owned English printing counts toward grouped Set Completion even when its recorded finish falls outside the catalog. Only a catalog-matching finish counts toward exact variants. The PR records local tests and the isolated database fixture for the missing-only view and Wishlist actions. No local runtime reservation is held.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.
