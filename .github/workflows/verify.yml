@@ -13,6 +13,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  review-regressions:
+    name: Member and admin workflow regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/review_regressions_1278
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Start isolated PostgreSQL with cursor statement counts
+        run: |
+          docker run -d --name review-regressions-db -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=admin_bootstrap_verify \
+            postgres:16 -c shared_preload_libraries=pg_stat_statements
+          for attempt in {1..45}; do
+            if docker exec review-regressions-db pg_isready -h 127.0.0.1 -U ci -d admin_bootstrap_verify; then break; fi
+            sleep 1
+          done
+          docker exec review-regressions-db psql -v ON_ERROR_STOP=1 -U ci -d postgres -c 'CREATE DATABASE review_regressions_1278'
+          docker exec review-regressions-db psql -v ON_ERROR_STOP=1 -U ci -d review_regressions_1278 -c 'CREATE EXTENSION pg_stat_statements'
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Real initial admin provisioning and restart
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/admin_bootstrap_verify
+          MTG_LOCAL_PILOT_TEST: "1"
+        run: |
+          npx prisma migrate deploy
+          npx tsx scripts/verify-admin-bootstrap.ts
+      - run: npx prisma migrate deploy
+      - name: Concurrent inventory move and location deletion
+        run: npx tsx scripts/ci/location-delete-race.ts
+      - name: Deck ownership, destinations, validation, viewer time and CSV paging
+        env:
+          MTG_MEMBER_CONNECTOR_UI: "1"
+          MTG_REVIEW_REGRESSIONS: "1"
+          SCAN_CONNECTOR_ENABLED: "1"
+          APP_BASE_URL: http://127.0.0.1:13665
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:13665
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npx playwright install chromium
+          npx playwright test tests/ui/review-regressions.spec.ts
   paired-scans:
     name: Paired token and art-card integrity
     runs-on: ubuntu-latest

@@ -1,3 +1,7 @@
+## Current - Hosted workflow regressions, December 16, 2026
+
+Branch `test/1278-review-regressions` from `d91dd471` addresses [#1278](https://github.com/sefaction/MTG-Archives/issues/1278). The acquisition PostgreSQL job already exercises scanner runs and acquisition commit. A dedicated hosted job exercises first-admin provisioning, six browser/API scenarios and a database move/delete race. The PR records exact-head results, failures and remaining checks. The disposable runner owns both fixture databases.
+
 ## Current - Member sample hands and opening probabilities, December 16, 2026
 
 Branch `feature/member-sample-hands` from `d91dd471` covers [#1312](https://github.com/sefaction/MTG-Archives/issues/1312) seeded opening hands, London mulligans and opening odds for owned or published decks. Reuses the site engine and the transactional snapshot reader shared with #1330. The PR tracks probability and replay tests, desktop and phone seeded draws, and private access and freshness in PostgreSQL. Source worktree only. Hosted review supplies the database and browser while local Docker is offline. Next step after exact-head checks is review.
