@@ -112,7 +112,7 @@ export async function readPublicWishlistReferences(tx: Prisma.TransactionClient,
       for (const row of rows) wishes.push(reference({ name: row.cardName, quantity: 1,
         printing: `${printing(row)} preferred${row.allowOtherSets ? "; other sets accepted" : ""}`,
         finish: `${finish(row.preferredFinish)} preferred${row.allowOtherFinishes ? "; other finishes accepted" : ""}`,
-        category: "sets" }, row, row.preferredFinish));
+        category: "sets" }, { setCode: row.setCode, collectorNumber: row.collectorNumber }, row.preferredFinish));
     }
     // Combine identical public preferences within a category. Private source IDs
     // and the number/names of decks or trade partners never enter the response.
