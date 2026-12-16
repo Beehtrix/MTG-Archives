@@ -15,9 +15,8 @@ import {
   CARD_REQUEST_TABS,
   cardRequestListText,
   cardRequestStatusLabel,
-  getOwnedCardRequest,
+  getCardRequestDetail,
 } from "@/lib/card-request-inbox";
-import { readPublicRequestAvailability } from "@/lib/card-requests";
 import { prisma } from "@/lib/prisma";
 import { changeCardRequestStatus, openCardRequestHunt } from "../actions";
 
@@ -36,18 +35,11 @@ export default async function CardRequestPage({ params, searchParams }: {
 }) {
   const user = await requireLogin();
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const request = await getOwnedCardRequest(prisma, user.id, id);
+  const request = await getCardRequestDetail(prisma, user, id);
   if (!request) notFound();
 
-  // What is still listed publicly now, compared with when the guest sent it.
-  const { evaluated } = user.playerId
-    ? await readPublicRequestAvailability(prisma, user.playerId, request.lines.flatMap((line) =>
-      line.cardId ? [{ cardId: line.cardId, finish: line.finish, anyPrinting: line.anyPrinting, quantity: line.quantity }] : []))
-    : { evaluated: [] };
-  const availableNow = new Map(evaluated.map((entry) => [`${entry.line.cardId}:${entry.line.anyPrinting}:${entry.line.finish}`, entry.available]));
   const listText = cardRequestListText(request.lines);
-  const short = request.lines.filter((line) =>
-    (availableNow.get(`${line.cardId}:${line.anyPrinting}:${line.finish}`) ?? 0) < line.quantity).length;
+  const short = request.lines.filter(line => line.availableNow < line.quantity).length;
   const statusTab = CARD_REQUEST_TABS.find((tab) => tab.status === request.status)!;
   const error = query.error && query.error in CARD_REQUEST_STATUS_ERRORS
     ? CARD_REQUEST_STATUS_ERRORS[query.error as keyof typeof CARD_REQUEST_STATUS_ERRORS] : null;
@@ -99,7 +91,7 @@ export default async function CardRequestPage({ params, searchParams }: {
             </thead>
             <tbody>
               {request.lines.map((line) => {
-                const now = line.cardId ? availableNow.get(`${line.cardId}:${line.anyPrinting}:${line.finish}`) ?? 0 : 0;
+                const now = line.availableNow;
                 return (
                   <tr key={line.id} className="border-t border-[var(--app-border)]" data-card-request-line={line.cardName}>
                     <td className="p-2">

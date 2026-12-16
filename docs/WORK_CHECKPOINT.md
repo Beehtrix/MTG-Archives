@@ -1,3 +1,7 @@
+## Current - Guest card requests in ChatGPT, December 16, 2026
+
+Branch `feature/plugin-guest-card-requests` from `d91dd471` adds the member request inbox, current printing availability, and status changes for #1312. The PR records owner-only read and write tests, the Card Hunt handoff and status transition checks. Local and hosted tests use synthetic requests.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.

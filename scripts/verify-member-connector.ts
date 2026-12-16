@@ -113,6 +113,39 @@ export async function verifyMemberConnector(db: PrismaClient) {
     const owner = await member(ids[0], "archive:read archive:write", true),
       other = await member(ids[1], "archive:read archive:write", true);
     const directoryScopes = "archive:read admin:users:read";
+    const requestData = { ownerUserId: ids[0], guestName: "Fixture guest", note: "Fixture note", cardCount: 2, lineCount: 1,
+      lines: { create: { position: 0, cardId: card.id, cardName: card.name, setCode: card.setCode, collectorNumber: "1", quantity: 2, availableAtSubmit: 3 } } };
+    const request = await db.cardRequest.create({ data: { ...requestData, reference: randomUUID(), createdAt: new Date(0) } });
+    await db.cardRequest.create({ data: { ...requestData, reference: randomUUID() } });
+    const requests = await reader.call("list_card_requests", { limit: 1 });
+    assert.equal(requests.counts.NEW, 2);
+    assert.equal(requests.nextPage, 2);
+    assert.equal(requests.rows[0].id, request.id);
+    assert.notEqual((await reader.call("list_card_requests", { limit: 1, page: 2 })).rows[0].id, request.id);
+    assert.equal((await other.call("list_card_requests")).counts.NEW, 0);
+    const requestId = { requestId: request.id };
+    const detail = await reader.call("get_card_request", requestId);
+    assert.equal(detail.lines[0].availableAtSubmit, 3);
+    assert.equal(detail.lines[0].availableNow, 0);
+    assert.equal(detail.lines[0].cardId, card.id);
+    await assert.rejects(other.call("get_card_request", requestId));
+    const hunt = { sources: [{ kind: "REQUEST", id: "guest", ...requestId }] };
+    assert.equal((await reader.call("plan_card_hunt", { hunt })).sources[0].id, "guest");
+    await assert.rejects(other.call("plan_card_hunt", { hunt }));
+    const progress = { ...requestId, expectedStatus: "NEW", status: "IN_PROGRESS" };
+    await assert.rejects(reader.call("set_card_request_status", progress));
+    await assert.rejects(other.call("set_card_request_status", progress));
+    assert.equal((await owner.call("set_card_request_status", progress)).status, "IN_PROGRESS");
+    await assert.rejects(owner.call("set_card_request_status", { ...progress, status: "DONE" }), /changed/);
+    const done = { ...requestId, expectedStatus: "IN_PROGRESS", status: "DONE" };
+    await owner.call("set_card_request_status", done);
+    const closed = await reader.call("get_card_request", requestId);
+    assert.ok(closed.closedAt);
+    await owner.call("set_card_request_status", done);
+    assert.equal((await reader.call("get_card_request", requestId)).closedAt, closed.closedAt);
+    await assert.rejects(owner.call("set_card_request_status", { ...requestId, expectedStatus: "DONE", status: "DECLINED" }));
+    await owner.call("set_card_request_status", { ...requestId, expectedStatus: "DONE", status: "IN_PROGRESS" });
+    assert.equal((await reader.call("get_card_request", requestId)).closedAt, null);
     const checked = { adminMode: true, userDirectory: true };
     const adminId = tag + "-admin";
     await db.user.create({ data: {

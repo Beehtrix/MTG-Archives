@@ -1,4 +1,5 @@
 import { deckLabelContext } from "./connector-deck-labels";
+import { cardRequestCounts, listCardRequests, getCardRequestDetail, setCardRequestStatus, CARD_REQUEST_STATUS_ERRORS } from "./card-request-inbox";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
 import { readCollectorDetail, saveCollectorWishes } from "./collector-service";
@@ -34,6 +35,7 @@ import { getWishlistView } from "./wishlist";
 import { moveInventoryStorageInTransaction } from "./inventory-storage-move";
 import {
   DeckFormat,
+  CardRequestStatus,
   DeckSection,
   FoilStatus,
   Prisma,
@@ -1048,6 +1050,43 @@ export function registerArchiveTools(
       run(false, (tx, user) =>
         readHandoffHistory(tx, { userId: user.id, adminMode: false }, input),
       ),
+  );
+  server.registerTool(
+    "list_card_requests",
+    {
+      ...tool("Read guest requests sent to your collection, with status counts and the first three requested cards. New and in-progress requests are oldest first."),
+      inputSchema: { status: z.nativeEnum(CardRequestStatus).default("NEW"), page: z.number().int().min(1).max(1000000).default(1), limit: paging.limit },
+    },
+    (input) => run(false, async (tx, user) => {
+      const counts = await cardRequestCounts(tx, user.id);
+      const skip = (input.page - 1) * input.limit;
+      const rows = await listCardRequests(tx, user.id, input.status, skip, input.limit);
+      return { counts, rows, nextPage: skip + rows.length < counts[input.status] ? input.page + 1 : null };
+    }),
+  );
+  server.registerTool(
+    "get_card_request",
+    {
+      ...tool("Read a guest request sent to you, including exact printings and quantities listed now. Pass the request ID as a REQUEST source to plan_card_hunt to plan a pull."),
+      inputSchema: { requestId: id },
+    },
+    ({ requestId }) => run(false, async (tx, user) => {
+      const request = await getCardRequestDetail(tx, user, requestId);
+      if (!request) throw new Error(CARD_REQUEST_STATUS_ERRORS.missing);
+      return request;
+    }),
+  );
+  server.registerTool(
+    "set_card_request_status",
+    {
+      ...tool("Update a guest request in your inbox. Use the status you reviewed as expectedStatus. This tracks the request without moving or reserving cards.", true, false, true),
+      inputSchema: { requestId: id, expectedStatus: z.nativeEnum(CardRequestStatus), status: z.nativeEnum(CardRequestStatus) },
+    },
+    ({ requestId, expectedStatus, status }) => run(true, async (tx, user) => {
+      const result = await setCardRequestStatus(tx, user.id, requestId, status, new Date(), expectedStatus);
+      if (!result.ok) throw new Error(CARD_REQUEST_STATUS_ERRORS[result.code]);
+      return result;
+    }),
   );
   server.registerTool(
     "plan_card_hunt",
