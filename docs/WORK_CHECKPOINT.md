@@ -1,3 +1,7 @@
+## Current - Member inbox, December 16, 2026
+
+Branch `fix/notification-inbox-snapshot` from `d91dd471` covers #1158 and the inbox workflow in #1312. Website and ChatGPT bulk reads use the same recipient and exclusive cutoff. The PR records browser pagination, later arrivals, replay and write-grant checks on synthetic accounts.
+
 ## Current - PostgreSQL import CI timeout, December 16, 2026
 
 Branch `fix/import-ci-time-budget` from `d91dd471` addresses [#1316](https://github.com/sefaction/MTG-Archives/issues/1316). Hosted CI cancelled the import job on #1320 exactly ten minutes after it started. The PR qualifies a fifteen-minute budget with the full existing suite. Only GitHub-hosted test resources are involved.

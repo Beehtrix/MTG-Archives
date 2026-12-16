@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireLogin } from "@/lib/auth";
-import { safeNotificationHref } from "@/lib/notifications";
+import { markInboxReadBefore, safeNotificationHref } from "@/lib/notifications";
 import { prisma } from "@/lib/prisma";
 
 function revalidateNotificationSurfaces() {
@@ -27,12 +27,9 @@ export async function markNotificationRead(formData: FormData) {
   revalidateNotificationSurfaces();
 }
 
-export async function markAllNotificationsRead() {
+export async function markAllNotificationsRead(before: string) {
   const user = await requireLogin();
-  await prisma.notification.updateMany({
-    where: { recipientUserId: user.id, readAt: null },
-    data: { readAt: new Date() },
-  });
+  await markInboxReadBefore(prisma, user.id, before);
   revalidateNotificationSurfaces();
 }
 
