@@ -16,6 +16,8 @@ Open **Settings → Connections** on the archive to find the server URL and clie
 
 ## Questions across inventory, catalog and decks
 
+Ask which Commander decks in your Cube folder still need a bracket. Browse your own folders with `list_deck_folders`, then pass the folder ID, format and a null bracket to `list_decks`. A null tag finds untagged decks. Folder counts cover direct children. Published-deck searches support tags and brackets across visible decklists.
+
 Ask which sections contain the most copies matching a set and card type, or how languages and finishes are distributed across those sections. ChatGPT can use `summarize_inventory` for totals over all matching stacks, then `search_inventory` with the same filters for the physical lots. A section is identified by its location and section label together. These counts describe recorded stock, including reserved copies. Availability for a move, deck commitment or trade is checked by its own workflow.
 
 For deck questions, `list_deck_cards` can include rules text, face data, mana costs, types and color identity for resolved printings. An unresolved row remains visible with its decklist name and quantity. `search_catalog` accepts set, type and Oracle ID filters and can find candidates without a name. Each tool returns a continuation when more results are available.
