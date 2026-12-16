@@ -357,6 +357,7 @@ export async function verifyMemberConnector(db: PrismaClient) {
     await db.user.update({ where: { id: ids[0] }, data: { isActive: false } });
     await assert.rejects(other.call("analyze_deck_mana", { deckId: manaDeck.id }), /unavailable/);
     await db.user.update({ where: { id: ids[0] }, data: { isActive: true, deckDefaultVisibility: previousDefaults.deckDefaultVisibility } });
+    await db.deck.delete({ where: { id: manaDeck.id } });
     const deckQuery = { deckId: deck.id, includeCardDetails: true };
     assert.equal((await reader.call("list_deck_cards", deckQuery)).rows[0].card.typeLine, "Land");
     assert.equal((await reader.call("list_deck_cards", { deckId: deck.id })).rows[0].card, undefined);
