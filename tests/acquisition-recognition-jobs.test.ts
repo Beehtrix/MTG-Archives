@@ -9,6 +9,23 @@ const output = {catalog: {status: "RESOLVED", printingCoverage: "CHECKED"},
     proposals: [{card: {id: "local-print", name: "Example", setCode: "neo", collectorNumber: "1"}, reasons: [], nameDistance: null}]}};
 const catalog = {id: "catalog", stage: CATALOG_RECONCILIATION_STAGE, status: "COMPLETE" as const, output};
 
+test("a catalog result wins a timestamp tie only against its own source", () => {
+  for (const createdAt of [new Date(0), new Date(0).toISOString()]) {
+    const raw = {id:"raw", stage:"photo-recognition-v1", status:"COMPLETE" as const, output, createdAt};
+    const child = {...catalog, createdAt, input:{recognitionJobId:raw.id}};
+    for (const jobs of [[raw,child],[child,raw]]) {
+      assert.equal(acquisitionRecognitionJobs(jobs,false,false).job?.id, child.id);
+    }
+    assert.equal(acquisitionRecognitionJobs([{...raw,id:"other"},child],false,false).job?.id,"other");
+    const newer = {...raw, createdAt:new Date(1000)};
+    assert.equal(acquisitionRecognitionJobs([newer,child],false,false).job?.id,raw.id);
+    const pending = acquisitionRecognitionJobs([raw,{...child,status:"PENDING" as const}],false,false);
+    assert.equal(pending.job?.id,raw.id);
+    assert.equal(pending.evidence.catalog?.status,"CHECKING");
+    assert.equal(pending.evidence.result?.automaticAcceptance,false);
+  }
+});
+
 test("queued OCR does not claim that missing-metadata checks have started", ()=>{
   for (const status of ["PENDING", "RUNNING"] as const) {
     const view = acquisitionRecognitionJobs([

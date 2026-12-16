@@ -83,10 +83,10 @@ test("wishlist-only sort navigation preserves its fixed username and resets page
 
 test("Set Completion keeps missing artwork and matches catalog name as well as printing", async () => {
   const calls: any[] = [];
-  const target = { cardName: "Legacy wish", setCode: "tst", collectorNumber: "1", preferredFinish: "NONFOIL", allowOtherSets: false, allowOtherFinishes: false };
+  const target = { id: "private-saved-wish", cardName: "Legacy wish", setCode: "tst", collectorNumber: "1", preferredFinish: "NONFOIL", allowOtherSets: false, allowOtherFinishes: false };
   const candidates = [{ id: "wrong", name: "Different card", setCode: "tst", collectorNumber: "1", lang: "en", imageUri: "wrong.jpg" }];
   const tx = { user: { findUnique: async () => ({ username: "shared", publicWishlistCategories: ["sets"] }) },
-    collectorWishlistItem: { findMany: async () => [target, { ...target, cardName: "Entirely missing", collectorNumber: null }] } };
+    $queryRaw: async () => [target, { ...target, cardName: "Entirely missing", collectorNumber: null }] };
   const db = { $transaction: async (fn: any) => fn(tx), card: { findMany: async (query: any) => { calls.push(query);return candidates; } } } as unknown as PrismaClient;
   const view = (await getPublicWishlistBrowse(db, "shared", {}))!;
   assert.equal(view.rows.length, 2);assert.ok(view.rows.every(row => row.cardId === "" && !row.imageUri));

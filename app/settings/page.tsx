@@ -574,7 +574,7 @@ export default async function SettingsPage({
       <section id="public-wishlist-sharing" aria-labelledby="public-wishlist-sharing-heading" className="space-y-3 rounded border border-[var(--app-border)] p-4">
         <h2 id="public-wishlist-sharing-heading" className="text-xl font-semibold">Public Wishlist sharing</h2>
         <p className="text-sm app-muted">Choose which categories to share. All categories start private; leave every box unchecked to share none.</p>
-        <p className="text-sm app-muted">Visitors see card names, wanted quantities, printing and finish preferences, and category labels. Notes, deck names, trade partners and storage details stay private.</p>
+        <p className="text-sm app-muted">Visitors see card names, wanted quantities, printing and finish preferences, and category labels. Deck needs includes only public decks, including decks that inherit a public default. Notes, deck names, trade partners and storage details stay private.</p>
         <PublicShareLink href={publicWishlistLink(user.username)} label="Your public Wishlist" />
         {params.wishlistSaved === "1" && <p role="status">Wishlist sharing saved.</p>}
         <form action={updatePublicWishlist} className="space-y-3">

@@ -10,6 +10,8 @@ public static class ScannerNativeSelfTest
     private sealed class FixtureHandler(NativeInstruction instruction, ScannerArtifact artifact) : HttpMessageHandler
     {
         public NativeInstruction Instruction = instruction;
+        public Guid? RecoveryOriginal;
+        public bool Received;
         public Guid ServerEpoch = instruction.Epoch;
         public Guid PhotoId = Guid.NewGuid();
         public int UploadAttempts, Finishes;
@@ -39,7 +41,11 @@ public static class ScannerNativeSelfTest
             }
             else {
                 var body = JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsStringAsync());
-                if (body.GetProperty("action").GetString()=="poll") response = new { version=1,agentId=AgentId,epoch=ServerEpoch,run=Instruction };
+                if (body.GetProperty("action").GetString()=="poll" && RecoveryOriginal != null)
+                    response = new { version=1, agentId=AgentId, epoch=ServerEpoch, run=(object?)null, recovery=new {
+                        originalAgentId=RecoveryOriginal, instruction=Instruction with { StopRequested=true },
+                        received=Received ? new[]{new RecoveryReceipt(artifact.Id, PhotoId, artifact.Sha256, 1)} : Array.Empty<RecoveryReceipt>() } };
+                else if (body.GetProperty("action").GetString()=="poll") response = new { version=1,agentId=AgentId,epoch=ServerEpoch,run=Instruction };
                 else if (body.GetProperty("action").GetString()=="finish") {
                     if(body.GetProperty("outcome").GetProperty("imageCount").GetInt32()!=1) throw new InvalidDataException("Fixture count changed");
                     Finishes++;response = new {version=1,runId=Instruction.RunId,status="DRAINED",physicalCount="UNCONFIRMED"};
@@ -99,6 +105,21 @@ public static class ScannerNativeSelfTest
                 throw new InvalidOperationException("Changed receipt was accepted");} catch(InvalidDataException){}
             if(backendCalls!=0 || !File.Exists(Path.Combine(directory,artifact.FileName))) throw new InvalidOperationException("Recovery attempted refeed/deletion");
             handler.PhotoId=originalPhotoId;
+            var replacement = Guid.NewGuid();
+            RunSpool.WriteNew(Path.Combine(root, agentId + ".json"), new HelperConnection(agentId, "https://fixture.invalid/", "fixture", false, Disabled:true));
+            handler.AgentId=replacement; handler.RecoveryOriginal=agentId; handler.Received=true;
+            var attempts=handler.UploadAttempts; var finishes=handler.Finishes;
+            using (var otherSite=new HttpClient(handler,disposeHandler:false){BaseAddress=new Uri("https://other.invalid/")}) {
+                try { await ScannerNativeRunner.PollAndRun(otherSite,replacement,"fixture",root,devices,CancellationToken.None,noBackend);
+                    throw new InvalidOperationException("Another site accepted the journal"); } catch(InvalidDataException) {}
+            }
+            await ScannerNativeRunner.PollAndRun(client,replacement,"fixture",root,devices,CancellationToken.None,noBackend);
+            if (handler.UploadAttempts!=attempts || handler.Finishes!=finishes+1) throw new InvalidDataException("Acknowledged image was resent");
+            handler.Received=false;
+            await ScannerNativeRunner.PollAndRun(client,replacement,"fixture",root,devices,CancellationToken.None,noBackend);
+            if (handler.UploadAttempts!=attempts+1 || handler.Finishes!=finishes+2 || backendCalls!=0)
+                throw new InvalidDataException("Missing original was not transferred without feeding");
+            handler.AgentId=agentId; handler.RecoveryOriginal=null;
             if(await ScannerOriginalRetention.Check(client,"fixture",root,agentId)!=0 ||
                 !File.Exists(Path.Combine(directory,artifact.FileName))) throw new InvalidDataException("Uncommitted original was removed");
             handler.RetentionEligible=true; handler.RetentionWrongId=true;

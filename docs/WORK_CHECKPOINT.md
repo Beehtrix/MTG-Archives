@@ -1,3 +1,107 @@
+## Current - Scanner credential loss after START, December 16, 2026
+
+[PR #1342](https://github.com/sefaction/MTG-Archives/pull/1342) on `fix/scanner-credential-recovery` from `d91dd471` covers #1148. An owner can approve a replacement connection on the original computer to finish transferring saved images, close an interrupted run with a durable missing-image receipt, or confirm an observed empty feed. Exact revision, database, browser and Windows fixture evidence are tracked on the PR. Local Docker is offline. Review is the next handoff. Brian requested pausing the issue queue after this issue reaches review.
+
+## Current - Deck Library folder actions, December 16, 2026
+
+Branch `feature/member-library-actions` from `d91dd471` implements the folder workflow in #1312. It shares the site writers and five-minute undo, with signed previews, grant checks and replay. The PR records the database and desktop/phone evidence. Local Docker is offline. The hosted runner owns the disposable databases. Further plugin parity remains on #1312.
+
+## Current - Deck Library browsing in ChatGPT, December 16, 2026
+
+Branch `feature/member-library-browse` from `d91dd471` addresses part of #1312. Members can browse folders, count direct contents and combine folder, tag, bracket and format filters. The member PostgreSQL fixture compares two owners, public discovery and paged roots. The PR records exact-head checks and cumulative verification.
+
+## Current - Hosted workflow regressions, December 16, 2026
+
+Branch `test/1278-review-regressions` from `d91dd471` addresses [#1278](https://github.com/sefaction/MTG-Archives/issues/1278). The acquisition PostgreSQL job already exercises scanner runs and acquisition commit. A dedicated hosted job exercises first-admin provisioning, six browser/API scenarios and a database move/delete race. The PR records exact-head results, failures and remaining checks. The disposable runner owns both fixture databases.
+
+## Current - Member sample hands and opening probabilities, December 16, 2026
+
+Branch `feature/member-sample-hands` from `d91dd471` covers [#1312](https://github.com/sefaction/MTG-Archives/issues/1312) seeded opening hands, London mulligans and opening odds for owned or published decks. Reuses the site engine and the transactional snapshot reader shared with #1330. The PR tracks probability and replay tests, desktop and phone seeded draws, and private access and freshness in PostgreSQL. Source worktree only. Hosted review supplies the database and browser while local Docker is offline. Next step after exact-head checks is review.
+
+## Current - Administrator notification delivery health, December 16, 2026
+
+Branch `feature/admin-delivery-health` from `d91dd471` adds separately authorized queue and attempt reads under [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Admin Mode and explicit checkbox consent grant access. The site and connector share full status counts. The PR tracks exact-head migration, scoped PostgreSQL, revocation, paging, and desktop and phone checks. The isolated source worktree owns this batch. Hosted jobs provide runtime review while local Docker is offline. Next step after validation is review.
+
+## Current - Historical member price digest reads, December 16, 2026
+
+Branch `feature/member-price-digests` from `d91dd471` gives [#1312](https://github.com/sefaction/MTG-Archives/issues/1312) recipient-scoped digest discovery and paged captured moves and corrections. The dated page and connector share the snapshot reader. The PR records hosted two-recipient database checks and desktop and phone parity, including truncated and catch-up digests. Source only on the laptop while Docker is offline. Next step after exact-head checks is review.
+
+## Current - Decklist export in ChatGPT, December 16, 2026
+
+Branch `feature/member-deck-export` from `d91dd471` covers the existing text export workflow for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Members can download an owned or published deck, with ordinary lists also returned inline. The site download checks current visibility. The PR records formatter tests, hosted two-account visibility and large-list checks, and desktop and phone file comparisons. Source worktree only. Hosted validation supplies the review runtime while local Docker is offline. Next step after qualification is review.
+
+## Current - Member price alert settings and digest continuity, December 16, 2026
+
+Branch `feature/member-price-alerts` from `d91dd471` covers [#1157](https://github.com/sefaction/MTG-Archives/issues/1157) and part of [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). The site and ChatGPT share validated price-alert settings, preserve the active window and digest progress on edits, and start a fresh window on re-enabling. The PR tracks pure tests, PostgreSQL grant and cursor assertions, desktop and phone form checks, and exact-head CI. Source worktree only. Hosted review supplies the database and browser while local Docker is offline. Next step after qualification is review.
+
+## Current - Recording physical Bulk Cleanup pulls through ChatGPT, December 16, 2026
+
+[Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) includes recorded physical moves, removals, gifts and immediate trades. Branch `feature/member-bulk-actions` from `d91dd471` shares the site transaction and history. Coverage includes grant isolation, changed stock, replay, rollback after a source debit, and a desktop receipt with phone read-only consent. The PR tracks exact-head CI and the cumulative review branch. The worktree owns source only. Hosted checks provide the database and browser review while local Docker is offline. Next step after checks is review.
+
+## Current - ChatGPT notification delivery preferences, December 16, 2026
+
+The sole laptop worker owns `feature/member-notification-preferences` from `d91dd471` for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Members can read and edit selected notification categories for their existing channels. The site and connector share the preference store. The PR records exact-head CI and the two-member PostgreSQL evidence. No local runtime is reserved.
+
+## Current - Grouped Set Completion and legacy finishes, December 16, 2026
+
+The sole laptop worker owns `fix/collector-grouped-finish` from `d91dd471` for [#1173](https://github.com/sefaction/MTG-Archives/issues/1173). An eligible owned English printing counts toward grouped Set Completion even when its recorded finish falls outside the catalog. Only a catalog-matching finish counts toward exact variants. The PR records local tests and the isolated database fixture for the missing-only view and Wishlist actions. No local runtime reservation is held.
+
+## Current - Deck mana analysis in ChatGPT, December 16, 2026
+
+Branch `feature/member-deck-mana` from `d91dd471` adds complete-deck curve and land-source analysis under the archive read grant for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). It shares the site snapshot, visibility rules and calculation functions. The PR records exact-head checks, database evidence and any remaining client acceptance. The sole laptop worker owns this source branch and has no local runtime reservation.
+
+## Current - Physical section order for pull lists, December 16, 2026
+
+The sole laptop worker owns `fix/pull-storage-order` from `d91dd471` for [#1176](https://github.com/sefaction/MTG-Archives/issues/1176). Card Hunt and Bulk Cleanup use location-specific layout positions on site and in the shared planners. Clustered cleanup retains its pull-count priority. Local comparison tests and the hosted desktop and phone database fixture qualify ordering, including unconfigured section names. Exact-head results and review status are recorded in the PR. No shared local runtime is held.
+
+## Current - Saved Set Completion wishes, December 16, 2026
+
+Brian chose to keep wishes and their preferences when a matching copy is owned and show them again when the last match leaves. Branch `fix/active-set-wishes` from `d91dd471` covers owner and public Wishlist reads, ChatGPT, card detail and grouped/variant overlap in #1175. The related directory improvement is in #1327. The PR records database and layout verification on synthetic data.
+
+## Current - Owned Collector set directory, December 16, 2026
+
+Branch `feature/member-owned-set-directory` from `d91dd471` covers the shared set directory for #1312 and the query cost in #1175. PostgreSQL groups positive English stock by set before results reach the website or ChatGPT. The PR records owner isolation and counting evidence. Fulfillment and overlapping set wishes remain on #1175.
+
+## Current - Legacy pricing refresh interruption, December 16, 2026
+
+Brian chose explicit administrator resolution after verifying that the old worker stopped. Branch `fix/legacy-price-interruption` from `d91dd471` covers the remaining #1103 upgrade case. The PR records authorization, concurrent retry, original history, schedule conservation and desktop/phone fixtures. No existing installation or historical feed was modified.
+
+## Current - Scan language conflict ordering, December 16, 2026
+
+Branch `fix/recognition-language-order` from `d91dd471` investigates #1209. The fixture forces raw and dependent catalog results to share a timestamp in both ID orders. The PR records selected stages, controlled conflict positions and repeated PostgreSQL validation. No physical scanner is involved.
+
+## Current - Guest card requests in ChatGPT, December 16, 2026
+
+Branch `feature/plugin-guest-card-requests` from `d91dd471` adds the member request inbox, current printing availability, and status changes for #1312. The PR records owner-only read and write tests, the Card Hunt handoff and status transition checks. Local and hosted tests use synthetic requests.
+
+## Current - Member inbox, December 16, 2026
+
+Branch `fix/notification-inbox-snapshot` from `d91dd471` covers #1158 and the inbox workflow in #1312. Website and ChatGPT bulk reads use the same recipient and exclusive cutoff. The PR records browser pagination, later arrivals, replay and write-grant checks on synthetic accounts.
+
+## Current - PostgreSQL import CI timeout, December 16, 2026
+
+Branch `fix/import-ci-time-budget` from `d91dd471` addresses [#1316](https://github.com/sefaction/MTG-Archives/issues/1316). Hosted CI cancelled the import job on #1320 exactly ten minutes after it started. The PR qualifies a fifteen-minute budget with the full existing suite. Only GitHub-hosted test resources are involved.
+
+## Current - Public Wishlist deck visibility, December 16, 2026
+
+Branch `fix/public-wishlist-deck-visibility` from `d91dd471` covers [#1193](https://github.com/sefaction/MTG-Archives/issues/1193). Brian chose public decks only. The public Wishlist reader applies the existing effective visibility rule before computing needs. The PR records shared reader, suggestion and connector coverage.
+
+## Current - ChatGPT deck rename parity, December 16, 2026
+
+Branch `fix/plugin-deck-location-name` from `d91dd471` addresses [#1198](https://github.com/sefaction/MTG-Archives/issues/1198). Connector and site deck edits synchronize existing storage names inside the owner-locked transaction. The PR records the MCP regression and CI.
+
+## Current - Photo uploads beyond the first review page, December 16, 2026
+
+Branch `fix/photo-upload-slot-1146` from `d91dd471` addresses [#1146](https://github.com/sefaction/MTG-Archives/issues/1146). The HTTP handler checks the exact reserved slot before reading bytes. The capture fixture exercises uploads and retakes for slots 101 through 150 and rejects a slot belonging to another batch. The PR records qualification and review status.
+
+## Current - Paired scan review parity, December 16, 2026
+
+Branch `feature/paired-scan-parity` from `d91dd471` covers [#1299](https://github.com/sefaction/MTG-Archives/issues/1299). Paired batches share the progress strip and inventory requirements and retain their own Pairing controls. The PR tracks desktop and phone verification. The dedicated browser fixture uses synthetic scan data.
+
+## Current - ChatGPT Bulk Cleanup plans and settings, December 16, 2026
+
+Branch `feature/plugin-bulk-plans` from `d91dd471` covers personal pull plans and settings under [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). The PR records the shared service checks, database fixture and remaining physical action coverage. Workspace discovery exposes 47 tools before this change. Review and deployment are separate.
+
 ## Current - ChatGPT archive queries, December 15, 2026
 
 Brian requested full member and explicitly authorized administrator parity, including novel questions over archive data. [Issue #1312](https://github.com/sefaction/MTG-Archives/issues/1312) tracks the program and remaining workflows. Branch `feature/plugin-archive-queries` from `fd8952a5` adds filtered inventory totals and groups, catalog filters and optional linked card details on decklists. The PR records exact-head checks and the isolated database fixture. The production MCP listed 47 tools while this conversation exposed six scan tools. Workspace discovery and end-to-end acceptance are tracked separately.

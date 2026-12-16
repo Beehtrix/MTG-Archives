@@ -1,3 +1,5 @@
+import { approveTransferRecovery, closeInterruptedRun, inspectRecovery } from "../lib/scanner-transfer-recovery";
+import { getAcquisitionBatchDashboard } from "../lib/acquisition-batch-dashboard";
 import { settleScannerNoFeed } from "../lib/scanner-no-feed";
 import { manageAcquisitionBatch } from "../lib/acquisition-batch-lifecycle";
 import assert from "node:assert/strict";
@@ -16,9 +18,9 @@ import { createScannerBatch, claimScannerRun, pollScannerRun, receiveScannerImag
 import { scannerSiteEpoch, scannerStartMarkerExists } from "../lib/scanner-control-files";
 import { scannerRunError } from "../lib/scanner-errors";
 import { scannerContinuation, currentScannerContinuation } from "../lib/scanner-continuation";
-import { getAcquisitionSession } from "../lib/acquisition-store";
+import { beginAcquisitionPhoto, finalizeAcquisitionPhoto, getAcquisitionSession } from "../lib/acquisition-store";
 import { captureSummary } from "../lib/acquisition-domain";
-import { readAcquisitionPhotoBytes, photoDigest } from "../lib/acquisition-files";
+import { inspectAcquisitionPhoto, readAcquisitionPhotoBytes, photoDigest } from "../lib/acquisition-files";
 import { eligibleScannerOriginals } from "../lib/scanner-retention";
 import { purgeCommittedAcquisitionPhotos, purgeTrashedAcquisitionPhotos } from "../lib/acquisition-photo-retention";
 import { ensureCorrectionAccount } from "../lib/acquisition-correction-library";
@@ -467,6 +469,103 @@ export async function verifyScannerRuns(db: PrismaClient) {
     await assert.rejects(claimScannerRun(db, first.token, claim, epoch), permanentDenial);
     await assert.rejects(receiveScannerImage(db, first.token, t1, epoch, bytes, "image/png"), permanentDenial);
     await assert.rejects(finishScannerRun(db, first.token, { ...claim, outcome }, epoch), permanentDenial);
+    for (const loss of ["revoked", "expired", "password"] as const) {
+      const helper = await enroll();
+      const batch = await createScannerBatch(db, actor, { ...input, agentId: helper.agentId, requestKey: randomUUID() }, epoch);
+      const active = { ...claim, runId: batch.runId, executionId: randomUUID() };
+      await claimScannerRun(db, helper.token, active, epoch);
+      const observed = { runId: batch.runId, observedNoFeed: true, helperStoppedAndSpoolEmpty: true };
+      await db.scannerAgent.update({ where: { id: helper.agentId }, data: { lastSeenAt: new Date(0) } });
+      assert.equal((await getScannerBatch(db, tag, batch.runId)).pairingLost, false);
+      await assert.rejects(settleScannerNoFeed(db, tag, observed));
+      if (loss === "revoked") await revokeScannerAgent(db, tag, helper.agentId);
+      else if (loss === "expired") await db.scannerAgent.update({ where: { id: helper.agentId }, data: { expiresAt: new Date(0) } });
+      else await db.user.update({ where: { id: tag }, data: { passwordHash: randomUUID() } });
+      assert.equal((await getScannerBatch(db, tag, batch.runId)).pairingLost, true);
+      await assert.rejects(settleScannerNoFeed(db, other, observed));
+      await assert.rejects(settleScannerNoFeed(db, tag, { ...observed, helperStoppedAndSpoolEmpty: false }));
+      await assert.rejects(claimScannerRun(db, helper.token, active, epoch));
+      await manageAcquisitionBatch(db, actor, batch.sessionId, "trash");
+      const dashboard = await getAcquisitionBatchDashboard(db, actor, { view: "trash" });
+      assert.equal(dashboard.rows.find(row => row.id === batch.sessionId)?.uncertainScannerRunId, batch.runId);
+      assert.equal((await settleScannerNoFeed(db, tag, observed)).replay, false);
+      assert.equal((await settleScannerNoFeed(db, tag, observed)).replay, true);
+      const closed = await db.scannerRun.findUniqueOrThrow({ where: { id: batch.runId } });
+      assert.equal(closed.outcome, null);
+      assert.equal((closed.reconciliation as { originalPairingLost: boolean }).originalPairingLost, true);
+      assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: batch.sessionId } })).scannerReserved, 0);
+    }
+    // A revoked pairing can also have real retained images. A mistaken operator
+    // observation must leave the original, the open segment and its reservation intact.
+    const capturedHelper = await enroll();
+    const capturedBatch = await createScannerBatch(db, actor, { ...input, agentId: capturedHelper.agentId, requestKey: randomUUID() }, epoch);
+    const capturedStart = { ...claim, runId: capturedBatch.runId, executionId: randomUUID() };
+    await claimScannerRun(db, capturedHelper.token, capturedStart, epoch);
+    const retained = await receiveScannerImage(db, capturedHelper.token, { ...transfer(1), ...capturedStart }, epoch, bytes, "image/png");
+    await revokeScannerAgent(db, tag, capturedHelper.agentId);
+    const held = await db.acquisitionSession.findUniqueOrThrow({ where: { id: capturedBatch.sessionId } });
+    await assert.rejects(settleScannerNoFeed(db, tag, { runId: capturedBatch.runId,
+      observedNoFeed: true, helperStoppedAndSpoolEmpty: true }), /capture evidence/);
+    assert.deepEqual(await readAcquisitionPhotoBytes(retained.photoId, "raw", retained.digest), bytes);
+    assert.equal((await db.scannerRun.findUniqueOrThrow({ where: { id: capturedBatch.runId } })).status, "STARTED");
+    assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: capturedBatch.sessionId } })).scannerReserved, held.scannerReserved);
+    const replacement = await enroll();
+    const secondImage = { ...transfer(2), ...capturedStart };
+    await assert.rejects(receiveScannerImage(db, replacement.token, secondImage, epoch, bytes, "image/png"));
+    await assert.rejects(inspectRecovery(db, other, capturedBatch.runId));
+    await assert.rejects(approveTransferRecovery(db, other, { runId: capturedBatch.runId, agentId: replacement.agentId, helperStopped: true }));
+    const before = await inspectRecovery(db, tag, capturedBatch.runId);
+    assert.ok("revision" in before);
+    assert.deepEqual(before.received, [1]);
+    await approveTransferRecovery(db, tag, { runId: capturedBatch.runId, agentId: replacement.agentId, helperStopped: true });
+    const instruction = await pollScannerRun(db, replacement.token, epoch);
+    assert.equal(instruction.run, null);
+    assert.equal(instruction.recovery?.originalAgentId, capturedHelper.agentId);
+    assert.deepEqual(instruction.recovery?.received.map(p => [p.photoId, p.sequence]), [[retained.photoId, 1]]);
+    await assert.rejects(claimScannerRun(db, replacement.token, capturedStart, epoch));
+    await assert.rejects(receiveScannerImage(db, capturedHelper.token, secondImage, epoch, bytes, "image/png"));
+    const delivered = await receiveScannerImage(db, replacement.token, secondImage, epoch, bytes, "image/png");
+    assert.equal((await receiveScannerImage(db, replacement.token, secondImage, epoch, bytes, "image/png")).photoId, delivered.photoId);
+    await assert.rejects(closeInterruptedRun(db, tag, { runId: capturedBatch.runId, revision: before.revision, expectedImages: 3,
+      originalsUnavailable: true, helperStopped: true }), /changed/);
+    await finishScannerRun(db, replacement.token, { ...capturedStart, outcome }, epoch);
+    assert.equal((await finishScannerRun(db, replacement.token, { ...capturedStart, outcome }, epoch)).status, "DRAINED");
+    await assert.rejects(receiveScannerImage(db, replacement.token, secondImage, epoch, bytes, "image/png"));
+    assert.equal((await pollScannerRun(db, replacement.token, epoch)).recovery, undefined);
+    assert.equal((await db.scannerRun.findUniqueOrThrow({ where: { id: capturedBatch.runId } })).agentId, capturedHelper.agentId);
+    assert.equal(await db.acquisitionPhoto.count({ where: { run: { sessionId: capturedBatch.sessionId } } }), 2);
+
+    const partialHelper = await enroll();
+    const partial = await createScannerBatch(db, actor, { ...input, agentId: partialHelper.agentId, loadedCount: null, requestKey: randomUUID() }, epoch);
+    const partialClaim = { ...claim, runId: partial.runId, executionId: randomUUID() };
+    await claimScannerRun(db, partialHelper.token, partialClaim, epoch);
+    const partialImage = { ...transfer(1), ...partialClaim };
+    const original = await receiveScannerImage(db, partialHelper.token, partialImage, epoch, bytes, "image/png");
+    // A transfer can lose its connection between durable admission and finalization.
+    const inFlight = { ...transfer(2), ...partialClaim };
+    const partialRun = await db.scannerRun.findUniqueOrThrow({ where: { id: partial.runId } });
+    const pendingSlot = await db.acquisitionCaptureSlot.create({ data: { runId: partialRun.acquisitionRunId,
+      requestKey: inFlight.artifactId, position: 1 } });
+    const pendingPhoto = await beginAcquisitionPhoto(db, actor, partial.sessionId, { slotId: pendingSlot.id,
+      uploadKey: inFlight.artifactId, generation: 0, metadata: await inspectAcquisitionPhoto(bytes, "image/png"),
+      inputKind: "CARD_SCAN", sourceMetadata: inFlight });
+    await revokeScannerAgent(db, tag, partialHelper.agentId);
+    const saved = await inspectRecovery(db, tag, partial.runId);
+    assert.ok("revision" in saved);
+    assert.equal(saved.pending, 1);
+    const close = { runId: partial.runId, revision: saved.revision, expectedImages: 4, helperStopped: true, originalsUnavailable: true };
+    await assert.rejects(closeInterruptedRun(db, tag, { ...close, originalsUnavailable: false }));
+    await assert.rejects(closeInterruptedRun(db, other, close));
+    const receipt = await closeInterruptedRun(db, tag, close);
+    assert.deepEqual([receipt.received, receipt.missing], [[1], [2,3,4]]);
+    assert.deepEqual(await closeInterruptedRun(db, tag, close), receipt);
+    await assert.rejects(finalizeAcquisitionPhoto(db, actor, partial.sessionId, pendingPhoto.id), /closed/);
+    assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: partial.sessionId } })).scannerReleasedSlots, 1);
+    assert.deepEqual((await inspectRecovery(db, tag, partial.runId)).closed, receipt);
+    await assert.rejects(approveTransferRecovery(db, tag, { runId: partial.runId, agentId: replacement.agentId, helperStopped: true }));
+    assert.deepEqual(await readAcquisitionPhotoBytes(original.photoId, "raw", original.digest), bytes);
+    assert.equal((await db.acquisitionSession.findUniqueOrThrow({ where: { id: partial.sessionId } })).scannerReserved, 0);
+    assert.equal(await db.inventoryItem.count({ where: { currentOwnerId: tag } }), 1);
     console.log("PASS: native claim/replay/restore fencing, scoped originals/sequence/ACK replay, retained overflow, operator counts and server-gated original expiry; no motor or Inventory");
   } finally {
     // Include orphan DRAFT sessions from explicitly rejected/retry creation.

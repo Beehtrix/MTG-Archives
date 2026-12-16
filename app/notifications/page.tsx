@@ -24,12 +24,13 @@ function categoryLabel(category: string) {
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ page?: string; pageSize?: string }> }) {
   const user = await requireLogin();
   const query = await searchParams;
+  const before = new Date();
   const [total, unreadCount] = await Promise.all([
-    prisma.notification.count({ where: { recipientUserId: user.id } }),
-    getUnreadNotificationCount(user.id),
+    prisma.notification.count({ where: { recipientUserId: user.id, createdAt: { lt: before } } }),
+    getUnreadNotificationCount(user.id, before),
   ]);
   const page = listPageInfo(total, listPage(query.page), listPageSize(query.pageSize, user.listPageSize ?? 100));
-  const notifications = await listNotifications(user.id, page.pageSize, (page.page - 1) * page.pageSize);
+  const notifications = await listNotifications(user.id, page.pageSize, (page.page - 1) * page.pageSize, before);
 
   return (
     <main className="task-workspace space-y-6 p-4 sm:p-8">
@@ -42,7 +43,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
             Quiet updates from trades and other collection activity.
           </p>
         </div>
-        <form action={markAllNotificationsRead}>
+        <form action={markAllNotificationsRead.bind(null, before.toISOString())}>
           <SubmitButton
             pendingLabel="Marking read..."
             disabled={unreadCount === 0}

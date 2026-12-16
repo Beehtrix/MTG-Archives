@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { collectorCatalog, collectorSets } from "@/lib/collector-catalog";
-import { readCollectorDetail, readCollectorProgress } from "@/lib/collector-service";
+import { readCollectorDetail, readCollectorProgress, readOwnedCollectorSets } from "@/lib/collector-service";
 
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
@@ -43,10 +43,7 @@ export async function GET(request: Request) {
       return Response.json({set, ...progress,
         checkedAt: catalog.checkedAt}, {headers});
     }
-    const ownedSets = await prisma.card.findMany({
-      where: {inventoryItems: {some: {currentOwnerId: user.playerId, quantity: {gt: 0}, language: {equals: "en", mode: "insensitive"}}}},
-      select: {setCode: true, setName: true}, distinct: ["setCode"],
-    });
+    const ownedSets = await readOwnedCollectorSets(prisma, user.playerId);
     let sets;
     let directoryUnavailable = false;
     try { sets = await collectorSets(); }

@@ -44,6 +44,7 @@ import { parseDeckBracket } from "@/lib/deck-brackets";
 import {
   auditDeckMoveSnapshot,
   ensureDeckLocation,
+  syncExistingDeckLocation,
   matchesDeckCardPrinting,
 } from "@/lib/deck-commitments";
 import {
@@ -51,6 +52,7 @@ import {
   returnCommittedInventoryFromDeckTx,
 } from "@/lib/deck-inventory";
 import { changeDeckFolder, restoreDeckFolder, FolderUndoError } from "@/lib/deck-folder-undo";
+import { createOwnedFolder, renameOwnedFolder, fileOwnedDeck, ownedFolderId } from "@/lib/deck-folder-actions";
 import { DECK_FOLDER_ROOT_VALUE } from "@/lib/deck-folders";
 import { parseDeckTags, replaceDeckTags } from "@/lib/deck-tags";
 import {
@@ -152,63 +154,24 @@ async function requireManagedDeck(deckId: string) {
 }
 
 
-async function ensureUniqueFolderName(
-  db: Pick<Prisma.TransactionClient, "deckFolder">,
-  ownerUserId: string,
-  parentId: string | null,
-  name: string,
-  exceptId?: string,
-) {
-  const existing = await db.deckFolder.findFirst({
-    where: {
-      ownerUserId,
-      parentId,
-      name,
-      ...(exceptId ? { id: { not: exceptId } } : {}),
-    },
-    select: { id: true },
-  });
-  if (existing)
-    throw new Error(
-      "Folder names must be unique within the same parent folder.",
-    );
+function folderSelection(fd: FormData, key: string) {
+  const value = formString(fd, key);
+  return value && value !== DECK_FOLDER_ROOT_VALUE ? value : null;
 }
 
-async function validatedFolderId(ownerUserId: string, folderId: string, db: Pick<Prisma.TransactionClient, "deckFolder"> = prisma) {
-  if (!folderId || folderId === DECK_FOLDER_ROOT_VALUE) return null;
-  const folder = await db.deckFolder.findFirst({
-    where: { id: folderId, ownerUserId },
-    select: { id: true },
-  });
-  if (!folder) throw new Error("Choose a folder owned by the deck owner.");
-  return folder.id;
+function validatedFolderId(ownerUserId: string, folderId: string) {
+  return ownedFolderId(prisma, ownerUserId, folderId && folderId !== DECK_FOLDER_ROOT_VALUE ? folderId : null);
 }
 
 export async function createDeckFolder(fd: FormData) {
   const user = await requireLogin();
-  const name = formString(fd, "name");
-  if (!name) throw new Error("Folder name is required.");
-  await prisma.$transaction(async tx => {
-    await lockDeckOwners(tx, [user.id]);
-    const parentId = await validatedFolderId(user.id, formString(fd, "parentId"), tx);
-    await ensureUniqueFolderName(tx, user.id, parentId, name);
-    await tx.deckFolder.create({ data: { ownerUserId: user.id, parentId, name } });
-  });
+  await prisma.$transaction(tx => createOwnedFolder(tx, user.id, folderSelection(fd, "parentId"), formString(fd, "name")));
   revalidatePath("/decks");
 }
 
 export async function renameDeckFolder(fd: FormData) {
-  const folderId = formString(fd, "folderId");
-  const name = formString(fd, "name");
-  if (!name) throw new Error("Folder name is required.");
-  const { folder } = await requireManagedFolder(folderId);
-  await prisma.$transaction(async tx => {
-    await lockDeckOwners(tx, [folder.ownerUserId]);
-    const current = await tx.deckFolder.findFirst({ where: { id: folderId, ownerUserId: folder.ownerUserId } });
-    if (!current) throw new Error("Folder changed. Refresh and retry.");
-    await ensureUniqueFolderName(tx, current.ownerUserId, current.parentId, name, folderId);
-    await tx.deckFolder.update({ where: { id: folderId }, data: { name } });
-  });
+  const { folder } = await requireManagedFolder(formString(fd, "folderId"));
+  await prisma.$transaction(tx => renameOwnedFolder(tx, folder.ownerUserId, folder.id, formString(fd, "name")));
   revalidatePath("/decks");
 }
 
@@ -255,14 +218,7 @@ export async function undoDeckFolderChange(fd: FormData) {
 export async function moveDeckToFolder(fd: FormData) {
   const deckId = formString(fd, "deckId");
   const { deck } = await requireManagedDeck(deckId);
-  const folderId = await validatedFolderId(
-    deck.ownerUserId,
-    formString(fd, "folderId"),
-  );
-  await prisma.$transaction(async tx => {
-    await lockWritableDeck(tx, deckId, deck.ownerUserId);
-    await tx.deck.update({ where: { id: deckId }, data: { folderId } });
-  });
+  await prisma.$transaction(tx => fileOwnedDeck(tx, deck.ownerUserId, deckId, folderSelection(fd, "folderId")));
   revalidatePath("/decks");
   revalidatePath(`/decks/${deckId}`);
 }
@@ -311,17 +267,7 @@ export async function updateDeckFromIndex(fd: FormData) {
       ownerUserId: deck.ownerUserId,
       tags,
     });
-    const existingDeckLocation = await tx.inventoryLocation.findUnique({
-      where: { deckId },
-    });
-    if (existingDeckLocation) {
-      await ensureDeckLocation(tx, {
-        id: deckId,
-        name,
-        visibility,
-        ownerUser: { playerId: deck.ownerUser.playerId },
-      });
-    }
+    await syncExistingDeckLocation(tx, { id: deckId, name, visibility, ownerUser: deck.ownerUser });
   });
   revalidatePath("/decks");
   revalidatePath(`/decks/${deckId}`);
@@ -410,17 +356,7 @@ export async function updateDeck(fd: FormData) {
       ownerUserId: deck.ownerUserId,
       tags,
     });
-      const existingDeckLocation = await tx.inventoryLocation.findUnique({
-      where: { deckId },
-    });
-    if (existingDeckLocation) {
-      await ensureDeckLocation(tx, {
-        id: deckId,
-        name,
-        visibility,
-        ownerUser: { playerId: deck.ownerUser.playerId },
-      });
-    }
+    await syncExistingDeckLocation(tx, { id: deckId, name, visibility, ownerUser: deck.ownerUser });
   });
   revalidatePath("/decks");
   revalidatePath(`/decks/${deckId}`);

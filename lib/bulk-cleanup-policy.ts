@@ -47,6 +47,15 @@ const base = {
   policyStamp: stamp,
   selected: z.array(selection).min(1).max(500),
 };
+export const bulkBoxName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine(
+    (value) => !/[\u0000-\u001f\u007f]/.test(value),
+    "Use a box name without control characters",
+  );
 export const bulkActionInput = z
   .discriminatedUnion("action", [
     z
@@ -68,16 +77,7 @@ export const bulkActionInput = z
         action: z.literal("MOVE"),
         destinationId: identity.optional(),
         destinationSection: z.string().max(120).optional(),
-        boxName: z
-          .string()
-          .trim()
-          .min(1)
-          .max(120)
-          .refine(
-            (value) => !/[\u0000-\u001f\u007f]/.test(value),
-            "Use a box name without control characters",
-          )
-          .optional(),
+        boxName: bulkBoxName.optional(),
       })
       .strict(),
     z
@@ -139,6 +139,7 @@ export type BulkItem = {
   pulledQuantity?: number;
   location: string;
   section: string | null;
+  sectionRank?: number;
   imageUri: string | null;
   owned: number;
   deckCopies: number;

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  comparePullSection,
+  pullSectionRanks,
   readStorageLayout,
   validateStorageLayout,
   remainingStorageSpace,
@@ -172,4 +174,25 @@ test("browse filters compose with full-path search, branch, type, space and stat
   assert.equal(url.searchParams.get("space"), "available");
   assert.equal(url.searchParams.get("type"), "Box");
   assert.equal(url.searchParams.get("status"), "active");
+});
+
+test("each box has its own walking order, followed by naturally ordered legacy labels", () => {
+  const layout = (names: string[]) => ({
+    capacity: null, sections: names.map(name => ({ name, capacity: null })),
+  });
+  const rank = pullSectionRanks([
+    { id: "blue", storageLayout: layout(["Front row", "Back"]) },
+    { id: "red", storageLayout: layout(["Back", "Front row"]) },
+    { id: "vault", storageLayout: null, type: "Vault" },
+    { id: "legacy", storageLayout: { sections: ["old"] } },
+  ]);
+  const sections = ["Row 11", "Back", " FRONT  row ", "Row 2"];
+  const ordered = (box: string) => sections
+    .map(section => ({ section, sectionRank: rank(box, section) }))
+    .sort(comparePullSection).map(row => row.section);
+  assert.deepEqual(ordered("blue"), [" FRONT  row ", "Back", "Row 2", "Row 11"]);
+  assert.deepEqual(ordered("red"), ["Back", " FRONT  row ", "Row 2", "Row 11"]);
+  assert.equal(rank("vault", "sect 0"), 0);
+  assert.equal(rank(null, null), undefined);
+  assert.deepEqual(ordered("legacy"), ["Back", " FRONT  row ", "Row 2", "Row 11"]);
 });

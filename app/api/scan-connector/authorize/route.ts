@@ -13,6 +13,6 @@ export async function POST(request:Request){try{
     return new Response(null,{status:303,headers:{Location:callback.toString(),"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
   }
   if(form.get("decision")!=="allow")return connectorJson({error:"Choose whether to connect"},400);
-  const callback=await createConnectorAuthorization(prisma,user.id,params,{userDirectory:form.get("userDirectory")==="on",archiveWrite:form.get("archiveWrite")==="on",confirm:form.get("confirm")==="on",allUsers:form.get("allUsers")==="on",adminMode:await isAdminModeEnabled(user)});
+  const callback=await createConnectorAuthorization(prisma,user.id,params,{deliveryHealth:form.get("deliveryHealth")==="on",userDirectory:form.get("userDirectory")==="on",archiveWrite:form.get("archiveWrite")==="on",confirm:form.get("confirm")==="on",allUsers:form.get("allUsers")==="on",adminMode:await isAdminModeEnabled(user)});
   return new Response(null,{status:303,headers:{Location:callback,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
 }catch{return connectorJson({error:"Connection request invalid or no longer authorized. Return to ChatGPT and reconnect."},400);}}

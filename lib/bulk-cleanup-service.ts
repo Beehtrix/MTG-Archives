@@ -13,7 +13,7 @@ import {
   type PullBrowse,
 } from "./pull-scope";
 import { chooseBulkSections, type SectionDemand } from "./bulk-section-plan";
-import { storageSectionKey } from "./storage-layout";
+import { comparePullLocation, comparePullSection, pullSectionRanks, storageSectionKey } from "./storage-layout";
 import { bulkDestinations } from "./bulk-locations";
 import { bulkBoxNumbers, compareBulkBoxNumbers } from "./bulk-box-order";
 import { buildLocationPathMap } from "./inventory-locations";
@@ -81,6 +81,7 @@ export async function bulkStock(
     tx.inventoryLocation.findMany({ where: { ownerPlayerId: owner.playerId, ...ordinaryStockLocation } }),
   ]);
   const boxNumbers = bulkBoxNumbers(locations);
+  const sectionRank = pullSectionRanks(locations);
   const paths = buildLocationPathMap(locations),
     byId = new Map(locations.map((row) => [row.id, row]));
   // Hash geometry once per location, rather than serializing a potentially
@@ -292,6 +293,7 @@ export async function bulkStock(
         language: row.language,
         location: paths.get(row.locationId ?? "") ?? "Unassigned",
         section: row.locationSection,
+        sectionRank: sectionRank(row.locationId, row.locationSection),
         imageUri: row.card.imageUri,
         owned: group.loose,
         deckCopies: group.deck,
@@ -303,14 +305,14 @@ export async function bulkStock(
   }
   const comparePullSections = (a: BulkItem, b: BulkItem) => {
     const left = sectionId(a.locationId, a.section), right = sectionId(b.locationId, b.section);
-    return (sectionTotals.get(right) ?? 0) - (sectionTotals.get(left) ?? 0) || compareSections(left, right);
+    return (sectionTotals.get(right) ?? 0) - (sectionTotals.get(left) ?? 0);
   };
   items.sort(
     (a, b) =>
       (clustered ? comparePullSections(a, b) : 0) ||
       compareBulkBoxNumbers(boxNumbers.get(b.locationId ?? ""), boxNumbers.get(a.locationId ?? "")) ||
-      a.location.localeCompare(b.location) ||
-      (a.section ?? "").localeCompare(b.section ?? "") ||
+      comparePullLocation(a, b) ||
+      comparePullSection(a, b) ||
       a.name.localeCompare(b.name) ||
       a.id.localeCompare(b.id),
   );
@@ -455,33 +457,96 @@ export function bulkPage(
     protectedCopies,
   };
 }
+type BulkPlanInput = {
+  batchId?: string;
+  page?: number;
+  scope?: BulkScope;
+  browse?: PullBrowse;
+};
+
+export async function readBulkPlan(
+  tx: BulkTx,
+  actor: BulkOwner,
+  input: BulkPlanInput,
+): Promise<Pick<BulkContext, "actorId" | "enabled" | "settings" | "scope" | "marked" | "plan">> {
+  const settings = bulkSettings(actor);
+  if (!settings.enabled)
+    return { actorId: actor.id, enabled: false, settings };
+  // Admin mode never expands this personal feature's owner scope.
+  if (
+    input.batchId &&
+    !(await tx.acquisitionSession.findFirst({
+      where: { id: input.batchId, ownerPlayerId: actor.playerId },
+    }))
+  )
+    return { actorId: actor.id, enabled: false, settings };
+  const data = input.batchId
+    ? await bulkScans(tx, actor, input.batchId)
+    : await bulkStock(tx, actor, undefined, input.scope);
+  const browse = input.browse;
+  const visible = browse
+    ? data.items
+        .filter(
+          (row) =>
+            (!browse.locationId || row.locationId === browse.locationId) &&
+            [
+              row.name,
+              row.setCode,
+              row.collectorNumber,
+              row.location,
+              row.section,
+              row.finish,
+            ].some((value) =>
+              String(value ?? "")
+                .toLowerCase()
+                .includes(browse.search.trim().toLowerCase()),
+            ),
+        )
+        .sort((a, b) => {
+          const direction = browse.desc ? -1 : 1;
+          if (browse.sort === "location") {
+            const byTotal = "sectionPlan" in data && data.sectionPlan ? data.comparePullSections(a, b) : 0;
+            if (byTotal) return -direction * byTotal;
+            const byBox = "boxNumbers" in data
+              ? compareBulkBoxNumbers(data.boxNumbers.get(a.locationId ?? ""), data.boxNumbers.get(b.locationId ?? ""))
+              : 0;
+            // Changing box direction still walks forward through each box's layout.
+            const byLocation = direction * (byBox || comparePullLocation(a, b));
+            if (byLocation) return byLocation;
+            const bySection = comparePullSection(a, b);
+            if (bySection) return bySection;
+          }
+          const order = browse.sort === "quantity"
+            ? a.quantity - b.quantity
+            : a.name.localeCompare(b.name, undefined, { numeric: true });
+          return direction * order || a.id.localeCompare(b.id);
+        })
+    : data.items;
+  return {
+    actorId: actor.id,
+    enabled: true,
+    settings,
+    scope: input.scope,
+    marked: input.batchId
+      ? []
+      : data.items.filter((row) => (row.pulledQuantity ?? 0) > 0),
+    plan: {
+      ...bulkPage(visible, input.page, data.protectedCopies, browse?.pageSize),
+      ...("sectionPlan" in data && data.sectionPlan ? { sectionPlan: data.sectionPlan } : {}),
+    },
+  };
+}
+
 export function getBulkContext(
   db: PrismaClient,
   userId: string,
-  input: {
-    batchId?: string;
-    page?: number;
-    scope?: BulkScope;
-    browse?: PullBrowse;
-  } = {},
+  input: BulkPlanInput = {},
 ): Promise<BulkContext> {
   return db.$transaction(
     async (tx) => {
-      const actor = await bulkOwner(tx, userId),
-        settings = bulkSettings(actor);
-      if (!settings.enabled)
-        return { actorId: actor.id, enabled: false, settings };
-      // Admin mode never expands this personal feature's owner scope.
-      if (
-        input.batchId &&
-        !(await tx.acquisitionSession.findFirst({
-          where: { id: input.batchId, ownerPlayerId: actor.playerId },
-        }))
-      )
-        return { actorId: actor.id, enabled: false, settings };
-      const data = input.batchId
-        ? await bulkScans(tx, actor, input.batchId)
-        : await bulkStock(tx, actor, undefined, input.scope);
+      const actor = await bulkOwner(tx, userId);
+      const context = await readBulkPlan(tx, actor, input);
+      if (!context.enabled) return context;
       const [history, recipients] = input.batchId
         ? [[], []]
         : await Promise.all([
@@ -500,60 +565,10 @@ export function getBulkContext(
               orderBy: { displayName: "asc" },
             }),
           ]);
-      const browse = input.browse;
-      const visible = browse
-        ? data.items
-            .filter(
-              (row) =>
-                (!browse.locationId || row.locationId === browse.locationId) &&
-                [
-                  row.name,
-                  row.setCode,
-                  row.collectorNumber,
-                  row.location,
-                  row.section,
-                  row.finish,
-                ].some((value) =>
-                  String(value ?? "")
-                    .toLowerCase()
-                    .includes(browse.search.trim().toLowerCase()),
-                ),
-            )
-            .sort((a, b) => {
-              if (browse.sort === "location" && "sectionPlan" in data && data.sectionPlan) {
-                const order = data.comparePullSections(a, b);
-                if (order) return browse.desc ? order : -order;
-              }
-              const order =
-                browse.sort === "quantity"
-                  ? a.quantity - b.quantity
-                  : browse.sort === "name"
-                    ? a.name.localeCompare(b.name, undefined, { numeric: true })
-                    : ("boxNumbers" in data ? compareBulkBoxNumbers(data.boxNumbers.get(a.locationId ?? ""), data.boxNumbers.get(b.locationId ?? "")) : 0) ||
-                      `${a.location} ${a.section ?? ""} ${a.name}`.localeCompare(
-                        `${b.location} ${b.section ?? ""} ${b.name}`,
-                        undefined,
-                        { numeric: true },
-                      );
-              return (browse.desc ? -order : order) || a.id.localeCompare(b.id);
-            })
-        : data.items;
       const boxes = await bulkDestinations(tx, actor.playerId);
       return {
-        actorId: actor.id,
-        enabled: true,
-        settings,
-        scope: input.scope,
-        marked: input.batchId
-          ? []
-          : data.items.filter((row) => (row.pulledQuantity ?? 0) > 0),
-        ...(boxes
-          ? { locations: boxes.locations, destinations: boxes.destinations }
-          : {}),
-        plan: {
-          ...bulkPage(visible, input.page, data.protectedCopies, browse?.pageSize),
-          ...("sectionPlan" in data && data.sectionPlan ? { sectionPlan: data.sectionPlan } : {}),
-        },
+        ...context,
+        ...(boxes ? { locations: boxes.locations, destinations: boxes.destinations } : {}),
         history: history.map((row) => ({
           id: row.id,
           createdAt: row.createdAt.toISOString(),

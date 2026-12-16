@@ -65,11 +65,10 @@ function collectorTally(cards: CollectorCard[], owned: CollectorOwned[], ownerId
     if (item.currentOwnerId !== ownerId || item.quantity <= 0 || item.language.toLowerCase() !== "en") continue;
     const card = eligible.get(item.card.scryfallId ?? "");
     if (!card) continue;
-    const variant = variants.get(`${card.id}:${item.foilStatus.toLowerCase()}`);
-    if (!variant) continue;
-    variant.quantity += item.quantity;
     const group = groups.get(groupKey(card))!;
     group.quantity += item.quantity;
+    const variant = variants.get(`${card.id}:${item.foilStatus.toLowerCase()}`);
+    if (variant) variant.quantity += item.quantity;
   }
   return {grouped: groups, variants};
 }

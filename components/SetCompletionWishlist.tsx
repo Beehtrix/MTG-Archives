@@ -6,6 +6,7 @@ import { SubmitButton } from "@/components/feedback/SubmitButton";
 import { filterButtonClass } from "@/components/filterStyles";
 import { collectorFinishLabels } from "@/lib/collector";
 import { prisma } from "@/lib/prisma";
+import { countActiveCollectorWishes, listActiveCollectorWishes } from "@/lib/active-collector-wishes";
 
 const setCompletionHref = "/wishlist?reason=sets";
 
@@ -13,37 +14,40 @@ export async function SetCompletionWishlist({
   ownerUserId,
   page,
   preview = false,
+  allSaved = false,
   size = 25,
 }: {
   ownerUserId: string;
   page?: string;
   preview?: boolean;
+  allSaved?: boolean;
   size?: number;
 }) {
   const pageSize = preview ? 5 : size;
-  const where = {ownerUserId};
-  const total = preview ? 0 : await prisma.collectorWishlistItem.count({where});
+  const total = preview ? 0 : allSaved ? await prisma.collectorWishlistItem.count({ where: { ownerUserId } })
+    : await countActiveCollectorWishes(prisma, ownerUserId);
   const paging = listPageInfo(total, listPage(page), size);
-  const wishes = await prisma.collectorWishlistItem.findMany({
-    where,
-    orderBy: [{createdAt: "desc"}, {id: "desc"}],
-    skip: (paging.page - 1) * pageSize,
-    take: pageSize,
-  });
+  const slice = { skip: (paging.page - 1) * pageSize, take: pageSize };
+  const wishes = allSaved ? await prisma.collectorWishlistItem.findMany({
+    where: { ownerUserId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], ...slice,
+  }) : await listActiveCollectorWishes(prisma, ownerUserId, slice);
   return (
     <section aria-labelledby="set-completion-heading" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="set-completion-heading" className="text-xl font-semibold">Set Completion</h2>
+        {!preview && <Link href={allSaved ? setCompletionHref : setCompletionHref + "&saved=all"} className={filterButtonClass}>
+          {allSaved ? "Show missing wishes" : "Manage all saved wishes"}
+        </Link>}
         <Link href={preview ? setCompletionHref : "/collector"} className={filterButtonClass}>
           {preview ? "View all Set Completion wishes" : "Open Collector"}
         </Link>
       </div>
       <p className="text-sm text-[var(--app-muted)]">
         {preview ? "Recent Collector wishes, tracked separately from other reasons."
-          : "Each target requests one copy. You can allow alternatives and keep your preferred set and finish. Remove a wish when you no longer want it."}
+          : "Saved wishes appear while you need a matching copy. A requested printing also covers an overlapping grouped wish. You can change the accepted sets and finishes."}
       </p>
       {wishes.length === 0 ? <p className="rounded border border-[var(--app-border)] p-3 text-sm">
-        No Set Completion wishes yet.
+        {allSaved ? "No saved Set Completion wishes." : "No missing Set Completion wishes."}
       </p> : (
         <ul className="divide-y divide-[var(--app-border)] rounded border border-[var(--app-border)]">
           {wishes.map(wish => {
@@ -64,7 +68,7 @@ export async function SetCompletionWishlist({
                       {wish.allowOtherFinishes && " · Other finishes accepted"}
                     </p>
                   </div>
-                  <span className="shrink-0 text-sm">Wanted 1</span>
+                  <span className="shrink-0 text-sm">{allSaved ? "Saved target" : "Wanted 1"}</span>
                 </div>
                 {!preview && (
                   <details className="text-sm">
@@ -96,7 +100,7 @@ export async function SetCompletionWishlist({
         </ul>
       )}
       {!preview && <ServerListPagination label="Set Completion wish pages" ariaLabel="Set Completion wish pages" path="/wishlist"
-        query={{ reason: "sets", pageSize: String(size) }} pageKey="setPage" page={paging} rememberSize />}
+        query={{ reason: "sets", saved: allSaved ? "all" : undefined, pageSize: String(size) }} pageKey="setPage" page={paging} rememberSize />}
     </section>
   );
 }

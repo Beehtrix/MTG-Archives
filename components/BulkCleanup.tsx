@@ -585,6 +585,7 @@ export function BulkCleanup({
                     locationId: row.locationId ?? "unassigned",
                     location: row.location,
                     section: row.section,
+                    sectionRank: row.sectionRank,
                     pulled: row.pulledQuantity ?? 0,
                     owned: row.owned,
                     keep: context.settings.maxCopies,

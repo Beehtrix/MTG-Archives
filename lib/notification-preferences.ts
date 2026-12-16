@@ -38,22 +38,27 @@ export async function getEmailNotificationPreferences(
   };
 }
 
-export async function setEmailNotificationPreferences(
-  userId: string,
-  input: { trades: boolean; wishlistDigest: boolean; cardRequests?: boolean },
-  store: PreferenceStore = prisma,
+type CategoryChoices = { trades?: boolean; wishlistDigest?: boolean };
+type EmailChoices = CategoryChoices & { cardRequests?: boolean };
+
+async function writeCategoryPreferences(
+  store: PreferenceStore, userId: string, channel: "inAppEnabled" | "emailEnabled" | "webhookEnabled",
+  choices: ReadonlyArray<readonly [string, boolean | undefined]>,
 ) {
-  for (const [category, enabled] of [
-    ["trades", input.trades],
-    ["wishlist_digest", input.wishlistDigest],
-    ...(input.cardRequests === undefined ? [] : [["card_requests", input.cardRequests] as const]),
-  ] as const) {
+  for (const [category, enabled] of choices) {
+    if (enabled === undefined) continue;
+    const data = { [channel]: enabled };
     await store.notificationPreference.upsert({
       where: { userId_category: { userId, category } },
-      update: { emailEnabled: enabled },
-      create: { userId, category, emailEnabled: enabled },
+      update: data, create: { userId, category, ...data },
     });
   }
+}
+
+export async function setEmailNotificationPreferences(userId: string, input: EmailChoices, store: PreferenceStore = prisma) {
+  await writeCategoryPreferences(store, userId, "emailEnabled", [
+    ["trades", input.trades], ["wishlist_digest", input.wishlistDigest], ["card_requests", input.cardRequests],
+  ]);
 }
 
 export async function notificationCategoryEnabled(
@@ -89,38 +94,14 @@ export async function getLocalNotificationPreferences(userId: string, store: Pre
   };
 }
 
-export async function setLocalNotificationPreferences(
-  userId: string,
-  input: { trades: boolean; wishlistDigest: boolean },
-  store: PreferenceStore = prisma,
-) {
-  const values = [
-    {
-      category: TRADE_NOTIFICATION_CATEGORY,
-      inAppEnabled: input.trades,
-    },
-    {
-      category: WISHLIST_DIGEST_NOTIFICATION_CATEGORY,
-      inAppEnabled: input.wishlistDigest,
-    },
-  ];
-  await Promise.all(
-    values.map((value) =>
-      store.notificationPreference.upsert({
-        where: { userId_category: { userId, category: value.category } },
-        update: { inAppEnabled: value.inAppEnabled },
-        create: {
-          userId,
-          category: value.category,
-          inAppEnabled: value.inAppEnabled,
-        },
-      }),
-    ),
-  );
+export async function setLocalNotificationPreferences(userId: string, input: CategoryChoices, store: PreferenceStore = prisma) {
+  await writeCategoryPreferences(store, userId, "inAppEnabled", [
+    ["trades", input.trades], ["wishlist_digest", input.wishlistDigest],
+  ]);
 }
 
-export async function getWebhookNotificationPreferences(userId: string) {
-  const preferences = await prisma.notificationPreference.findMany({
+export async function getWebhookNotificationPreferences(userId: string, store: PreferenceStore = prisma) {
+  const preferences = await store.notificationPreference.findMany({
     where: {
       userId,
       category: { in: [...WEBHOOK_NOTIFICATION_CATEGORIES] },
@@ -140,29 +121,8 @@ export async function getWebhookNotificationPreferences(userId: string) {
   };
 }
 
-export async function setWebhookNotificationPreferences(
-  userId: string,
-  input: { trades: boolean; wishlistDigest: boolean },
-  store: PreferenceStore = prisma,
-) {
-  const values = [
-    { category: TRADE_NOTIFICATION_CATEGORY, enabled: input.trades },
-    {
-      category: WISHLIST_DIGEST_NOTIFICATION_CATEGORY,
-      enabled: input.wishlistDigest,
-    },
-  ];
-  await Promise.all(
-    values.map((value) =>
-      store.notificationPreference.upsert({
-        where: { userId_category: { userId, category: value.category } },
-        update: { webhookEnabled: value.enabled },
-        create: {
-          userId,
-          category: value.category,
-          webhookEnabled: value.enabled,
-        },
-      }),
-    ),
-  );
+export async function setWebhookNotificationPreferences(userId: string, input: CategoryChoices, store: PreferenceStore = prisma) {
+  await writeCategoryPreferences(store, userId, "webhookEnabled", [
+    ["trades", input.trades], ["wishlist_digest", input.wishlistDigest],
+  ]);
 }

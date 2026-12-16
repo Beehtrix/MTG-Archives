@@ -11,6 +11,36 @@ export function storageSectionKey(value: string | null | undefined) {
   return storageSectionName(value).toLowerCase();
 }
 
+/** Resolve physical section positions once per location for a complete pull list. */
+export function pullSectionRanks(locations: { id: string; storageLayout: unknown; type?: string | null }[]) {
+  const ranks = new Map<string, Map<string, number>>();
+  for (const location of locations) {
+    try {
+      const layout = readStorageLayout(location.storageLayout, location.type);
+      ranks.set(location.id, new Map(layout.sections.map((section, index) => [storageSectionKey(section.name), index])));
+    } catch (error) {
+      // An unreadable legacy layout has no reliable order for this box.
+      if (!(error instanceof LocationValidationError)) throw error;
+    }
+  }
+  return (locationId: string | null, section: string | null) =>
+    locationId ? ranks.get(locationId)?.get(storageSectionKey(section)) : undefined;
+}
+
+type PullSection = { section: string | null; sectionRank?: number };
+const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+export function comparePullSection(a: PullSection, b: PullSection) {
+  return (a.sectionRank ?? MAX_STORAGE_SECTIONS) - (b.sectionRank ?? MAX_STORAGE_SECTIONS) ||
+    natural.compare(storageSectionKey(a.section), storageSectionKey(b.section));
+}
+
+export function comparePullLocation(
+  a: { location: string; locationId?: string }, b: { location: string; locationId?: string },
+) {
+  return natural.compare(a.location, b.location) || (a.locationId ?? "").localeCompare(b.locationId ?? "");
+}
+
 export const MAX_STORAGE_SECTIONS = 100;
 export function defaultStorageLayout(type?: string | null): StorageLayout {
   return {

@@ -1,3 +1,4 @@
+import { approveRecovery, approveTransferRecovery, closeRecovery, closeInterruptedRun, inspectRecovery } from "@/lib/scanner-transfer-recovery";
 import { noFeedObservation, settleScannerNoFeed } from "@/lib/scanner-no-feed";
 import { prisma } from "@/lib/prisma";
 import { acquisitionActor, acquisitionError, acquisitionProgressDto } from "@/lib/acquisition-api";
@@ -11,6 +12,8 @@ const schema = z.discriminatedUnion("action", [
   scannerBatchSchema.innerType().extend({ action: z.literal("create") }).strict(),
   scannerBatchSchema.innerType().extend({ action: z.literal("retire") }).strict(),
   z.object({ action: z.literal("stop"), runId: z.string().uuid() }).strict(),
+  approveRecovery.extend({ action: z.literal("approve-recovery") }).strict(),
+  closeRecovery.extend({ action: z.literal("close-interrupted") }).strict(),
   noFeedObservation.extend({ action: z.literal("settle-no-feed") }).strict(),
   scannerReconcileSchema.extend({ action: z.literal("reconcile") }).strict(),
   scannerRefillSchema.extend({ action: z.literal("refill") }).strict(),
@@ -21,6 +24,8 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   try {
     const actor = await acquisitionActor(request), params = new URL(request.url).searchParams;
+    if (params.has("recovery")) return Response.json(await inspectRecovery(prisma, actor.userId, z.string().uuid().parse(params.get("recovery"))),
+      { headers: { "Cache-Control": "no-store" } });
     if (params.has("request")) {
       const state = await findScannerBatchCreation(prisma, actor, z.string().uuid().parse(params.get("request")));
       return Response.json({ found: !!state, progress: state ? acquisitionProgressDto(state) : null },
@@ -45,7 +50,9 @@ export async function POST(request: Request) {
       return Response.json(acquisitionProgressDto(await getAcquisitionProgress(prisma, actor, run.sessionId)),
         { headers: { "Cache-Control": "no-store" } });
     }
-    const result = action === "settle-no-feed" ? await settleScannerNoFeed(prisma, actor.userId, value) :
+    const result = action === "approve-recovery" ? await approveTransferRecovery(prisma, actor.userId, value) :
+      action === "close-interrupted" ? await closeInterruptedRun(prisma, actor.userId, value) :
+      action === "settle-no-feed" ? await settleScannerNoFeed(prisma, actor.userId, value) :
       action === "stop-series" ? await stopScannerSeries(prisma, actor.userId, input.runId) :
       action === "refill" ? await refillScannerBatch(prisma, actor.userId, value, await scannerSiteEpoch()) :
       action === "end" ? await endScannerBatch(prisma, actor.userId, input.runId) :

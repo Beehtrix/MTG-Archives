@@ -1712,6 +1712,7 @@ model AcquisitionSession {
   policy          Json
   target          Int?
   scannerReserved Int?
+  scannerReleasedSlots Int @default(0)
   phase           AcquisitionPhase @default(DRAFT)
   cancelledAt     DateTime?
   trashedAt       DateTime?

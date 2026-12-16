@@ -1,7 +1,7 @@
 import type { CardRequestStatus, Prisma, PrismaClient } from "@prisma/client";
 import { createNotification } from "./notifications";
 import { notificationCategoryEnabled } from "./notification-preferences";
-import type { CreatedCardRequest } from "./card-requests";
+import { readPublicRequestAvailability, type CreatedCardRequest } from "./card-requests";
 
 // The owner's side of guest card requests: the inbox, status changes and the
 // notification that announces a new request.
@@ -95,6 +95,31 @@ const allowedMoves: Record<CardRequestStatus, CardRequestStatus[]> = {
   DECLINED: ["NEW"],
 };
 
+export async function getCardRequestDetail(
+  db: Pick<PrismaClient, "cardRequest" | "card" | "inventoryItem">,
+  owner: { id: string; playerId: string | null },
+  requestId: string,
+) {
+  const request = await getOwnedCardRequest(db, owner.id, requestId);
+  if (!request) return null;
+  const lines = request.lines.flatMap(line => line.cardId
+    ? [{ cardId: line.cardId, finish: line.finish, anyPrinting: line.anyPrinting, quantity: line.quantity }] : []);
+  const { evaluated } = owner.playerId ? await readPublicRequestAvailability(db, owner.playerId, lines) : { evaluated: [] };
+  const key = (line: { cardId: string | null; anyPrinting: boolean; finish: string | null }) =>
+    JSON.stringify([line.cardId, line.anyPrinting, line.finish]);
+  const available = new Map(evaluated.map(entry => [key(entry.line), entry.available]));
+  return {
+    id: request.id, reference: request.reference, guestName: request.guestName, note: request.note,
+    status: request.status, createdAt: request.createdAt, closedAt: request.closedAt,
+    cardCount: request.cardCount, lineCount: request.lineCount,
+    lines: request.lines.map(line => ({
+      id: line.id, cardId: line.cardId, cardName: line.cardName, setCode: line.setCode,
+      collectorNumber: line.collectorNumber, finish: line.finish, anyPrinting: line.anyPrinting,
+      quantity: line.quantity, availableAtSubmit: line.availableAtSubmit, availableNow: available.get(key(line)) ?? 0,
+    })),
+  };
+}
+
 export const CARD_REQUEST_STATUS_ERRORS = {
   missing: "That request no longer exists.",
   blocked: "That change isn't available from this request's current status.",
@@ -115,10 +140,12 @@ export async function setCardRequestStatus(
   id: string,
   to: CardRequestStatus,
   now = new Date(),
+  expectedStatus?: CardRequestStatus,
 ) {
   const current = await db.cardRequest.findFirst({ where: { id, ownerUserId }, select: { status: true } });
   if (!current) return { ok: false as const, code: "missing" as const };
   if (current.status === to) return { ok: true as const, status: to };
+  if (expectedStatus && current.status !== expectedStatus) return { ok: false as const, code: "conflict" as const };
   if (!canMoveCardRequest(current.status, to))
     return { ok: false as const, code: "blocked" as const };
   const closing = to === "DONE" || to === "DECLINED";

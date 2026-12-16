@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { listPageSizes } from "./list-browse";
 import { enqueueNotificationDelivery } from "@/lib/notification-delivery";
 import { prisma } from "@/lib/prisma";
 import { enqueueWebhookDeliveriesForNotification } from "@/lib/webhook-delivery";
@@ -132,17 +133,31 @@ export async function createNotification(
   return notification;
 }
 
-export async function getUnreadNotificationCount(recipientUserId: string) {
-  return prisma.notification.count({
-    where: { recipientUserId, readAt: null },
+export function inboxCutoff(value: string) {
+  const cutoff = new Date(value);
+  if (!Number.isFinite(cutoff.getTime()) || cutoff.toISOString() !== value || cutoff.getTime() > Date.now())
+    throw new Error("Refresh the inbox to obtain a valid notification cutoff.");
+  return cutoff;
+}
+
+export function markInboxReadBefore(store: Pick<Prisma.TransactionClient, "notification">, recipientUserId: string, before: string) {
+  return store.notification.updateMany({
+    where: { recipientUserId, readAt: null, createdAt: { lt: inboxCutoff(before) } },
+    data: { readAt: new Date() },
   });
 }
 
-export async function listNotifications(recipientUserId: string, limit = 100, skip = 0) {
+export async function getUnreadNotificationCount(recipientUserId: string, before?: Date) {
+  return prisma.notification.count({
+    where: { recipientUserId, readAt: null, createdAt: { lt: before } },
+  });
+}
+
+export async function listNotifications(recipientUserId: string, limit = 100, skip = 0, before?: Date) {
   return prisma.notification.findMany({
-    where: { recipientUserId },
+    where: { recipientUserId, createdAt: { lt: before } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: Math.min(Math.max(limit, 1), 100),
+    take: Math.min(Math.max(limit, 1), Math.max(...listPageSizes)),
     skip,
     include: {
       actorUser: {

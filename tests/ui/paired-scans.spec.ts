@@ -22,6 +22,27 @@ test.beforeEach(async ({ page }) => {
   await login(page, fixture.user);
 });
 
+test("paired toolbar guides a personal batch on desktop and phone", async ({ page }) => {
+  await page.goto(`/imports/scan?batch=${fixture.artBatch}`);
+  const bar = page.getByRole("region", { name: "Scanning controls", exact: true });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(bar.locator(".scan-tool-groups button")).toHaveText(["Capture", "Review", "Send to bulk", "Pairing", "Inventory", "Batch"]);
+    const steps = bar.getByRole("region", { name: "Batch progress" });
+    await expect(steps).toHaveAttribute("data-stage", "review");
+    await steps.getByRole("button", { name: "1 to review" }).click();
+    const review = await openScanTools(page, "Review");
+    await expect(review.getByLabel("Show cards")).toHaveValue("pending");
+    await steps.getByRole("link", { name: "Review next card" }).click();
+    const inventory = await openScanTools(page, "Inventory");
+    await expect(inventory.getByRole("button", { name: "Add 0 confirmed to Inventory" })).toBeDisabled();
+    await inventory.getByRole("button", { name: "Open review" }).click();
+    await expect(review).toBeVisible();
+    await steps.getByRole("button", { name: "1 to review" }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
 test("single-sided detection, side-specific boundary repairs and normal review controls survive reload and lost acknowledgements", async ({
   page,
 }) => {
@@ -46,16 +67,15 @@ test("single-sided detection, side-specific boundary repairs and normal review c
   await expect(
     item.getByText(/Automatically detected marketing material/),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Batch settings", exact: true })
-    .click();
+  await openScanTools(page, "Batch");
   await expect(
     page.getByRole("region", { name: "Batch review defaults", exact: true }),
   ).toBeVisible();
   await item
     .getByRole("combobox", { name: "Condition", exact: true })
     .selectOption("LP");
-  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  await (await openScanTools(page, "Review")).getByRole("button", { name: "Advanced", exact: true }).click();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
   let lost = false;
   await page.route(
     `**/api/acquisition/${fixture.singleTokenBatch}/paired`,
@@ -176,10 +196,10 @@ test("single-sided detection, side-specific boundary repairs and normal review c
   await item
     .getByRole("button", { name: "Confirm physical item", exact: true })
     .click();
-  await page
+  await (await openScanTools(page, "Inventory"))
     .getByRole("button", { name: "Add 1 confirmed to Inventory", exact: true })
     .click();
-  await page
+  await (await openScanTools(page, "Inventory"))
     .getByRole("button", { name: "Add 1 copy to Inventory", exact: true })
     .click();
   await expect(
@@ -198,7 +218,7 @@ test("reverse-first singles and the two-column list retain the same printing con
   await expect(
     page.getByRole("combobox", { name: "Token sides", exact: true }),
   ).toHaveValue("SINGLE_BACK");
-  await (await openScanTools(page, "View")).getByRole("button", {name: "2 columns", exact: true })
+  await (await openScanTools(page, "Review")).getByRole("button", {name: "2 columns", exact: true })
     .click();
   const list = page.getByRole("region", { name: "Saved cards", exact: true });
   await list.scrollIntoViewIfNeeded();
@@ -253,16 +273,17 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
 }) => {
   test.setTimeout(90000);
   await page.goto(`/imports/scan?batch=${fixture.tokenBatch}`);
-  await search(page, "Token face 1", "Goblin", fixture.goblin + ":0");
-  await search(page, "Token face 2", "Treasure", fixture.treasure + ":0");
-  await page
+  const card = page.locator("#paired-card-0");
+  await search(card, "Token face 1", "Goblin", fixture.goblin + ":0");
+  await search(card, "Token face 2", "Treasure", fixture.treasure + ":0");
+  await card
     .getByRole("combobox", { name: "Condition", exact: true })
     .selectOption("LP");
   await page.reload();
   await expect(
-    page.getByRole("combobox", { name: "Condition", exact: true }),
+    card.getByRole("combobox", { name: "Condition", exact: true }),
   ).toHaveValue("LP");
-  const sizes = await page
+  const sizes = await card
     .getByRole("region", { name: "Review both sides", exact: true })
     .locator("img")
     .evaluateAll((images) =>
@@ -270,12 +291,13 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
     );
   expect(sizes).toHaveLength(4);
   expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThan(2);
-  await page.getByRole("slider", { name: "Paired image size" }).fill("340");
+  await (await openScanTools(page, "Review")).getByRole("slider", { name: "Paired image size" }).fill("340");
   await page.reload();
   await expect(
-    page.getByRole("slider", { name: "Paired image size" }),
+    (await openScanTools(page, "Review")).getByRole("slider", { name: "Paired image size" }),
   ).toHaveValue("340");
-  await page.getByRole("checkbox", { name: /I checked both images/ }).check();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await card.getByRole("checkbox", { name: /I checked both images/ }).check();
   let lost = false;
   await page.route(
     `**/api/acquisition/${fixture.tokenBatch}/paired`,
@@ -292,14 +314,14 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
       } else await route.continue();
     },
   );
-  await page
+  await card
     .getByRole("button", { name: "Confirm and next", exact: true })
     .click();
   await expect(
     page.getByRole("button", { name: "Retry saved request", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("spinbutton", { name: "Item number", exact: true }),
+    (await openScanTools(page, "Review")).getByRole("spinbutton", { name: "Item number", exact: true }),
   ).toHaveValue("1");
   await page.reload();
   await page
@@ -309,9 +331,12 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
     page.getByRole("button", { name: "Retry saved request", exact: true }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("spinbutton", { name: "Item number", exact: true }),
+    page.locator("#paired-card-1"),
+  ).toBeFocused();
+  await expect(
+    (await openScanTools(page, "Review")).getByRole("spinbutton", { name: "Item number", exact: true }),
   ).toHaveValue("2");
-  await page
+  await (await openScanTools(page, "Inventory"))
     .getByRole("button", { name: "Add 1 confirmed to Inventory", exact: true })
     .click();
   await expect(
@@ -320,15 +345,16 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
       exact: true,
     }),
   ).toContainText("1 copy");
-  await page
+  await (await openScanTools(page, "Inventory"))
     .getByRole("button", { name: "Add 1 copy to Inventory", exact: true })
     .click();
   await expect(
     page.getByText("Added 1 copy to Inventory.", { exact: false }),
   ).toBeVisible();
   await page.reload();
+  await page.getByRole("button", { name: "1 added", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Saved to Inventory", exact: true }),
+    card.getByRole("heading", { name: "Saved to Inventory", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: "test-results/paired-token-desktop.png",
@@ -399,7 +425,7 @@ test("pair repair is explicit and never consumes a third image", async ({
   const original = (
     await (await page.request.get(endpoint)).json()
   ).item.photos.map((p: { id: string }) => p.id);
-  await page
+  await page.locator("#paired-card-0")
     .getByRole("button", { name: "Unpair these images", exact: true })
     .click();
   await expect
@@ -409,7 +435,7 @@ test("pair repair is explicit and never consumes a third image", async ({
     )
     .toBe(3);
   const state = await (await page.request.get(endpoint)).json();
-  await page.getByRole("button", { name: "Pairing tools", exact: true }).click();
+  await openScanTools(page, "Pairing");
   const sources = original.map((id: string) =>
     state.repairSources.find((p: { photoId: string }) => p.photoId === id),
   );
@@ -446,6 +472,8 @@ test("profiles are visible at setup and private paired sources reject foreign us
   baseURL,
 }) => {
   await page.goto("/imports/scan?input=scanner");
+  await openScanTools(page, "Scan settings", "Scan setup");
+  await page.getByRole("checkbox", { name: "Scan from a connected scanner" }).check();
   await page
     .getByRole("combobox", { name: "Scan profile", exact: true })
     .selectOption("ART");
@@ -485,9 +513,6 @@ test("pair-aware bulk confirmation retries a lost reply and commits two physical
 }) => {
   test.setTimeout(90000);
   await page.goto(`/imports/scan?batch=${fixture.tokenBatch}`);
-  await page
-    .getByRole("button", { name: "Batch settings", exact: true })
-    .click();
   await openScanTools(page, "Batch");
   const defaults = page.getByRole("region", {
     name: "Batch review defaults",
@@ -502,7 +527,7 @@ test("pair-aware bulk confirmation retries a lost reply and commits two physical
   await expect(
     defaults.getByText("Batch defaults saved.", { exact: true }),
   ).toBeVisible();
-  await (await openScanTools(page, "View")).getByRole("button", {name: "2 columns", exact: true })
+  await (await openScanTools(page, "Review")).getByRole("button", {name: "2 columns", exact: true })
     .click();
   const list = page.getByRole("region", { name: "Saved cards", exact: true });
   await list
@@ -552,7 +577,7 @@ test("pair-aware bulk confirmation retries a lost reply and commits two physical
       } else await route.continue();
     },
   );
-  await list
+  await (await openScanTools(page, "Review"))
     .getByRole("button", { name: "Confirm 2 checked items", exact: true })
     .click();
   await expect(
@@ -597,10 +622,10 @@ test("pair-aware bulk confirmation retries a lost reply and commits two physical
   );
   expect(duplicate.status()).toBe(409);
   expect(await duplicate.text()).toContain("once");
-  await page
+  await (await openScanTools(page, "Inventory"))
     .getByRole("button", { name: "Add 2 confirmed to Inventory", exact: true })
     .click();
-  await page
+  await (await openScanTools(page, "Inventory"))
     .getByRole("button", { name: "Add 2 copies to Inventory", exact: true })
     .click();
   await expect(

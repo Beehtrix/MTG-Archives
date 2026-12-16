@@ -2,41 +2,11 @@ export const dynamic = "force-dynamic";
 
 import { ViewerTime } from "@/components/ViewerTime";
 import { notFound } from "next/navigation";
-import { z } from "zod";
+import { readPriceDigest } from "@/lib/price-digest-detail";
 import { Nav } from "@/components/Nav";
 import { requireLogin } from "@/lib/auth";
 import { money } from "@/lib/pricing-analytics";
 import { prisma } from "@/lib/prisma";
-
-const movement = z.object({
-  mtgjsonUuid: z.string(),
-  cardId: z.string().nullable(),
-  cardName: z.string().nullable(),
-  setCode: z.string().nullable(),
-  collectorNumber: z.string().nullable(),
-  startPrice: z.number(),
-  currentPrice: z.number(),
-  absoluteChange: z.number(),
-  percentChange: z.number().nullable(),
-  priorDate: z.string(),
-  currentDate: z.string(),
-  ownedQuantity: z.number(),
-  collectionImpact: z.number(),
-  isCorrection: z.boolean().optional(),
-});
-const digest = z.object({
-  observedDate: z.string(),
-  importedDate: z.string().optional(),
-  isCatchup: z.boolean().optional(),
-  provider: z.string(),
-  finish: z.string(),
-  priceType: z.string(),
-  currency: z.string(),
-  totalMovers: z.number(),
-  generatedAt: z.string(),
-  shownMovers: z.array(movement).max(100),
-  retractedMovers: z.array(movement.extend({ previouslyAlertedPrice: z.number() })).max(100).optional(),
-});
 
 export default async function PricingDigestPage({
   params,
@@ -45,21 +15,9 @@ export default async function PricingDigestPage({
 }) {
   const user = await requireLogin();
   const { observedDate } = await params;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(observedDate)) notFound();
-  const notification = await prisma.notification.findUnique({
-    where: {
-      recipientUserId_sourceType_sourceId: {
-        recipientUserId: user.id,
-        sourceType: "pricing_digest",
-        sourceId: observedDate,
-      },
-    },
-    select: { metadataJson: true, title: true },
-  });
-  if (!notification) notFound();
-  const parsed = digest.safeParse(notification.metadataJson);
-  if (!parsed.success || parsed.data.observedDate !== observedDate) notFound();
-  const data = parsed.data;
+  const result = await readPriceDigest(prisma, user.id, observedDate);
+  if (!result) notFound();
+  const { title, data } = result;
   const cardIds = [...data.shownMovers, ...(data.retractedMovers ?? [])]
     .map((item) => item.cardId)
     .filter((id): id is string => Boolean(id));
@@ -85,7 +43,7 @@ export default async function PricingDigestPage({
         Back to Pricing digest settings
       </a>
       <section className="space-y-2 rounded border border-zinc-800 bg-zinc-950/60 p-4">
-        <h1 className="text-2xl font-semibold">{notification.title}</h1>
+        <h1 className="text-2xl font-semibold">{title}</h1>
         <p className="text-sm text-zinc-400">
           {data.provider} / {data.finish} / {data.priceType} / {data.currency}.
           Price updates imported {data.importedDate ?? data.observedDate}.

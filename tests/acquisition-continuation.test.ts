@@ -43,7 +43,7 @@ function fixture(target: number | null = null) {
     revision: 0, excluded: false, countConfirmed: false, uncertainty: [], observations: [{id: `photo${index}`}],
   })), corrections: []};
   const created: any[] = [];
-  const agent: any = {userId: "user", agentVersion: "0.3.0-native", lastSeenAt: new Date(), revokedAt: null, devices: []};
+  const agent: any = {id: run.agentId, userId: "user", agentVersion: "0.3.0-native", lastSeenAt: new Date(), revokedAt: null, devices: []};
   let remaining: number | null = null;
   const markers = {started: false, retired: false, executionId: randomUUID()};
   const db: any = {
@@ -63,7 +63,7 @@ function fixture(target: number | null = null) {
     scannerStartMarkerExists: async () => markers.started, scannerStartRetired: async () => markers.retired,
     readScannerStartMarker: async () => markers.started ? {epoch: run.epoch, executionId: markers.executionId} : null,
     scannerTransaction: async (_: unknown, work: any) => work(db),
-    agentRun: async () => ({run: {...run}, actor: {userId: "user", adminMode: false}}),
+    agentRun: async () => ({run: {...run}, agent, actor: {userId: "user", adminMode: false}}),
     lockScannerSeries: async () => ({root: {seriesStoppedAt: null}}),
     readAcquisitionRow: async () => ({...row}),
     getStartState: async () => ({session}), hydrateAcquisitionRow: () => ({destinationCurrent: true}),

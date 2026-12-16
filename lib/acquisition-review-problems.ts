@@ -11,7 +11,8 @@ export type AcquisitionProblemJob = {
   id: string;
   stage: string;
   status: RecognitionResponse["status"];
-  input: {catalogJobId: string | null};
+  createdAt?: string;
+  input: {catalogJobId: string | null; recognitionJobId?: string | null};
   output: {sourceCatalogJobId: string | null; referenceAdmission: {status: string | null}};
   resultStatus: string | null;
   proposalCount: number | null;

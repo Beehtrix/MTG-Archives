@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { publicDeckWhere } from "./decks";
 import { isBasicLandCard } from "./card-types";
+import { listActiveCollectorWishes } from "./active-collector-wishes";
 import { matchesDeckCardPrinting } from "./deck-commitments";
 
 export const publicWishlistCategories = [
@@ -74,7 +76,7 @@ export async function readPublicWishlistReferences(tx: Prisma.TransactionClient,
     }
     if (categories.includes("decks")) {
       const decks = await tx.deck.findMany({
-        where: { ownerUserId: owner.id, commanderLeagueDeck: null },
+        where: { ...publicDeckWhere(), ownerUserId: owner.id, commanderLeagueDeck: null },
         select: { id: true, cards: { select: {
           cardId: true, oracleId: true, cardName: true, quantity: true,
           card: { select: { ...cardSelect, typeLine: true } },
@@ -106,15 +108,11 @@ export async function readPublicWishlistReferences(tx: Prisma.TransactionClient,
         printing: printing(row.card), finish: "Any finish", category: "members" }, row.card, null));
     }
     if (categories.includes("sets")) {
-      const rows = await tx.collectorWishlistItem.findMany({
-        where: { ownerUserId: owner.id },
-        select: { cardName: true, setCode: true, collectorNumber: true, preferredFinish: true,
-          allowOtherSets: true, allowOtherFinishes: true },
-      });
+      const rows = await listActiveCollectorWishes(tx, owner.id);
       for (const row of rows) wishes.push(reference({ name: row.cardName, quantity: 1,
         printing: `${printing(row)} preferred${row.allowOtherSets ? "; other sets accepted" : ""}`,
         finish: `${finish(row.preferredFinish)} preferred${row.allowOtherFinishes ? "; other finishes accepted" : ""}`,
-        category: "sets" }, row, row.preferredFinish));
+        category: "sets" }, { setCode: row.setCode, collectorNumber: row.collectorNumber }, row.preferredFinish));
     }
     // Combine identical public preferences within a category. Private source IDs
     // and the number/names of decks or trade partners never enter the response.

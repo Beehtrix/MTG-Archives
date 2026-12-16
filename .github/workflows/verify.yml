@@ -13,10 +13,65 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  review-regressions:
+    name: Member and admin workflow regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/review_regressions_1278
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Start isolated PostgreSQL
+        run: |
+          docker run -d --name review-regressions-db -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=admin_bootstrap_verify \
+            postgres:16 -c log_parameter_max_length=0
+          for attempt in {1..45}; do
+            if docker exec review-regressions-db pg_isready -h 127.0.0.1 -U ci -d admin_bootstrap_verify; then break; fi
+            sleep 1
+          done
+          docker exec review-regressions-db psql -v ON_ERROR_STOP=1 -U ci -d postgres -c 'CREATE DATABASE review_regressions_1278'
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Real initial admin provisioning and restart
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/admin_bootstrap_verify
+          MTG_LOCAL_PILOT_TEST: "1"
+        run: |
+          npx prisma migrate deploy
+          npx tsx scripts/verify-admin-bootstrap.ts
+      - run: npx prisma migrate deploy
+      - name: Concurrent inventory move and location deletion
+        run: npx tsx scripts/ci/location-delete-race.ts
+      - name: Enable statement logging for the disposable browser fixture
+        run: docker exec review-regressions-db psql -v ON_ERROR_STOP=1 -U ci -d postgres -c "ALTER DATABASE review_regressions_1278 SET log_statement = 'all'"
+      - name: Deck ownership, destinations, validation, viewer time and CSV paging
+        env:
+          MTG_MEMBER_CONNECTOR_UI: "1"
+          MTG_REVIEW_REGRESSIONS: "1"
+          SCAN_CONNECTOR_ENABLED: "1"
+          APP_BASE_URL: http://127.0.0.1:13665
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:13665
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npx playwright install chromium
+          npx playwright test tests/ui/review-regressions.spec.ts
+      - name: Verify bounded CSV cursor reads in PostgreSQL
+        run: |
+          # This runner makes one CSV request for 514 rows. Count executions, including the final empty read.
+          docker logs review-regressions-db 2>&1 | awk '
+            /LOG:  (execute [^:]+: |statement: )FETCH FORWARD 256 FROM inventory_export/ { reads++ }
+            END { print "Bounded CSV cursor reads:", reads+0; exit (reads == 4 ? 0 : 1) }'
   paired-scans:
     name: Paired token and art-card integrity
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -44,6 +99,20 @@ jobs:
       - run: npx prisma generate
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/verify-paired-scans.ts --run
+      - name: Verify paired scan controls on desktop and phone
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/paired_scan_review?schema=public
+          UPLOADS_DATA_PATH: ${{ runner.temp }}/paired-review-uploads
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:13665
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          PGPASSWORD=ci createdb -U ci -h 127.0.0.1 paired_scan_review
+          npx prisma migrate deploy
+          npx tsx scripts/verify-paired-scans.ts --seed-browser
+          export MTG_PAIRED_REVIEW_FIXTURE="$(cat "$UPLOADS_DATA_PATH/browser-fixture.json")"
+          npx playwright install chromium
+          npx playwright test tests/ui/paired-scans.spec.ts
+
   backup-correction-drill:
     name: Backup correction lifecycle and real recovery drill
     # Use a runner that packages the PostgreSQL 16 tools for these archive jobs.
@@ -206,17 +275,26 @@ jobs:
       - name: Interrupted photo writer retention and same-identity recovery
         run: npx tsx scripts/verify-acquisition-interrupted-storage.ts --verify
 
-      - name: Verify desktop and phone member consent, MCP, revocation and trade wishlist warnings
+      - name: Verify member consent, trade wishlist warnings and admin pricing recovery
         env:
+          PRICING_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/pricing_legacy_ui
+          PRICING_AUTO_SCHEDULE_ENABLED: "0"
+          PRICING_ARCHIVE_MAINTENANCE_ENABLED: "0"
+          PRICING_RAW_ARCHIVE_RETENTION_ENABLED: "0"
           MTG_MEMBER_CONNECTOR_UI: "1"
+          MTG_PULL_ORDER_UI: "1"
           MTG_TRADE_WISHLIST_UI: "1"
+          MTG_SCANNER_CREDENTIAL_REVIEW: "1"
+          UPLOADS_DATA_PATH: ${{ runner.temp }}/scanner-credential-review
           SCAN_CONNECTOR_ENABLED: "1"
           APP_BASE_URL: http://127.0.0.1:13665
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:13665
           NEXT_TELEMETRY_DISABLED: "1"
         run: |
+          psql 'postgresql://ci:ci@127.0.0.1:5432/postgres' --set ON_ERROR_STOP=1 --command 'CREATE DATABASE pricing_legacy_ui'
+          npx tsx scripts/pricing-worker.ts --once
           npx playwright install chromium
-          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts
+          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts tests/ui/legacy-price-interruption.spec.ts tests/ui/pull-storage-order.spec.ts tests/ui/scanner-credential-recovery.spec.ts
 
   core:
     name: Core verification
@@ -292,7 +370,7 @@ jobs:
   import-integrity:
     name: PostgreSQL import integrity
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16

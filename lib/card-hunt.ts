@@ -1,3 +1,4 @@
+import { comparePullSection } from "./storage-layout";
 import { matchesCardOrFaceName } from "./card-face-name";
 import type { HuntAdjustments } from "./pull-scope";
 import { pullExcluded } from "./pull-scope";
@@ -55,6 +56,7 @@ export type HuntStock = {
     id: string;
     name: string;
     section: string | null;
+    sectionRank?: number;
     ownerId: string;
     active: boolean;
     isDeck: boolean;
@@ -98,6 +100,7 @@ export type HuntPick = {
   language: string;
   condition: string;
   section: string | null;
+  sectionRank?: number;
   replacement?: HuntReplacement;
   sourceLocationName?: string;
   alternatePrinting: boolean;
@@ -358,6 +361,7 @@ export function planCardHunt(input: {
       language: item.language,
       condition: item.condition,
       section: item.location?.section ?? null,
+      sectionRank: item.location?.sectionRank,
       alternatePrinting: !huntPrintingMatches(line.request, item),
       finishCompromise: false,
       sourceId: line.request.sourceId,
@@ -514,6 +518,7 @@ export function planCardHunt(input: {
           language: item.language,
           condition: item.condition,
           section: item.location?.section ?? null,
+          sectionRank: item.location?.sectionRank,
           alternatePrinting: !huntPrintingMatches(line.request, item),
           finishCompromise: rank(line, item) >= 2,
         });
@@ -528,7 +533,7 @@ export function planCardHunt(input: {
         ...box,
         picks: box.picks.sort(
           (a, b) =>
-            compare(a.section ?? "", b.section ?? "") ||
+            comparePullSection(a, b) ||
             compare(a.name, b.name) ||
             compare(a.inventoryItemId, b.inventoryItemId),
         ),

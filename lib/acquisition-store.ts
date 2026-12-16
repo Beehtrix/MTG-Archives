@@ -1091,6 +1091,35 @@ export type AcquisitionPhotoMetadata = z.infer<
   typeof acquisitionPhotoMetadataSchema
 >;
 
+/** Authorize the reserved slot before reading and decoding the HTTP image body. */
+export async function requirePhotoUploadSlot(
+  db: PrismaClient, actor: AcquisitionActor, sessionId: string, slotId: string,
+) {
+  return transaction(db, async (tx) => {
+    const session = await tx.acquisitionSession.findUnique({
+      where: { id: identity.parse(sessionId) },
+      select: { ownerPlayerId: true, trashedAt: true, deletedAt: true, run: { select: { id: true } } },
+    });
+    if (!session) throw new Error("Capture session unavailable");
+    await authorize(tx, actor, session.ownerPlayerId);
+    requireVisibleAcquisitionBatch(session);
+    const slot = session.run && await tx.acquisitionCaptureSlot.findUnique({
+      where: { id_runId: { id: slotId, runId: session.run.id } },
+      select: { id: true },
+    });
+    if (!slot) throw new Error("Capture slot unavailable");
+  });
+}
+
+// Both admission stages hold the session lock. A transfer already between stages
+// cannot become a new acknowledged image after the owner has reviewed and closed it.
+async function checkInterruptedScannerClosure(tx: Prisma.TransactionClient, source: unknown) {
+  if (!source || typeof source !== "object" || !("runId" in source) || typeof source.runId !== "string") return;
+  const [closed] = await tx.$queryRaw<{ closed: boolean }[]>`SELECT true AS closed FROM "ScannerTransferRecovery"
+    WHERE "runId"=${source.runId} AND "closedAt" IS NOT NULL`;
+  if (closed) throw new Error("The owner closed this interrupted scanner segment.");
+}
+
 export async function beginAcquisitionPhoto(
   db: PrismaClient,
   actor: AcquisitionActor,
@@ -1117,6 +1146,7 @@ export async function beginAcquisitionPhoto(
     if (run.providerId === SCANNER_CAPTURE_PROVIDER &&
       (!input.sourceMetadata || inputKind !== "CARD_SCAN"))
       throw new Error("Capture scanner source evidence required");
+    if (run.providerId === SCANNER_CAPTURE_PROVIDER) await checkInterruptedScannerClosure(tx, input.sourceMetadata);
     if (row.deletedAt) throw new Error("Capture batch has expired");
     const slot = await tx.acquisitionCaptureSlot.findUnique({
       where: { id: input.slotId },
@@ -1209,6 +1239,7 @@ export async function finalizeAcquisitionPhoto(
     if (!photo || photo.runId !== row.run!.id)
       throw new Error("Photo unavailable");
     if (photo.ready) return photo;
+    if (row.run!.providerId === SCANNER_CAPTURE_PROVIDER) await checkInterruptedScannerClosure(tx, photo.sourceMetadata);
     if (photo.slot.generation !== photo.generation)
       throw new Error("Photo generation changed");
     const before = hydrate(row).session;

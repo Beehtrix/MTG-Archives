@@ -6,6 +6,8 @@ import {createCatalogReconciliationHandler} from "../lib/acquisition-catalog-rec
 import {CATALOG_RECONCILIATION_STAGE,CATALOG_RESOLVER_VERSION} from "../lib/acquisition-catalog-status";
 import {completeAcquisitionJob} from "../lib/acquisition-jobs";
 import {confirmStrongAcquisitionMatches} from "../lib/acquisition-auto-confirm";
+import {readAcquisitionProblemJobs} from "../lib/acquisition-review-problem-store";
+import {acquisitionRecognitionSelection} from "../lib/acquisition-recognition-jobs";
 import {getAcquisitionCardReview,getAcquisitionProgress,saveAcquisitionReview,executeAcquisitionCommand,type AcquisitionActor} from "../lib/acquisition-store";
 import {previewAcquisitionCommit,commitAcquisitionCards} from "../lib/acquisition-commit-service";
 import type {ScryfallCard} from "../lib/scryfall";
@@ -41,9 +43,16 @@ export async function verifyAcquisitionLanguage(db:PrismaClient,actor:Acquisitio
       proposals:proposeOrientedAcquisitionPrintings(index,orientations)};
     const common={runId:canonical.runId,artifactId:canonical.artifactId,candidateId:canonical.candidateId,
       candidateRevision:canonical.candidate.revision,input:canonical.input!};
-    const raw=await db.acquisitionProcessingJob.create({data:{...common,stage:"photo-recognition-v1",versionKey:randomUUID(),status:"COMPLETE",output:source as unknown as Prisma.InputJsonObject}});
+    // PostgreSQL stores these timestamps to milliseconds. Force both UUID
+    // orders when a raw result and its dependent catalog result share one.
+    const tied = [9,10,12,13,15].includes(position);
+    const rawFirst = position === 9 || position === 12 || position === 15;
+    const createdAt = new Date();
+    const raw=await db.acquisitionProcessingJob.create({data:{...common,...(tied ? {createdAt, id:(rawFirst ? "f" : "0")+randomUUID().slice(1)} : {}),
+      stage:"photo-recognition-v1",versionKey:randomUUID(),status:"COMPLETE",output:source as unknown as Prisma.InputJsonObject}});
     const leaseToken=randomUUID();
-    const job=await db.acquisitionProcessingJob.create({data:{...common,stage:CATALOG_RECONCILIATION_STAGE,versionKey:randomUUID(),
+    const job=await db.acquisitionProcessingJob.create({data:{...common,...(tied ? {createdAt, id:(rawFirst ? "0" : "f")+randomUUID().slice(1)} : {}),
+      stage:CATALOG_RECONCILIATION_STAGE,versionKey:randomUUID(),
       status:"RUNNING",leaseToken,leaseExpiresAt:new Date(Date.now()+60000),attempts:1,
       input:{...(canonical.input as Prisma.InputJsonObject),recognitionJobId:raw.id,resolverVersion:CATALOG_RESOLVER_VERSION}}});
     const handler=createCatalogReconciliationHandler(db,async query=>kind==="provider-error"
@@ -106,10 +115,21 @@ export async function verifyAcquisitionLanguage(db:PrismaClient,actor:Acquisitio
   assert.equal(await confirmStrongAcquisitionMatches(db),0,"readable conflict, ambiguity, missing title/provider coverage and human pending are vetoes");
   assert((await getAcquisitionProgress(db,actor,batch.id)).slots[1].reviewProblems.includes("conflict"),"readable/default mismatch remains in the bounded conflict filter");
   assert((await getAcquisitionProgress(db,actor,batch.id)).slots[8].reviewProblems.includes("conflict"),"conflicting readable language in another direction is not hidden");
-  for(const position of [9,10])assert((await getAcquisitionProgress(db,actor,batch.id)).slots[position].reviewProblems.includes("conflict"),"split readable language remains visible");
+  const positions = [9,10,12,13,15];
+  const problems = await readAcquisitionProblemJobs(db, first.runId, positions.map(position => ({id:batch.photos[position].id, manualAnalysis:null})));
+  const current = await getAcquisitionProgress(db,actor,batch.id);
+  const cases = positions.map(position => {
+    const jobs = problems.get(batch.photos[position].id) ?? [];
+    const selected = acquisitionRecognitionSelection(jobs,false,false).job;
+    return {position, selected:selected?.stage, languages:selected?.observedLanguages,
+      conflict:current.slots[position].reviewProblems.includes("conflict")};
+  });
+  assert(cases.every(row => row.conflict), "split/word language conflicts require the selected evidence: "+JSON.stringify(cases));
+  for (const position of positions) {
+    assert((await review(position)).catalog, "card detail must also show the catalog result at position "+position);
+  }
   for(const position of [1,2,3,4,7,8,9,10,11])assert.equal((await review(position)).review,null);
   for(const position of [12,13,14,15])assert.equal((await review(position)).review,null,"readable code words and persisted conditional options stay pending under the locked consumer");
-  for(const position of [12,13,15])assert((await getAcquisitionProgress(db,actor,batch.id)).slots[position].reviewProblems.includes("conflict"),"word-code conflict remains visible");
   console.log("PASS: split primary/opposite language and simulated prior conditional option stay pending under locked confirmation; current producer creates no borrowed interpretation");
   await defaults("fr",3);await publish(6);
   assert.equal(await confirmStrongAcquisitionMatches(db),2,"new explicit language supports missing language and now-agreeing readable evidence");

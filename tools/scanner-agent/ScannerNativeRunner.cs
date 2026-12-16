@@ -12,7 +12,8 @@ public record NativeSettings(int Dpi, decimal WidthInches, decimal HeightInches,
 public record NativeInstruction(int Version, Guid RunId, Guid Epoch, string SessionId,
     string DeviceId, int? LoadedCount, NativeSettings Settings, int? PhysicalTarget,
     bool StopRequested, string Status, Guid? ExecutionId, bool Counted = false, int SequenceOffset = 0, int Segment = 0, string ScanProfile = "STANDARD");
-public record NativeBinding(int Version, NativeInstruction Instruction, Guid ExecutionId, HelperIdentity? HelperIdentity = null);
+public record NativeBinding(int Version, NativeInstruction Instruction, Guid ExecutionId, HelperIdentity? HelperIdentity = null, string? SiteOrigin = null);
+public record RecoveryReceipt(Guid ArtifactId, Guid PhotoId, string Digest, int Sequence);
 
 // Generic outbound acquisition transport; the existing backend owns all driver
 // calls. A durable run directory is never reopened for a second physical feed.
@@ -132,6 +133,11 @@ public static class ScannerNativeRunner
     {
         var poll = await Post(client, "api/scanner-agent/runs", token, new { action = "poll", version = 1 });
         if (poll.GetProperty("agentId").GetGuid() != agentId) throw new InvalidOperationException("Scanner connection changed");
+        if (poll.TryGetProperty("recovery", out var recovery)) {
+            if (poll.GetProperty("run").ValueKind != JsonValueKind.Null) throw new InvalidDataException("Conflicting scanner instructions");
+            await RecoverPairing(client, token, root, agentId, poll.GetProperty("epoch").GetGuid(), recovery);
+            return;
+        }
         var value = poll.GetProperty("run");
         if (value.ValueKind == JsonValueKind.Null) return;
         var run = value.Deserialize<NativeInstruction>(RunSpool.Json) ?? throw new InvalidOperationException("Scanner instruction unavailable");
@@ -162,7 +168,7 @@ public static class ScannerNativeRunner
         if (prepared == null) return;
         var backend = prepared.Backend;
         using var spool = new RunSpool(runsRoot, prepared.Request, new { description = (backendDescription ?? Naps2Backend.Describe)(), capabilities = prepared.Capabilities });
-        var saved = new NativeBinding(1, run, Guid.NewGuid(), helperIdentity);
+        var saved = new NativeBinding(1, run, Guid.NewGuid(), helperIdentity, client.BaseAddress!.GetLeftPart(UriPartial.Authority));
         RunSpool.WriteNew(Path.Combine(directory, "binding.json"), saved);
         // Existing run.lock/binding before network or motor: restart cannot feed.
         JsonElement claim;
@@ -282,6 +288,56 @@ public static class ScannerNativeRunner
                 prior.GetProperty("digest").GetString() != artifact.Sha256)
                 throw new InvalidDataException("Scanner receipt changed; reconcile instead of discarding original");
         }
+    }
+    // A newly paired helper can only replay a stopped journal for this exact site,
+    // execution and segment. This path never prepares or opens a scanner backend.
+    private static async Task RecoverPairing(HttpClient client, string token, string root, Guid agentId, Guid epoch, JsonElement recovery)
+    {
+        var original = recovery.GetProperty("originalAgentId").GetGuid();
+        var instruction = recovery.GetProperty("instruction").Deserialize<NativeInstruction>(RunSpool.Json)
+            ?? throw new InvalidDataException("Recovery instruction unavailable");
+        Validate(instruction);
+        if (original == Guid.Empty || original == agentId || instruction.Epoch != epoch || instruction.ExecutionId == null ||
+            instruction.Status != "STARTED" || !instruction.StopRequested)
+            throw new InvalidDataException("Recovery does not identify a stopped feed instruction");
+        var directory = Path.Combine(root, original.ToString(), "runs", instruction.RunId.ToString());
+        using var lease = new FileStream(Path.Combine(directory, "run.lock"), FileMode.Open, FileAccess.Read, FileShare.None);
+        var binding = JsonSerializer.Deserialize<NativeBinding>(await File.ReadAllTextAsync(Path.Combine(directory, "binding.json")), RunSpool.Json);
+        if (binding == null || !SameInstruction(binding.Instruction, instruction) || binding.ExecutionId != instruction.ExecutionId)
+            throw new InvalidDataException("Saved scanner journal belongs to a different execution");
+        var origin = binding.SiteOrigin;
+        if (origin == null) {
+            var old = JsonSerializer.Deserialize<HelperConnection>(await File.ReadAllTextAsync(Path.Combine(root, original + ".json")), RunSpool.Json);
+            if (old?.AgentId != original) throw new InvalidDataException("Cannot verify the original scanner connection");
+            origin = ScannerConnection.Site(old.Site, old.AllowLocal).GetLeftPart(UriPartial.Authority);
+        }
+        if (!String.Equals(origin, client.BaseAddress?.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Saved scanner originals belong to a different site");
+        var received = recovery.GetProperty("received").Deserialize<List<RecoveryReceipt>>(RunSpool.Json)
+            ?? throw new InvalidDataException("Recovery receipt list unavailable");
+        var byId = received.ToDictionary(r => r.ArtifactId);
+        var artifacts = Artifacts(directory);
+        var missing = new List<ScannerArtifact>();
+        foreach (var artifact in artifacts) {
+            if (!byId.Remove(artifact.Id, out var receipt)) {
+                missing.Add(artifact);
+                continue;
+            }
+            if (receipt.PhotoId == Guid.Empty || receipt.Sequence != artifact.Sequence || receipt.Digest != artifact.Sha256)
+                throw new InvalidDataException("Saved scanner image differs from its archive receipt");
+            var localReceipt = Path.Combine(directory, artifact.Id + ".receipt.json");
+            if (File.Exists(localReceipt)) {
+                var ack = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(localReceipt));
+                if (ack.GetProperty("photoId").GetGuid() != receipt.PhotoId || ack.GetProperty("digest").GetString() != receipt.Digest)
+                    throw new InvalidDataException("Archive photo identity differs from the saved receipt");
+            } else {
+                RunSpool.WriteNew(localReceipt, new { version = 1, runId = instruction.RunId, artifactId = artifact.Id,
+                    sequence = artifact.Sequence, photoId = receipt.PhotoId, digest = receipt.Digest, ready = true });
+            }
+        }
+        if (byId.Count != 0) throw new InvalidDataException("This journal cannot account for every received image");
+        foreach (var artifact in missing) await Deliver(client, token, directory, binding, artifact);
+        await Finish(client, token, directory, binding);
     }
     private static async Task Recover(HttpClient client, string token, string directory, NativeBinding binding)
     {

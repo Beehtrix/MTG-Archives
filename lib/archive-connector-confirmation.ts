@@ -1,3 +1,5 @@
+import { bulkCleanupChange, confirmBulkCleanup, describeBulkCleanup } from "./connector-bulk-cleanup";
+import { applyLibraryChange, describeLibraryChange, libraryChange } from "./connector-deck-folders";
 import { MemberInputError } from "./connector-input-error";
 import { applyDeckLabels, deckLabelsChange, describeDeckLabels } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
@@ -19,6 +21,7 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { Prisma, type ScanConnectorGrant } from "@prisma/client";
 import { z } from "zod";
 import {
+  HandoffError,
   readHandoffOptions,
   giveInventoryCardInTransaction,
 } from "./card-handoffs";
@@ -49,7 +52,8 @@ const lines = z
     "Select each stack once.",
   );
 export const memberChange = z.discriminatedUnion("kind", [
-  deckLabelsChange,
+  deckLabelsChange, bulkCleanupChange,
+  libraryChange,
   z.object({
     kind: z.literal("wish_from_member"),
     inventoryItemId: id,
@@ -260,6 +264,16 @@ export async function tradeDetails(tx: Tx, actor: Actor, tradeId: string) {
 }
 
 async function describe(tx: Tx, actor: Actor, change: Change, confirming = false) {
+  if (change.kind === "record_bulk_cleanup") {
+    try {
+      return await describeBulkCleanup(tx, actor.id, change);
+    } catch (error) {
+      if (error instanceof HandoffError) throw new MemberInputError(error.message);
+      throw error;
+    }
+  }
+  if (change.kind === "manage_deck_folder")
+    return { action: change.kind, ...await describeLibraryChange(tx, actor.id, change.operation, confirming) };
   if (change.kind === "organize_decks")
     return { action: change.kind, decks: await describeDeckLabels(tx, actor.id, change.decks, confirming) };
   if (!actor.playerId)
@@ -551,6 +565,8 @@ export async function previewChange(
       digest: credentialDigest(JSON.stringify(summary)),
     }),
   ).toString("base64url");
+  // Allow room for the signature and JSON-RPC envelope under the MCP transport limit.
+  if (body.length > 64000) throw new MemberInputError("This preview is too large. Split the selection into smaller groups.");
   return {
     summary,
     expiresAt: new Date(expiresAt).toISOString(),
@@ -584,16 +600,36 @@ export async function confirmChange(
     select: { afterJson: true },
   });
   if (receipt) return { result: receipt.afterJson, replay: true };
-  const change = payload.change;
+  const result = payload.change.kind === "record_bulk_cleanup"
+    ? await confirmBulkCleanup(tx, actor.id, payload.change, payload.nonce, payload.digest)
+    : await applyReviewedChange(tx, actor, payload.change, payload.digest);
+  await tx.inventoryAuditLog.create({
+    data: {
+      id: auditId,
+      changedByUserId: actor.id,
+      changeType: "connector_confirmed_change",
+      beforeJson: { confirmation: payload.digest },
+      afterJson: result,
+    },
+  });
+  return { result, replay: false };
+}
+
+async function applyReviewedChange(
+  tx: Tx, actor: Actor, change: Exclude<Change, { kind: "record_bulk_cleanup" }>, digest: string,
+) {
   const summary = await describe(tx, actor, change, true);
-  if (credentialDigest(JSON.stringify(summary)) !== payload.digest)
+  if (credentialDigest(JSON.stringify(summary)) !== digest)
     throw new MemberInputError(
       "The selection changed. Show the user a new preview.",
     );
   let result;
   switch (change.kind) {
+    case "manage_deck_folder":
+      result = await applyLibraryChange(tx, actor.id, change.operation);
+      break;
     case "organize_decks":
-      if (summary.action !== "organize_decks") throw invalid();
+      if (summary.action !== "organize_decks") throw new MemberInputError("Request a new deck preview.");
       result = { decks: await applyDeckLabels(tx, actor.id, summary.decks) };
       break;
     case "wish_from_member":
@@ -677,14 +713,5 @@ export async function confirmChange(
       break;
     }
   }
-  await tx.inventoryAuditLog.create({
-    data: {
-      id: auditId,
-      changedByUserId: actor.id,
-      changeType: "connector_confirmed_change",
-      beforeJson: { confirmation: payload.digest },
-      afterJson: result,
-    },
-  });
-  return { result, replay: false };
+  return result;
 }
