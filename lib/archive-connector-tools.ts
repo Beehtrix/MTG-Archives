@@ -1,3 +1,4 @@
+import { FolderUndoError, lastDeckFolderChange } from "./deck-folder-undo";
 import { deckLabelContext } from "./connector-deck-labels";
 import { readWishlistOwnership } from "./trade-wishlist-ownership";
 import { collectorCatalog, type CollectorCatalog } from "./collector-catalog";
@@ -178,7 +179,7 @@ export function registerArchiveTools(
           {
             type: "text",
             text:
-              error instanceof MemberInputError
+              error instanceof MemberInputError || error instanceof FolderUndoError
                 ? error.message
                 : error instanceof Prisma.PrismaClientKnownRequestError &&
                     error.code === "P2034"
@@ -1515,10 +1516,15 @@ export function registerArchiveTools(
       ),
   );
   server.registerTool(
+    "get_deck_folder_undo",
+    { ...tool("Read your latest eligible Deck Library folder move or deletion and its undo token. Pass the token to a manage_deck_folder undo preview."), inputSchema: {} },
+    () => run(false, async (tx, user) => ({ undo: await lastDeckFolderChange(tx, user.id, false) ?? null })),
+  );
+  server.registerTool(
     "preview_member_change",
     {
       ...tool(
-        "Preview tag and bracket changes for your own decks with organize_decks, or prepare a wishlist request from a member, card trade proposal, counteroffer, trade response, physical exchange, handoff, inventory deletion or deck commitment. Show the exact summary to the user and ask them to confirm in this chat. Preview does not change the archive.",
+        "Preview creating, renaming, moving, deleting or restoring your own folders and filing decks with manage_deck_folder. Preview tag and bracket changes for your own decks with organize_decks, or prepare a wishlist request from a member, card trade proposal, counteroffer, trade response, physical exchange, handoff, inventory deletion or deck commitment. Show the exact summary to the user and ask them to confirm in this chat. Preview does not change the archive.",
       ),
       _meta: { securitySchemes: [{ type: "oauth2", scopes: writeScopes }] },
       inputSchema: { change: memberChange },

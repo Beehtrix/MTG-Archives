@@ -310,6 +310,53 @@ export async function verifyMemberConnector(db: PrismaClient) {
       ).result;
     };
     const deck = await owner.call("create_deck", { name: "Fixture deck" });
+    {
+      const manage = (type: string, input: Record<string, unknown>) => ({ kind: "manage_deck_folder", operation: { type, ...input } });
+      const previewFolder = (type: string, input: Record<string, unknown>) => owner.call("preview_member_change", { change: manage(type, input) });
+      const save = (type: string, input: Record<string, unknown>) => apply(owner, manage(type, input));
+      const root = await save("create", { name: "Organize fixture", parentId: null });
+      const child = await save("create", { name: "Child", parentId: root.id });
+      const target = await save("create", { name: "Destination", parentId: null });
+      await assert.rejects(previewFolder("create", { name: root.name, parentId: null }));
+      await assert.rejects(previewFolder("move", { folderId: root.id, parentId: child.id }));
+      await assert.rejects(reader.call("preview_member_change", { change: manage("rename", { folderId: root.id, name: "Read only" }) }));
+      await assert.rejects(other.call("preview_member_change", { change: manage("delete", { folderId: root.id }) }));
+      await assert.rejects(other.call("preview_member_change", { change: manage("create", { name: "Other", parentId: root.id }) }));
+      await assert.rejects(old.call("get_deck_folder_undo"));
+      assert.equal((await reader.call("get_deck_folder_undo")).undo, null);
+      const pending = await previewFolder("rename", { folderId: root.id, name: "New name" });
+      assert.equal((await db.deckFolder.findUniqueOrThrow({ where: { id: root.id } })).name, root.name);
+      await save("rename", { folderId: root.id, name: "Changed since preview" });
+      await assert.rejects(owner.call("confirm_member_change", { confirmationToken: pending.confirmationToken }), /changed/);
+
+      await save("file_deck", { deckId: deck.id, folderId: root.id });
+      const moved = await save("move", { folderId: root.id, parentId: target.id });
+      assert.equal((await reader.call("get_deck_folder_undo")).undo.token, moved.undoToken);
+      assert.equal((await other.call("get_deck_folder_undo")).undo, null);
+      assert.equal((await save("move", { folderId: root.id, parentId: target.id })).changed, false);
+      await save("undo", { token: moved.undoToken });
+      assert.equal((await db.deckFolder.findUniqueOrThrow({ where: { id: root.id } })).parentId, null);
+      const deletion = await previewFolder("delete", { folderId: root.id });
+      assert.equal(deletion.summary.deckCount, 1);
+      assert.equal(deletion.summary.childFolderCount, 1);
+      await save("file_deck", { deckId: deck.id, folderId: null });
+      await assert.rejects(owner.call("confirm_member_change", { confirmationToken: deletion.confirmationToken }), /changed/);
+      await save("file_deck", { deckId: deck.id, folderId: root.id });
+      const finalDelete = await previewFolder("delete", { folderId: root.id });
+      const ticket = { confirmationToken: finalDelete.confirmationToken };
+      const removed = await owner.call("confirm_member_change", ticket);
+      assert.equal((await owner.call("confirm_member_change", ticket)).replay, true);
+      assert.equal((await db.deck.findUniqueOrThrow({ where: { id: deck.id } })).folderId, null);
+      assert.equal((await db.deckFolder.findUniqueOrThrow({ where: { id: child.id } })).parentId, null);
+      await assert.rejects(other.call("preview_member_change", { change: manage("undo", { token: removed.result.undoToken }) }));
+      await save("undo", { token: removed.result.undoToken });
+      assert.equal((await db.deck.findUniqueOrThrow({ where: { id: deck.id } })).folderId, root.id);
+      assert.equal((await db.deckFolder.findUniqueOrThrow({ where: { id: child.id } })).parentId, root.id);
+      assert.equal((await reader.call("get_deck_folder_undo")).undo, null);
+      await save("file_deck", { deckId: deck.id, folderId: null });
+      // Scope these folders to this scenario; later library browsing includes empty folders.
+      await db.deckFolder.deleteMany({ where: { ownerUserId: ids[0], id: { in: [child.id, root.id, target.id] } } });
+    }
     const row = await owner.call("add_deck_printing", {
       deckId: deck.id,
       cardId: card.id,

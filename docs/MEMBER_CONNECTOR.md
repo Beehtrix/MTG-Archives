@@ -42,3 +42,7 @@ Ask to add or remove tags, assign or clear a bracket, or organize several decks 
 Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, bulk cleanup, pricing-alert and delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
 
 The standard database migration expands the existing grant scope constraint. The server URL, OAuth client ID and installation settings carry forward.
+
+## Organize Deck Library folders
+
+Ask ChatGPT to create, rename or move one of your folders, file a deck, or delete a folder. It previews the change before asking for confirmation. Deleting a folder moves its direct decks and child folders to its parent, or to the library root. For five minutes you can undo your latest eligible folder move or deletion from ChatGPT or the Deck Library. A changed or expired selection requires a fresh review.

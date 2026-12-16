@@ -15,7 +15,7 @@ export class FolderUndoError extends Error {
 }
 const stale = "A folder, deck or destination changed. Refresh the library before trying again.";
 
-async function checkDestination(tx: Tx, ownerId: string, id: string, name: string, parentId: string | null, leaving: Set<string> = new Set()) {
+export async function checkFolderDestination(tx: Tx, ownerId: string, id: string, name: string, parentId: string | null, leaving: Set<string> = new Set()) {
   const folders = await tx.deckFolder.findMany({ where: { ownerUserId: ownerId }, select: { id: true, name: true, parentId: true } });
   if (parentId && !folders.some(folder => folder.id === parentId)) throw new FolderUndoError("Choose a folder owned by the deck owner.");
   if (!canMoveFolder(id, parentId, folders)) throw new FolderUndoError("A folder cannot be moved under itself or one of its descendants.");
@@ -41,7 +41,7 @@ export async function changeDeckFolder(tx: Tx, actorId: string, ownerId: string,
   let decks: { id: string; updatedAt: Date }[] = [];
   if (change.type === "move") {
     if (change.parentId === folder.parentId) return;
-    await checkDestination(tx, ownerId, folderId, folder.name, change.parentId);
+    await checkFolderDestination(tx, ownerId, folderId, folder.name, change.parentId);
     after = await tx.deckFolder.update({ where: { id: folderId }, data: { parentId: change.parentId } });
   } else {
     const childRows = await tx.deckFolder.findMany({ where: { parentId: folderId }, select: { id: true, ownerUserId: true, name: true } });
@@ -88,7 +88,7 @@ export async function restoreDeckFolder(tx: Tx, actorId: string, admin: boolean,
     AND token=${token} AND "ownerId"=${owner.ownerId} AND "expiresAt">clock_timestamp() FOR UPDATE`;
   if (!receipt) throw new FolderUndoError("This folder undo is no longer available.", "unavailable");
   const { ownerId, folder, expectedFolder } = receipt;
-  await checkDestination(tx, ownerId, folder.id, folder.name, folder.parentId, new Set(receipt.children.map(child => child.id)));
+  await checkFolderDestination(tx, ownerId, folder.id, folder.name, folder.parentId, new Set(receipt.children.map(child => child.id)));
   if (expectedFolder) {
     const result = await tx.deckFolder.updateMany({ where: { id: folder.id, ownerUserId: ownerId,
       name: expectedFolder.name, parentId: expectedFolder.parentId, updatedAt: new Date(expectedFolder.updatedAt) }, data: { parentId: folder.parentId } });
