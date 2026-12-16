@@ -13,7 +13,7 @@ import {
   type PullBrowse,
 } from "./pull-scope";
 import { chooseBulkSections, type SectionDemand } from "./bulk-section-plan";
-import { storageSectionKey } from "./storage-layout";
+import { comparePullLocation, comparePullSection, pullSectionRanks, storageSectionKey } from "./storage-layout";
 import { bulkDestinations } from "./bulk-locations";
 import { bulkBoxNumbers, compareBulkBoxNumbers } from "./bulk-box-order";
 import { buildLocationPathMap } from "./inventory-locations";
@@ -81,6 +81,7 @@ export async function bulkStock(
     tx.inventoryLocation.findMany({ where: { ownerPlayerId: owner.playerId, ...ordinaryStockLocation } }),
   ]);
   const boxNumbers = bulkBoxNumbers(locations);
+  const sectionRank = pullSectionRanks(locations);
   const paths = buildLocationPathMap(locations),
     byId = new Map(locations.map((row) => [row.id, row]));
   // Hash geometry once per location, rather than serializing a potentially
@@ -292,6 +293,7 @@ export async function bulkStock(
         language: row.language,
         location: paths.get(row.locationId ?? "") ?? "Unassigned",
         section: row.locationSection,
+        sectionRank: sectionRank(row.locationId, row.locationSection),
         imageUri: row.card.imageUri,
         owned: group.loose,
         deckCopies: group.deck,
@@ -303,14 +305,14 @@ export async function bulkStock(
   }
   const comparePullSections = (a: BulkItem, b: BulkItem) => {
     const left = sectionId(a.locationId, a.section), right = sectionId(b.locationId, b.section);
-    return (sectionTotals.get(right) ?? 0) - (sectionTotals.get(left) ?? 0) || compareSections(left, right);
+    return (sectionTotals.get(right) ?? 0) - (sectionTotals.get(left) ?? 0);
   };
   items.sort(
     (a, b) =>
       (clustered ? comparePullSections(a, b) : 0) ||
       compareBulkBoxNumbers(boxNumbers.get(b.locationId ?? ""), boxNumbers.get(a.locationId ?? "")) ||
-      a.location.localeCompare(b.location) ||
-      (a.section ?? "").localeCompare(b.section ?? "") ||
+      comparePullLocation(a, b) ||
+      comparePullSection(a, b) ||
       a.name.localeCompare(b.name) ||
       a.id.localeCompare(b.id),
   );
@@ -501,22 +503,23 @@ export async function readBulkPlan(
             ),
         )
         .sort((a, b) => {
-          if (browse.sort === "location" && "sectionPlan" in data && data.sectionPlan) {
-            const order = data.comparePullSections(a, b);
-            if (order) return browse.desc ? order : -order;
+          const direction = browse.desc ? -1 : 1;
+          if (browse.sort === "location") {
+            const byTotal = "sectionPlan" in data && data.sectionPlan ? data.comparePullSections(a, b) : 0;
+            if (byTotal) return -direction * byTotal;
+            const byBox = "boxNumbers" in data
+              ? compareBulkBoxNumbers(data.boxNumbers.get(a.locationId ?? ""), data.boxNumbers.get(b.locationId ?? ""))
+              : 0;
+            // Changing box direction still walks forward through each box's layout.
+            const byLocation = direction * (byBox || comparePullLocation(a, b));
+            if (byLocation) return byLocation;
+            const bySection = comparePullSection(a, b);
+            if (bySection) return bySection;
           }
-          const order =
-            browse.sort === "quantity"
-              ? a.quantity - b.quantity
-              : browse.sort === "name"
-                ? a.name.localeCompare(b.name, undefined, { numeric: true })
-                : ("boxNumbers" in data ? compareBulkBoxNumbers(data.boxNumbers.get(a.locationId ?? ""), data.boxNumbers.get(b.locationId ?? "")) : 0) ||
-                  `${a.location} ${a.section ?? ""} ${a.name}`.localeCompare(
-                    `${b.location} ${b.section ?? ""} ${b.name}`,
-                    undefined,
-                    { numeric: true },
-                  );
-          return (browse.desc ? -order : order) || a.id.localeCompare(b.id);
+          const order = browse.sort === "quantity"
+            ? a.quantity - b.quantity
+            : a.name.localeCompare(b.name, undefined, { numeric: true });
+          return direction * order || a.id.localeCompare(b.id);
         })
     : data.items;
   return {

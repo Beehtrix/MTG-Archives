@@ -1,3 +1,7 @@
+## Current - Physical section order for pull lists, December 16, 2026
+
+The sole laptop worker owns `fix/pull-storage-order` from `d91dd471` for [#1176](https://github.com/sefaction/MTG-Archives/issues/1176). Card Hunt and Bulk Cleanup use location-specific layout positions on site and in the shared planners. Clustered cleanup retains its pull-count priority. Local comparison tests and the hosted desktop and phone database fixture qualify ordering, including unconfigured section names. Exact-head results and review status are recorded in the PR. No shared local runtime is held.
+
 ## Current - Saved Set Completion wishes, December 16, 2026
 
 Brian chose to keep wishes and their preferences when a matching copy is owned and show them again when the last match leaves. Branch `fix/active-set-wishes` from `d91dd471` covers owner and public Wishlist reads, ChatGPT, card detail and grouped/variant overlap in #1175. The related directory improvement is in #1327. The PR records database and layout verification on synthetic data.

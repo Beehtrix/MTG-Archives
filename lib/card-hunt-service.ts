@@ -1,3 +1,4 @@
+import { pullSectionRanks } from "./storage-layout";
 import { ordinaryTradeStock, ordinaryStockLocation } from "./trade-inventory";
 import { cardOrFaceNameWhere } from "./card-face-name";
 import { Prisma, TradeStatus, type PrismaClient } from "@prisma/client";
@@ -389,6 +390,7 @@ export async function buildCardHunt(
   });
   const locationParents = new Map(ownedLocations.map((row) => [row.id, row]));
   const paths = buildLocationPathMap(ownedLocations);
+  const sectionRank = pullSectionRanks(ownedLocations);
   const result = (stock: HuntStock[]) => {
     try {
       return {
@@ -558,6 +560,7 @@ export async function buildCardHunt(
           id: item.location.id,
           name: paths.get(item.location.id) ?? item.location.name,
           section: item.locationSection,
+          sectionRank: sectionRank(item.locationId, item.locationSection),
           ownerId: item.location.ownerPlayerId,
           active: item.location.active,
           isDeck: isSystemDeckLocation(item.location),

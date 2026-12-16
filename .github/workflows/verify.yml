@@ -227,6 +227,7 @@ jobs:
           PRICING_ARCHIVE_MAINTENANCE_ENABLED: "0"
           PRICING_RAW_ARCHIVE_RETENTION_ENABLED: "0"
           MTG_MEMBER_CONNECTOR_UI: "1"
+          MTG_PULL_ORDER_UI: "1"
           MTG_TRADE_WISHLIST_UI: "1"
           SCAN_CONNECTOR_ENABLED: "1"
           APP_BASE_URL: http://127.0.0.1:13665
@@ -236,7 +237,7 @@ jobs:
           psql 'postgresql://ci:ci@127.0.0.1:5432/postgres' --set ON_ERROR_STOP=1 --command 'CREATE DATABASE pricing_legacy_ui'
           npx tsx scripts/pricing-worker.ts --once
           npx playwright install chromium
-          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts tests/ui/legacy-price-interruption.spec.ts
+          npx playwright test tests/ui/member-connector.spec.ts tests/ui/trade-wishlist-ownership.spec.ts tests/ui/legacy-price-interruption.spec.ts tests/ui/pull-storage-order.spec.ts
 
   core:
     name: Core verification

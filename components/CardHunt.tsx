@@ -870,6 +870,7 @@ export function CardHunt({
                 locationId: box.id,
                 location: box.name,
                 section: pick.section,
+                sectionRank: pick.sectionRank,
                 destination: pick.sourceLabel,
                 pulled: pick.pulledQuantity ?? 0,
                 card: pullCardRow({

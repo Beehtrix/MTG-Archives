@@ -15,6 +15,7 @@ import {
   filterSelectClass,
   cn,
 } from "./filterStyles";
+import { comparePullLocation, comparePullSection } from "@/lib/storage-layout";
 import { markedPullSelection } from "@/lib/pull-selection";
 import type { PullScope, PullBrowse } from "@/lib/pull-scope";
 export type PullRow = {
@@ -29,6 +30,7 @@ export type PullRow = {
   locationId: string;
   location: string;
   section: string | null;
+  sectionRank?: number;
   destination?: string;
   pulled: number;
   owned?: number;
@@ -155,11 +157,8 @@ export function PullWorkspace({
                   ? a.quantity - b.quantity
                   : sort === "name"
                     ? a.name.localeCompare(b.name, undefined, { numeric: true })
-                    : `${a.location} ${a.section ?? ""} ${a.name}`.localeCompare(
-                        `${b.location} ${b.section ?? ""} ${b.name}`,
-                        undefined,
-                        { numeric: true },
-                      );
+                    : comparePullLocation(a, b) || comparePullSection(a, b) ||
+                      a.name.localeCompare(b.name, undefined, { numeric: true });
               return (desc ? -value : value) || a.id.localeCompare(b.id);
             }),
     [rows, box, query, sort, desc, server],
