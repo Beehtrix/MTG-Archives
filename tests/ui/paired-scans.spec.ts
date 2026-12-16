@@ -273,16 +273,17 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
 }) => {
   test.setTimeout(90000);
   await page.goto(`/imports/scan?batch=${fixture.tokenBatch}`);
-  await search(page, "Token face 1", "Goblin", fixture.goblin + ":0");
-  await search(page, "Token face 2", "Treasure", fixture.treasure + ":0");
-  await page
+  const card = page.locator("#paired-card-0");
+  await search(card, "Token face 1", "Goblin", fixture.goblin + ":0");
+  await search(card, "Token face 2", "Treasure", fixture.treasure + ":0");
+  await card
     .getByRole("combobox", { name: "Condition", exact: true })
     .selectOption("LP");
   await page.reload();
   await expect(
-    page.getByRole("combobox", { name: "Condition", exact: true }),
+    card.getByRole("combobox", { name: "Condition", exact: true }),
   ).toHaveValue("LP");
-  const sizes = await page
+  const sizes = await card
     .getByRole("region", { name: "Review both sides", exact: true })
     .locator("img")
     .evaluateAll((images) =>
@@ -290,12 +291,13 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
     );
   expect(sizes).toHaveLength(4);
   expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThan(2);
-  await page.getByRole("slider", { name: "Paired image size" }).fill("340");
+  await (await openScanTools(page, "Review")).getByRole("slider", { name: "Paired image size" }).fill("340");
   await page.reload();
   await expect(
-    page.getByRole("slider", { name: "Paired image size" }),
+    (await openScanTools(page, "Review")).getByRole("slider", { name: "Paired image size" }),
   ).toHaveValue("340");
-  await page.getByRole("checkbox", { name: /I checked both images/ }).check();
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  await card.getByRole("checkbox", { name: /I checked both images/ }).check();
   let lost = false;
   await page.route(
     `**/api/acquisition/${fixture.tokenBatch}/paired`,
@@ -312,14 +314,14 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
       } else await route.continue();
     },
   );
-  await page
+  await card
     .getByRole("button", { name: "Confirm and next", exact: true })
     .click();
   await expect(
     page.getByRole("button", { name: "Retry saved request", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("spinbutton", { name: "Item number", exact: true }),
+    (await openScanTools(page, "Review")).getByRole("spinbutton", { name: "Item number", exact: true }),
   ).toHaveValue("1");
   await page.reload();
   await page
@@ -329,7 +331,7 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
     page.getByRole("button", { name: "Retry saved request", exact: true }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("spinbutton", { name: "Item number", exact: true }),
+    (await openScanTools(page, "Review")).getByRole("spinbutton", { name: "Item number", exact: true }),
   ).toHaveValue("2");
   await (await openScanTools(page, "Inventory"))
     .getByRole("button", { name: "Add 1 confirmed to Inventory", exact: true })
@@ -347,8 +349,9 @@ test("token review preserves drafts and retries the same lost-ACK confirmation b
     page.getByText("Added 1 copy to Inventory.", { exact: false }),
   ).toBeVisible();
   await page.reload();
+  await page.getByRole("button", { name: "1 added", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Saved to Inventory", exact: true }),
+    card.getByRole("heading", { name: "Saved to Inventory", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: "test-results/paired-token-desktop.png",
@@ -419,7 +422,7 @@ test("pair repair is explicit and never consumes a third image", async ({
   const original = (
     await (await page.request.get(endpoint)).json()
   ).item.photos.map((p: { id: string }) => p.id);
-  await page
+  await page.locator("#paired-card-0")
     .getByRole("button", { name: "Unpair these images", exact: true })
     .click();
   await expect
@@ -466,6 +469,8 @@ test("profiles are visible at setup and private paired sources reject foreign us
   baseURL,
 }) => {
   await page.goto("/imports/scan?input=scanner");
+  await openScanTools(page, "Scan settings");
+  await page.getByRole("checkbox", { name: "Scan from a connected scanner" }).check();
   await page
     .getByRole("combobox", { name: "Scan profile", exact: true })
     .selectOption("ART");

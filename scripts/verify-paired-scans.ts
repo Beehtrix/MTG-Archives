@@ -980,6 +980,7 @@ async function main() {
     }
 
     if (seed) {
+      if (browserSeed) await db.user.update({ where: { id: tag }, data: { bulkCleanupEnabled: true } });
       // Separate untouched human sample; database checks above never mutate it.
       const singleToken = await batch("TOKEN", ["FRONT", "BACK"], undefined, ["Goblin", "Magic Arena PLAY FREE"]);
       await syntheticTokenReadings(singleToken, "FRONT");

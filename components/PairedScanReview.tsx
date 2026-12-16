@@ -360,7 +360,11 @@ export function PairedScanReview({
     { key: "capture", state: settled ? "done" : "blocked", label: "Finish and settle capture",
       fix: settled ? undefined : { label: "Open capture", onClick: () => setTools("Capture") } },
     { key: "confirmed", state: state.confirmed ? "done" : "blocked", label: "Confirm a paired item",
-      fix: state.confirmed ? undefined : { label: "Open review", onClick: () => { showFilter("pending"); setTools("Review"); } } },
+      fix: state.confirmed ? undefined : { label: "Open review", onClick: () => {
+        setFilter("pending");
+        if (state.firstPage.pending >= 0) setPage(state.firstPage.pending);
+        setTools("Review");
+      } } },
     { key: "drafts", state: storageReady ? "done" : "blocked", label: "Make saved drafts available",
       detail: storageReady ? undefined : "Allow browser storage for this site, then reload to check saved drafts." },
     { key: "request", state: pending ? "blocked" : busy ? "waiting" : "done", label: "Finish the current request",
@@ -675,7 +679,7 @@ export function PairedScanReview({
             checked reviews; add confirmed items to Inventory when ready.
           </p>
         </ScanGroup>
-        <ScanGroup label="Send to bulk">
+        {bulkCleanupEnabled && <ScanGroup label="Send to bulk">
           <BulkCleanup
             onPlan={setExcessPlan}
             actorId={userId}
@@ -696,7 +700,7 @@ export function PairedScanReview({
               }
             }}
           />
-        </ScanGroup>
+        </ScanGroup>}
         <ScanGroup label="Pairing">
           <section className={panel} id="scan-pair-repair" tabIndex={-1}>
             <h3 className="font-semibold">Repair pairing</h3>
