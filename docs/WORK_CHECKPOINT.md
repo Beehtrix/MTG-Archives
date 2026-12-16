@@ -1,3 +1,7 @@
+## Current - ChatGPT notification delivery preferences, December 16, 2026
+
+The sole laptop worker owns `feature/member-notification-preferences` from `d91dd471` for [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Members can read and edit selected notification categories for their existing channels. The site and connector share the preference store. The PR records exact-head CI and the two-member PostgreSQL evidence. No local runtime is reserved.
+
 ## Current - Grouped Set Completion and legacy finishes, December 16, 2026
 
 The sole laptop worker owns `fix/collector-grouped-finish` from `d91dd471` for [#1173](https://github.com/sefaction/MTG-Archives/issues/1173). An eligible owned English printing counts toward grouped Set Completion even when its recorded finish falls outside the catalog. Only a catalog-matching finish counts toward exact variants. The PR records local tests and the isolated database fixture for the missing-only view and Wishlist actions. No local runtime reservation is held.

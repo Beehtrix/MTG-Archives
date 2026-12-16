@@ -15,6 +15,7 @@ Open **Settings → Connections** on the archive to find the server URL and clie
 | “Give this copy to Alex.” | Show eligible stock and recipients, record a handoff and look up its history. |
 | “Which guest requests are waiting? Can I pull the cards for the oldest one?” | List requests sent to your collection, compare requested quantities with current public stock, and plan a Card Hunt from the request ID. Update its status when you are ready. |
 | “Add these copies to my box.” | Create storage, add copies, move stock between locations or sections, or delete a selected stack. |
+| Which notifications go to email? | Read and edit personal trade and Wishlist digest preferences for in-app, email and webhook delivery. Guest card-request email has its own switch. |
 | “How did our league score? Which rows failed in my import?” | Read games, standings, import status and row messages, check notifications and update workflow defaults. |
 | “Mark my current inbox read.” | Read the unread count with `list_notifications`, then pass its `before` cutoff to `mark_inbox_read`. Later arrivals stay unread. |
 
@@ -49,6 +50,6 @@ Ask to add or remove tags, assign or clear a bracket, or organize several decks 
 
 ## Workflows still on the site
 
-Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, physical bulk cleanup actions, pricing-alert and delivery settings, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
+Use the site for file uploads, physical scanner controls, advanced deck editing and playtesting, whole-deck trade proposals and receipt settings, league setup and score entry, physical bulk cleanup actions, pricing alerts, delivery destinations and test sends, passwords and account security. Member operations do not confer administration privileges. The existing scan-review tools and their separate permissions are described in the [scan review guide](CHATGPT_BATCH_REVIEW.md).
 
 The standard database migration expands the existing grant scope constraint. The server URL, OAuth client ID and installation settings carry forward.

@@ -244,6 +244,31 @@ export async function verifyMemberConnector(db: PrismaClient) {
       "list_open_batches",
     ])
       assert.ok(discovery.tools.some((tool) => tool.name === required));
+    const deliveryDefaults = {
+      inApp: { trades: true, wishlistDigest: true },
+      email: { trades: false, wishlistDigest: false, cardRequests: false },
+      webhook: { trades: false, wishlistDigest: false },
+    };
+    const deliveryRead = "get_notification_delivery_preferences", deliveryWrite = "set_notification_delivery_preferences";
+    assert.deepEqual(await reader.call(deliveryRead), deliveryDefaults);
+    await assert.rejects(old.call(deliveryRead), /authorized/);
+    await assert.rejects(reader.call(deliveryWrite, { channel: "inApp", trades: false }), /authorized/);
+    await assert.rejects(owner.call(deliveryWrite, { channel: "inApp", cardRequests: true }), /email/);
+    await assert.rejects(owner.call(deliveryWrite, { channel: "email" }), /at least one/);
+    await owner.call(deliveryWrite, { channel: "email", trades: true });
+    assert.equal(await db.notificationPreference.count({ where: { userId: ids[0], category: "card_requests" } }), 0);
+    await owner.call(deliveryWrite, { channel: "email", cardRequests: false });
+    assert.equal(await db.notificationPreference.count({ where: { userId: ids[0], category: "card_requests", emailEnabled: false } }), 1);
+    await owner.call(deliveryWrite, { channel: "webhook", wishlistDigest: true });
+    for (let attempt = 0; attempt < 2; attempt++) await owner.call(deliveryWrite, { channel: "inApp", trades: false });
+    assert.deepEqual(await reader.call(deliveryRead), {
+      inApp: { trades: false, wishlistDigest: true },
+      email: { trades: true, wishlistDigest: false, cardRequests: false },
+      webhook: { trades: false, wishlistDigest: true },
+    });
+    assert.deepEqual(await other.call(deliveryRead), deliveryDefaults);
+    assert.equal(await db.inventoryAuditLog.count({ where: { changedByUserId: ids[0], changeType: "account_notifications_updated" } }), 1);
+    await db.notificationPreference.deleteMany({ where: { userId: ids[0] } });
     assert.equal(reader.scopes, "archive:read");
     await assert.rejects(old.call("search_inventory"), /authorized/);
     await assert.rejects(reader.call("list_open_batches"), /authorized/);
