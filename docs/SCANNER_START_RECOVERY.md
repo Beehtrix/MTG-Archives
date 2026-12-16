@@ -92,3 +92,14 @@ already open after retirement. Its trace/video/screenshot are retained privately
 only the fixture assertion changed before the successful rerun. No product
 failure or extra timeout is inferred from that attempt. Typecheck and focused
 fixture lint pass. Exact image/source and final CI remain in WORK_CHECKPOINT.
+
+## When the helper loses authorization after feeding
+
+Open the affected batch in Capture, Scan batches, or Trash. Choose **Recover interrupted scans** to see the image numbers already received. Stop the original helper and verify the transport is clear.
+
+1. With the saved images still on the original computer, install Windows helper 0.5.1 or later. Keep the original connection files and scan folders. Pair a new connection to the same site and account.
+2. Choose the new connection in the batch and select **Approve saved-image upload**. Start that connection. The helper matches the local execution journal to the original site and batch, checks archived receipts and uploads missing images. Recovery leaves the feeder stopped. Older journals need their original connection descriptor to verify the site.
+3. If the remaining originals are unavailable, expand **Close this run if the remaining images cannot be recovered**. Enter the expected image total when known. The saved receipt lists received and missing image numbers and flags an unknown final count. Compare the received images to the physical cards and rescan just the missing cards in a new batch. For duplex scans each number represents a face.
+4. If you observed that no cards fed and confirmed the spool is empty, use **Close segment with no feed**. The site checks for capture evidence before closing it.
+
+Ordinary offline helpers can reconnect with their existing pairing. The site update applies the recovery database migration through the normal startup workflow. This feature requires no additional environment or Compose settings.

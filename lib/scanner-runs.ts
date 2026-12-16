@@ -1,3 +1,4 @@
+import { pendingRecoveryRun, transferGrant } from "./scanner-transfer-recovery";
 import { scannerPairingLost } from "./scanner-credential-loss";
 import { storageSectionKey } from "./storage-layout";
 import {finishPairedScannerRun} from "./paired-scanner-finish";
@@ -64,11 +65,19 @@ function scannerCaptureInput(input: z.infer<typeof scannerBatchSchema>, ownerPla
     run: { providerId: SCANNER_CAPTURE_PROVIDER, runId: input.requestKey,
       enforcement: "LOGICAL_ALLOCATION", controls: ["STOP"] } };
 }
-async function agentRun(tx: Tx, authorization: string | null, input: { runId: string; epoch: string }, epoch: string) {
+async function agentRun(tx: Tx, authorization: string | null, input: { runId: string; epoch: string; executionId?: string }, epoch: string, recoveryAction?: "upload" | "finish") {
   const auth = await authenticateScanner(tx, authorization, new Date());
   const run = await tx.scannerRun.findUnique({ where: { id: input.runId }, include });
-  if (!run || run.agentId !== auth.agent.id || run.epoch !== input.epoch || input.epoch !== epoch ||
+  if (!run || run.epoch !== input.epoch || input.epoch !== epoch ||
     run.acquisitionRun.session.createdByUserId !== auth.actor.userId) throw denied();
+  if (run.agentId !== auth.agent.id || run.stopRequestedAt) {
+    const grant = await transferGrant(tx, run.id);
+    if (run.agentId !== auth.agent.id) {
+      if (!recoveryAction || !grant || grant.receipt || grant.replacementId !== auth.agent.id ||
+          grant.epoch !== epoch || grant.executionId !== input.executionId ||
+          (run.status !== "STARTED" && !(recoveryAction === "finish" && run.outcome && ["DRAINED", "ERROR"].includes(run.status)))) throw denied();
+    } else if (grant) throw denied();
+  }
   // Repeat current owner/role checks, never trust the enrollment snapshot alone.
   await readAcquisitionRow(tx, auth.actor, run.acquisitionRun.sessionId, {});
   return { ...auth, run };
@@ -163,6 +172,17 @@ export async function pollScannerRun(db: PrismaClient, authorization: string | n
     const { agent } = await authenticateScanner(tx, authorization, new Date());
     const run = await tx.scannerRun.findFirst({ where: { agentId: agent.id, status: { in: ["QUEUED", "STARTED", "ERROR"] },
       reconciliation: { equals: Prisma.DbNull }, NOT: cancelledSettledScannerTransfer }, include, orderBy: { createdAt: "asc" } });
+    const recoveryId = !run ? await pendingRecoveryRun(tx, agent.id, epoch) : null;
+    if (recoveryId) {
+      const saved = await tx.scannerRun.findUniqueOrThrow({ where: { id: recoveryId }, include });
+      if (saved.acquisitionRun.session.createdByUserId !== agent.userId) throw denied();
+      const photos = await tx.acquisitionPhoto.findMany({ where: { runId: saved.acquisitionRunId, ready: true, purgedAt: null,
+        sourceMetadata: { path: ["runId"], equals: saved.id } }, select: { id: true, uploadKey: true, digest: true, sourceMetadata: true } });
+      return { version: 1, agentId: agent.id, epoch, helperIdentityReporting: true, run: null,
+        recovery: { originalAgentId: saved.agentId, instruction: command(saved), received: photos.map(p => ({
+          artifactId: p.uploadKey, photoId: p.id, digest: p.digest, sequence: (p.sourceMetadata as Prisma.JsonObject).sequence,
+        })) } };
+    }
     return { version: 1, agentId: agent.id, epoch, helperIdentityReporting: true, run: run ? command(run) : null };
   });
 }
@@ -243,7 +263,7 @@ export async function receiveScannerImage(db: PrismaClient, authorization: strin
   await authorizeScannerTransfer(db, authorization, input, epoch);
   const metadata = await inspectAcquisitionPhoto(bytes, mediaType);
   const assigned = await scannerTransaction(db, async tx => {
-    const auth = await agentRun(tx, authorization, input, epoch), { run } = auth;
+    const auth = await agentRun(tx, authorization, input, epoch, "upload"), { run } = auth;
     await tx.$queryRaw`SELECT id FROM "ScannerRun" WHERE id = ${run.id} FOR UPDATE`;
     if (run.executionId !== input.executionId || !["STARTED", "DRAINED", "ERROR"].includes(run.status)) throw denied();
     // Transfer admission only needs the locked session's current destination.
@@ -303,7 +323,7 @@ export async function receiveScannerImage(db: PrismaClient, authorization: strin
 export async function authorizeScannerTransfer(db: PrismaClient, authorization: string | null, value: unknown, epoch: string) {
   const input = scannerTransferSchema.parse(value);
   return scannerTransaction(db, async tx => {
-    const { run } = await agentRun(tx, authorization, input, epoch);
+    const { run } = await agentRun(tx, authorization, input, epoch, "upload");
     if (run.executionId !== input.executionId || !["STARTED", "DRAINED", "ERROR"].includes(run.status)) throw denied();
     return { runId: run.id };
   });
@@ -311,11 +331,13 @@ export async function authorizeScannerTransfer(db: PrismaClient, authorization: 
 export async function finishScannerRun(db: PrismaClient, authorization: string | null, value: unknown, epoch: string) {
   const input = scannerRunFinishSchema.parse(value);
   return scannerTransaction(db, async tx => {
-    const { run, actor } = await agentRun(tx, authorization, input, epoch);
+    const { run, actor, agent: reportingAgent } = await agentRun(tx, authorization, input, epoch, "finish");
     const series = run.seriesRootId ? await lockScannerSeries(tx, run.seriesRootId, actor.userId) : null;
     await tx.$queryRaw`SELECT id FROM "ScannerRun" WHERE id = ${run.id} FOR UPDATE`;
     if (run.executionId !== input.executionId || !["STARTED", "DRAINED", "ERROR"].includes(run.status)) throw denied();
     if (run.outcome && scannerCanonical(run.outcome) !== scannerCanonical(input.outcome)) throw denied();
+    if (reportingAgent.id !== run.agentId && run.outcome)
+      return { version: 1, runId: run.id, status: run.status, physicalCount: run.reconciliation ? "RECORDED" : "UNCONFIRMED", replay: true };
     const photos = await tx.acquisitionPhoto.findMany({ where: { runId: run.acquisitionRunId,
       ...(run.counted ? { sourceMetadata: { path: ["runId"], equals: run.id } } : {}) }, include: { slot: true } });
     if (isPairedProfile(run.acquisitionRun.session.scanProfile)) return finishPairedScannerRun(tx,run,photos,input.outcome,actor.userId);
@@ -368,7 +390,7 @@ export async function finishScannerRun(db: PrismaClient, authorization: string |
     if (latest.id === run.id && !run.outcome && row.phase !== "COMPLETE") await tx.acquisitionSession.update({ where: { id: row.id }, data: {
       phase: row.cancelledAt ? "CANCELLED" : status === "ERROR" ? "STOPPING" : run.counted && !run.stopRequestedAt &&
         (row.target === null || run.sequenceOffset + input.outcome.imageCount < row.target) ? "PAUSED" : "COMPLETE",
-      ...(row.cancelledAt ? {scannerReserved: 0} : {}), revision: { increment: 1 } } });
+      ...(row.cancelledAt || reportingAgent.id !== run.agentId ? {scannerReserved: 0} : {}), revision: { increment: 1 } } });
     // One initial Start authorizes the logical batch. A clean internal boundary
     // changes only the bounded feed command, never destination or physical IDs.
     // Empty hopper, Stop, errors, stale sources and capacity changes cannot auto-feed.
@@ -422,7 +444,7 @@ export async function getScannerBatch(db: PrismaClient, userId: string, runId: s
     await readAcquisitionRow(tx, { userId, adminMode: false }, run.acquisitionRun.sessionId, {});
     const series = run.seriesRootId ? await lockScannerSeries(tx, run.seriesRootId, userId) : null;
     const policy = run.acquisitionRun.session.policy as unknown as TargetPolicy;
-    const pairingLost = run.status === "STARTED" && await scannerPairingLost(tx, userId, run.agentId);
+    const pairingLost = (run.status === "STARTED" || ["ERROR","DRAINED"].includes(run.status) && !run.reconciliation && !!await transferGrant(tx, run.id)) && await scannerPairingLost(tx, userId, run.agentId);
     return { ...command(run), pairingLost, agentId: run.agentId, device: run.device, outcome: run.outcome, reconciliation: run.reconciliation,
       batchLimit: run.counted && policy.kind === "MANUAL" ? policy.quantity : null,
       series: series ? { rootRunId: series.root.id, ordinal: run.seriesOrdinal, stopped: !!series.root.seriesStoppedAt,
@@ -629,7 +651,7 @@ export async function endScannerBatch(db: PrismaClient, userId: string, runId: s
     if (!prior || !prior.counted || prior.acquisitionRun.session.createdByUserId !== userId) throw denied();
     const state = await getStartState(tx, { userId, adminMode: false }, prior.acquisitionRun.sessionId);
     const latest = await tx.scannerRun.findFirstOrThrow({ where: { acquisitionRunId: prior.acquisitionRunId }, orderBy: { segment: "desc" } });
-    if (latest.id !== prior.id || !prior.reconciliation || !["DRAINED", "ERROR"].includes(prior.status) ||
+    if (latest.id !== prior.id || !prior.reconciliation || !prior.outcome || !["DRAINED", "ERROR"].includes(prior.status) ||
       !["PAUSED", "STOPPING", "COMPLETE"].includes(state.session.phase)) throw denied();
     const captured = prior.sequenceOffset + Number((prior.outcome as Prisma.JsonObject).imageCount);
     await tx.acquisitionSession.update({ where: { id: state.session.id }, data: { phase: "COMPLETE", scannerReserved: captured,

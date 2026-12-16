@@ -1,6 +1,6 @@
 ## Current - Scanner credential loss after START, December 16, 2026
 
-Branch `fix/scanner-credential-recovery` from `d91dd471` covers the owner-observed no-feed part of #1148. The original pairing must be permanently invalid for a STARTED segment. Existing marker, zero-evidence and stopped/empty-spool controls still apply. The PR records simulated PostgreSQL and desktop/phone evidence. Recovery of already-fed cards and pending originals remains on #1148.
+[PR #1342](https://github.com/sefaction/MTG-Archives/pull/1342) on `fix/scanner-credential-recovery` from `d91dd471` covers #1148. An owner can approve a replacement connection on the original computer to finish transferring saved images, close an interrupted run with a durable missing-image receipt, or confirm an observed empty feed. Exact revision, database, browser and Windows fixture evidence are tracked on the PR. Local Docker is offline. Review is the next handoff. Brian requested pausing the issue queue after this issue reaches review.
 
 ## Current - ChatGPT archive queries, December 15, 2026
 

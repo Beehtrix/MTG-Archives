@@ -1,4 +1,6 @@
 "use client";
+import { ScannerRecoveryPanel } from "./ScannerRecoveryPanel";
+import type { RecoveryReceipt } from "@/lib/scanner-transfer-recovery";
 import { ScannerNoFeedForm } from "./ScannerNoFeedForm";
 import { useCallback, useEffect, useState, useRef } from "react";
 import {createVisiblePoller} from "@/lib/visible-poller";
@@ -137,6 +139,7 @@ export function ScannerRunControls({ runId, savedImages, refresh }: { runId: str
   }
   const paused = run?.counted && run.phase === "PAUSED";
   const noFeed = (run?.reconciliation as { mode?: string } | null)?.mode === "OPERATOR_OBSERVED_NO_FEED";
+  const interrupted = (run?.reconciliation as { mode?: string } | null)?.mode === "OWNER_CLOSED_INTERRUPTED";
   const cancelled = (run?.reconciliation as { mode?: string } | null)?.mode === "CANCELLED_WITHOUT_START";
   return <section className={panel+" min-w-0 space-y-3"} aria-label="Scanner batch">
     <h3 className="font-semibold">Scanner batch</h3>
@@ -149,7 +152,8 @@ export function ScannerRunControls({ runId, savedImages, refresh }: { runId: str
       run?.status === "DRAINED" ? run.series?.stopped ? "Scanner series ended. Saved cards remain available for review." : paused ? run.remainingTarget === null ? "Hopper emptied. Refill to continue this batch." : "Hopper emptied early. "+run.remainingTarget+(run.remainingTarget === 1 ? " card remains" : " cards remain")+" in this batch." : run.counted ? (run.remainingTarget === null || run.remainingTarget > 0 ? "Batch ended with saved cards. " : "Selected count reached. ")+(run.series ? "Choose the next section before feeding more." : run.batchLimit !== null ? "Use New scanner batch for another fixed-count scan." : "Use New scanner batch for another scan.") : "Scanner run ended." : run?.status === "CANCELLED_BEFORE_START" && cancelled ? "Waiting scan cancelled. The helper was not authorized to feed cards." : run ? "Scanner run needs reconciliation; originals remain saved." : "Loading scanner status."}
       {" "}{savedImages} {savedImages === 1 ? "image" : "images"} saved.</p>
     <p className="text-sm">Clean runs count one saved card front per card automatically. Saved images and reviews stay in this batch; interrupted runs need recovery.</p>
-    {run && (run.status === "RECONCILIATION" || run.pairingLost) && <ScannerNoFeedForm key={run.runId} runId={run.runId} onSettled={async () => {
+    {run && (run.pairingLost || interrupted) && <ScannerRecoveryPanel key={"recovery-"+run.runId} runId={run.runId} saved={interrupted ? run.reconciliation as unknown as RecoveryReceipt : undefined} />}
+    {run && (run.status === "RECONCILIATION" || run.status === "STARTED" && run.pairingLost) && <ScannerNoFeedForm key={run.runId} runId={run.runId} onSettled={async () => {
       setRun(await call<Run>("/api/scanners/runs?run=" + run.runId)); await refresh();
     }} />}
     {run && ["QUEUED","STARTED"].includes(run.status) && <button className={button} disabled={busy || run.stopRequested}
@@ -167,7 +171,7 @@ export function ScannerRunControls({ runId, savedImages, refresh }: { runId: str
         feederEmpty: !run.counted || remainingCards === 0,transportEmpty:true,eachImageIsOneCardFront:true,noJamOrDouble:true,
         ...(run.counted ? { remainingCards, remainingWhollyInHopper: true } : {})})}>Confirm physical count</button>
     </fieldset>}
-    {run?.reconciliation && !noFeed && (cancelled ? <p>No physical count is needed. Your loaded cards were not scanned by this segment.</p> :
+    {run?.reconciliation && !noFeed && !interrupted && (cancelled ? <p>No physical count is needed. Your loaded cards were not scanned by this segment.</p> :
       <p>{(run.reconciliation as { mode?: string }).mode === "SCANNER_IMAGE_COUNT" ? "Image count recorded automatically." : "Physical count confirmed."} Review the matches below, then add selected cards to Inventory.</p>)}
     {paused && run?.reconciliation && <fieldset className="space-y-3">
       <legend className="font-semibold">Refill this batch</legend>

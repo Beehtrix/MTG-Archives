@@ -8,11 +8,11 @@ import { scannerCapacityDestination } from "./scanner-capacity-display";
 import {settledScannerTransfer} from "./scanner-drain-policy";
 
 export function scannerReservedSpace(input: { reserved: number | null; candidateCount: number;
-  slotCount: number; committedCount: number; ignoredCount?: number }) {
+  slotCount: number; releasedSlots?: number; committedCount: number; ignoredCount?: number }) {
   // Ignored scans no longer reserve Inventory placement. Their physical slots
   // still consume the capture target; false-detection exclusion is unrelated.
   // The unconsumed part of an unfinished scanner target also stays allocated.
-  return Math.max(0, Math.max(input.reserved ?? 0, input.candidateCount, input.slotCount) - input.committedCount - (input.ignoredCount ?? 0));
+  return Math.max(0, Math.max(input.reserved ?? 0, input.candidateCount, input.slotCount - (input.releasedSlots ?? 0)) - input.committedCount - (input.ignoredCount ?? 0));
 }
 
 /** Advisory list snapshot only. Start and commit still lock and recheck capacity.
@@ -23,7 +23,7 @@ export async function scannerCapacityDestinations(db: Pick<PrismaClient, "acquis
   const sessions = await db.acquisitionSession.findMany({ where: {
     locationId: { in: destinations.map(location => location.id) },
     OR: [{trashedAt: null, deletedAt: null}, {run: {scannerRuns: {some: {NOT: settledScannerTransfer}}}}],
-  }, select: { locationId: true, section: true, scannerReserved: true, run: { select: { id: true,
+  }, select: { locationId: true, section: true, scannerReserved: true, scannerReleasedSlots: true, run: { select: { id: true,
     _count: { select: { candidates: true, slots: true } },
   } } } });
   const runIds = sessions.flatMap(session => session.run ? [session.run.id] : []);
@@ -35,7 +35,7 @@ export async function scannerCapacityDestinations(db: Pick<PrismaClient, "acquis
   for (const session of sessions) {
     if (!session.locationId) continue;
     const quantity = scannerReservedSpace({ reserved: session.scannerReserved,
-      candidateCount: session.run?._count.candidates ?? 0, slotCount: session.run?._count.slots ?? 0,
+      candidateCount: session.run?._count.candidates ?? 0, slotCount: session.run?._count.slots ?? 0, releasedSlots: session.scannerReleasedSlots,
       committedCount: session.run ? committed.get(session.run.id) ?? 0 : 0,
       ignoredCount: session.run ? ignored.get(session.run.id) ?? 0 : 0 });
     const sections = pending.get(session.locationId) ?? new Map<string | null, number>();
@@ -62,7 +62,7 @@ export async function readScannerCapacity(tx: Prisma.TransactionClient, input: {
   const sessions = await tx.acquisitionSession.findMany({ where: { locationId: input.locationId,
     OR: [{trashedAt: null, deletedAt: null}, {run: {scannerRuns: {some: {NOT: settledScannerTransfer}}}}],
     ...(input.excludeSessionId ? { id: { not: input.excludeSessionId } } : {}) }, select: {
-    section: true, scannerReserved: true, run: { select: { _count: { select: {
+    section: true, scannerReserved: true, scannerReleasedSlots: true, run: { select: { _count: { select: {
       candidates: true, slots: true,
     } }, candidates: { select: { ignored: true, receipt: { select: { candidateId: true } } } } } },
   } });
@@ -70,7 +70,7 @@ export async function readScannerCapacity(tx: Prisma.TransactionClient, input: {
   const pendingSections = new Map<string | null, number>();
   for (const session of sessions) {
     const pending = scannerReservedSpace({ reserved: session.scannerReserved,
-      candidateCount: session.run?._count.candidates ?? 0, slotCount: session.run?._count.slots ?? 0,
+      candidateCount: session.run?._count.candidates ?? 0, slotCount: session.run?._count.slots ?? 0, releasedSlots: session.scannerReleasedSlots,
       committedCount: session.run?.candidates.filter(c => c.receipt).length ?? 0,
       ignoredCount: session.run?.candidates.filter(c => c.ignored && !c.receipt).length ?? 0 });
     pendingTotal += pending;
