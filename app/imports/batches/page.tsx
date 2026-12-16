@@ -1,3 +1,4 @@
+import { ScannerRecoveryPanel } from "@/components/ScannerRecoveryPanel";
 import { ScannerNoFeedForm } from "@/components/ScannerNoFeedForm";
 import { ServerListPagination } from "@/components/ServerListPagination";
 import { listPageInfo, listPageSize } from "@/lib/list-browse";
@@ -53,6 +54,7 @@ export default async function BatchDashboardPage({searchParams}: {searchParams: 
         {!batch.cancelled && !batch.trashed && batch.pending && <p className="text-sm">{format(batch.captured - batch.ignored - batch.confirmed)} {batch.captured - batch.ignored - batch.confirmed === 1 ? "match needs" : "matches need"} confirmation · {format(batch.confirmed - batch.added)} confirmed {batch.confirmed - batch.added === 1 ? "card awaits" : "cards await"} Inventory addition{batch.failed ? ` · ${format(batch.failed)} ${batch.failed === 1 ? "card needs" : "cards need"} processing attention` : ""}</p>}
         {batch.trashExpiresAt && batch.trashed && <p className="text-sm">Restore before <ViewerTime value={batch.trashExpiresAt} />.</p>}
         <div className="flex flex-wrap items-start gap-3">{!batch.trashed && <a href={`/imports/scan?batch=${encodeURIComponent(batch.id)}`} className={button}>{batch.cancelled ? "View saved cards" : batch.pending ? "Resume review" : "View batch"}</a>}
+          {batch.credentialRecoveryRunId && <ScannerRecoveryPanel key={"recovery-"+batch.credentialRecoveryRunId} runId={batch.credentialRecoveryRunId} />}
           {batch.uncertainScannerRunId && <ScannerNoFeedForm key={batch.uncertainScannerRunId} runId={batch.uncertainScannerRunId} />}
           <AcquisitionBatchActions id={batch.id} batchNumber={batch.batchNumber} cancelled={batch.cancelled} trashed={batch.trashed} draining={batch.draining} /></div>
       </article>)}
