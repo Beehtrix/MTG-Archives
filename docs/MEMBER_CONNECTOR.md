@@ -46,6 +46,13 @@ The MCP client presents the summary and collects the chat reply. The server chec
 ## Administrator account directory
 
 An administrator can ask which accounts are active or disabled, which have the administrator role, or which player is linked to an account. ChatGPT requests `archive:read` and `admin:users:read` for `list_admin_accounts`. Enable Admin Mode in the archive and check the directory permission on the consent page. Settings ? Connections shows the grant and its revocation control. The directory returns usernames, display names, roles, active status and linked players. Separate permissions govern personal archive changes and all-user scan review.
+
+## Administrator notification delivery health
+
+An administrator can ask how many deliveries are pending, sending, sent or failed, filter by transport and status, and inspect a job's recorded attempts. Connect with Admin Mode enabled and check the notification delivery health permission. Settings > Connections shows the grant and lets you revoke it.
+
+The queue tools require `archive:read` and `admin:deliveries:read`. The counts cover the entire selected transport. Jobs are paged newest-created first, and attempts are paged newest attempt first. ChatGPT receives status, counts and timestamps. The administrator can open Notification delivery on the site for diagnostic details and retry controls. The standard application migration makes the new scope available for consent.
+
 ## Exporting a decklist
 
 Ask ChatGPT to export one of your decks or a published deck by name. The download uses the same text as the deck page and preserves sections, quantities, names and known printings. Ordinary lists also appear in chat. Large lists use the complete download link. Open a private download while signed in as its owner.

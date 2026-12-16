@@ -22,7 +22,7 @@ async function connect(
   userId: string,
   scope: string,
   write: boolean,
-  admin = { userDirectory: false, adminMode: false },
+  admin: { adminMode: boolean; userDirectory?: boolean; deliveryHealth?: boolean } = { adminMode: false },
 ) {
   const verifier = randomUUID() + randomUUID();
   const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -229,9 +229,53 @@ export async function verifyMemberConnector(db: PrismaClient) {
       assert.equal((await directory.call("list_admin_accounts", { search: tag, role: "ADMIN" })).rows[0].id, adminId);
       await assert.rejects(directory.call("list_all_open_batches"));
       await assert.rejects(directory.call("create_deck", { name: "Read-only account directory" }));
+      const healthScopes = "archive:read admin:deliveries:read";
+      const healthOptIn = { adminMode: true, deliveryHealth: true };
+      await assert.rejects(connect(db, ids[0], healthScopes, false, healthOptIn));
+      await assert.rejects(connect(db, adminId, healthScopes, false, { ...healthOptIn, adminMode: false }));
+      await assert.rejects(connect(db, adminId, directoryScopes, false, healthOptIn));
+      const noHealth = await connect(db, adminId, healthScopes, false);
+      connections.push(noHealth);
+      for (const denied of [reader, owner, directory, noHealth]) {
+        await assert.rejects(denied.call("get_admin_delivery_health"), /administrator/);
+        await assert.rejects(denied.call("list_admin_delivery_attempts", { jobId: "missing" }), /administrator/);
+      }
+      const health = await connect(db, adminId, healthScopes, false, healthOptIn);
+      connections.push(health);
+      assert.equal(health.scopes, healthScopes);
+      await assert.rejects(health.call("list_admin_accounts"), /administrator/);
+      const createdAt = new Date("2026-09-01T00:00:00.000Z");
+      const baseJob = { transport: tag, sourceId: tag, payloadJson: { internal: "private fixture" }, createdAt };
+      const sent = await db.notificationDeliveryJob.create({ data: { ...baseJob, id: tag + "-z", destinationKey: "first", status: "SENT" } });
+      const failed = await db.notificationDeliveryJob.create({ data: {
+        ...baseJob, id: tag + "-a", destinationKey: "second", status: "FAILED", attemptCount: 2, lastError: "private fixture",
+        attempts: { create: [1, 2].map(attemptNumber => ({ attemptNumber, status: "FAILED" as const, startedAt: createdAt, errorMessage: "private fixture" })) },
+      } });
+      const healthPage = await health.call("get_admin_delivery_health", { transport: tag, limit: 1 });
+      assert.deepEqual(healthPage.byStatus, { PENDING: 0, SENDING: 0, SENT: 1, FAILED: 1 });
+      assert.deepEqual(healthPage.rows.map((row: { id: string }) => row.id), [sent.id]);
+      const older = await health.call("get_admin_delivery_health", { transport: tag, before: healthPage.nextBefore });
+      assert.deepEqual(older.rows.map((row: { id: string }) => row.id), [failed.id]);
+      assert.equal(older.nextBefore, null);
+      const failedOnly = await health.call("get_admin_delivery_health", { transport: tag, status: "FAILED" });
+      assert.deepEqual(failedOnly.byStatus, healthPage.byStatus);
+      assert.deepEqual(failedOnly.rows, older.rows);
+      for (const field of ["payloadJson", "destinationKey", "lastError", "claimToken"]) assert.ok(!(field in older.rows[0]));
+      const attempts = await health.call("list_admin_delivery_attempts", { jobId: failed.id, limit: 1 });
+      assert.equal(attempts.rows[0].attemptNumber, 2);
+      assert.equal(attempts.rows[0].errorMessage, undefined);
+      const earlier = await health.call("list_admin_delivery_attempts", { jobId: failed.id, beforeAttempt: attempts.nextBeforeAttempt });
+      assert.deepEqual(earlier.rows.map((row: { attemptNumber: number }) => row.attemptNumber), [1]);
+      assert.equal(earlier.nextBeforeAttempt, null);
+      const revocable = await connect(db, adminId, healthScopes, false, healthOptIn);
+      connections.push(revocable);
+      await revokeConnectorToken(db, revocable.token);
+      await assert.rejects(revocable.call("get_admin_delivery_health"), /administrator/);
       await db.user.update({ where: { id: adminId }, data: { role: "PLAYER" } });
       await assert.rejects(directory.call("list_admin_accounts"), /administrator/);
+      await assert.rejects(health.call("get_admin_delivery_health"), /administrator/);
     } finally {
+      await db.notificationDeliveryJob.deleteMany({ where: { transport: tag, sourceId: tag } });
       await db.user.deleteMany({ where: { id: adminId } });
     }
     const alertDefaults = await reader.call("get_price_alert_settings");

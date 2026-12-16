@@ -1,3 +1,7 @@
+## Current - Administrator notification delivery health, December 16, 2026
+
+Branch `feature/admin-delivery-health` from `d91dd471` adds separately authorized queue and attempt reads under [#1312](https://github.com/sefaction/MTG-Archives/issues/1312). Admin Mode and explicit checkbox consent grant access. The site and connector share full status counts. The PR tracks exact-head migration, scoped PostgreSQL, revocation, paging, and desktop and phone checks. The isolated source worktree owns this batch. Hosted jobs provide runtime review while local Docker is offline. Next step after validation is review.
+
 ## Current - Historical member price digest reads, December 16, 2026
 
 Branch `feature/member-price-digests` from `d91dd471` gives [#1312](https://github.com/sefaction/MTG-Archives/issues/1312) recipient-scoped digest discovery and paged captured moves and corrections. The dated page and connector share the snapshot reader. The PR records hosted two-recipient database checks and desktop and phone parity, including truncated and catch-up digests. Source only on the laptop while Docker is offline. Next step after exact-head checks is review.
