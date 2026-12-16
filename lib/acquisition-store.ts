@@ -1091,6 +1091,26 @@ export type AcquisitionPhotoMetadata = z.infer<
   typeof acquisitionPhotoMetadataSchema
 >;
 
+/** Authorize the reserved slot before reading and decoding the HTTP image body. */
+export async function requirePhotoUploadSlot(
+  db: PrismaClient, actor: AcquisitionActor, sessionId: string, slotId: string,
+) {
+  return transaction(db, async (tx) => {
+    const session = await tx.acquisitionSession.findUnique({
+      where: { id: identity.parse(sessionId) },
+      select: { ownerPlayerId: true, trashedAt: true, deletedAt: true, run: { select: { id: true } } },
+    });
+    if (!session) throw new Error("Capture session unavailable");
+    await authorize(tx, actor, session.ownerPlayerId);
+    requireVisibleAcquisitionBatch(session);
+    const slot = session.run && await tx.acquisitionCaptureSlot.findUnique({
+      where: { id_runId: { id: slotId, runId: session.run.id } },
+      select: { id: true },
+    });
+    if (!slot) throw new Error("Capture slot unavailable");
+  });
+}
+
 export async function beginAcquisitionPhoto(
   db: PrismaClient,
   actor: AcquisitionActor,

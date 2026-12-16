@@ -5,7 +5,7 @@ import {acquisitionUploadFailureDiagnostic, type AcquisitionUploadPhase} from "@
 import {
   beginAcquisitionPhoto,
   finalizeAcquisitionPhoto,
-  getAcquisitionProgress,
+  requirePhotoUploadSlot,
 } from "@/lib/acquisition-store";
 import {
   inspectAcquisitionPhoto,
@@ -24,9 +24,7 @@ export async function POST(
     const query = new URL(request.url).searchParams,
       slotId = query.get("slot") ?? "";
     phase="CHECK_SLOT";
-    const state = await getAcquisitionProgress(prisma, actor, sessionId);
-    if (!state.slots.some((s) => s.id === slotId))
-      throw new Error("Capture slot unavailable");
+    await requirePhotoUploadSlot(prisma, actor, sessionId, slotId);
     phase="READ_BODY";
     const bytes = await readBoundedPhotoBody(request);
     const inputKind = acquisitionImageInputKindSchema.parse(query.get("inputKind") ?? "PHOTO");

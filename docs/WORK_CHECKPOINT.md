@@ -1,3 +1,7 @@
+## Current - Photo uploads beyond the first review page, December 16, 2026
+
+Branch `fix/photo-upload-slot-1146` from `d91dd471` addresses [#1146](https://github.com/sefaction/MTG-Archives/issues/1146). The HTTP handler checks the exact reserved slot before reading bytes. The capture fixture exercises uploads and retakes for slots 101 through 150 and rejects a slot belonging to another batch. The PR records qualification and review status.
+
 ## Current - Paired scan review parity, December 16, 2026
 
 Branch `feature/paired-scan-parity` from `d91dd471` covers [#1299](https://github.com/sefaction/MTG-Archives/issues/1299). Paired batches share the progress strip and inventory requirements and retain their own Pairing controls. The PR tracks desktop and phone verification. The dedicated browser fixture uses synthetic scan data.
