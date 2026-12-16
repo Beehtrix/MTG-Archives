@@ -44,6 +44,7 @@ import { parseDeckBracket } from "@/lib/deck-brackets";
 import {
   auditDeckMoveSnapshot,
   ensureDeckLocation,
+  syncExistingDeckLocation,
   matchesDeckCardPrinting,
 } from "@/lib/deck-commitments";
 import {
@@ -311,17 +312,7 @@ export async function updateDeckFromIndex(fd: FormData) {
       ownerUserId: deck.ownerUserId,
       tags,
     });
-    const existingDeckLocation = await tx.inventoryLocation.findUnique({
-      where: { deckId },
-    });
-    if (existingDeckLocation) {
-      await ensureDeckLocation(tx, {
-        id: deckId,
-        name,
-        visibility,
-        ownerUser: { playerId: deck.ownerUser.playerId },
-      });
-    }
+    await syncExistingDeckLocation(tx, { id: deckId, name, visibility, ownerUser: deck.ownerUser });
   });
   revalidatePath("/decks");
   revalidatePath(`/decks/${deckId}`);
@@ -410,17 +401,7 @@ export async function updateDeck(fd: FormData) {
       ownerUserId: deck.ownerUserId,
       tags,
     });
-      const existingDeckLocation = await tx.inventoryLocation.findUnique({
-      where: { deckId },
-    });
-    if (existingDeckLocation) {
-      await ensureDeckLocation(tx, {
-        id: deckId,
-        name,
-        visibility,
-        ownerUser: { playerId: deck.ownerUser.playerId },
-      });
-    }
+    await syncExistingDeckLocation(tx, { id: deckId, name, visibility, ownerUser: deck.ownerUser });
   });
   revalidatePath("/decks");
   revalidatePath(`/decks/${deckId}`);
