@@ -1,5 +1,12 @@
 import { AdminAccountForm } from "@/components/AdminAccountForm";
-import { ensureOwnerForUser, updateAdminAccount } from "@/lib/admin-account-update";
+import { ensureOwnerForUser, isUniqueConstraintError, updateAdminAccount } from "@/lib/admin-account-update";
+import {
+  AccountValidationError,
+  normalizeDisplayName,
+  normalizeEmail,
+  normalizeUsername,
+  validateAccountNames,
+} from "@/lib/account-names";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { AcquisitionRerunControl } from "@/components/AcquisitionRerunControl";
 export const dynamic = "force-dynamic";
@@ -217,51 +224,66 @@ export default async function Page({
                   const confirm = String(fd.get("confirmPassword") || "");
                   if (password !== confirm)
                     throw new Error("Temporary passwords must match.");
-                  const username = String(fd.get("username")).trim();
-                  if (!username) throw new Error("Username is required.");
-                  const email =
-                    String(fd.get("email") || "")
-                      .trim()
-                      .toLowerCase() || null;
-                  const duplicateFilters: Prisma.UserWhereInput[] = [
-                    { username: { equals: username, mode: "insensitive" } },
-                  ];
-                  if (email) {
-                    duplicateFilters.push({
-                      email: { equals: email, mode: "insensitive" },
-                    });
-                  }
-                  const duplicateUser = await prisma.user.findFirst({
-                    where: {
-                      OR: duplicateFilters,
-                    },
+                  const username = normalizeUsername(fd.get("username"));
+                  const email = normalizeEmail(fd.get("email"));
+                  const displayName = normalizeDisplayName(
+                    fd.get("displayName"),
+                    username,
+                  );
+                  const nameError = validateAccountNames({
+                    username,
+                    displayName,
                   });
-                  if (duplicateUser) {
-                    throw new Error(
-                      "A user with that username or email already exists.",
-                    );
-                  }
-                  const displayName = String(
-                    fd.get("displayName") || username,
-                  ).trim();
+                  if (nameError) throw new Error(nameError);
                   const passwordHash = await hashPassword(password);
-                  const playerId = await ensureOwnerForUser(prisma, displayName);
-                  await prisma.user.create({
-                    data: {
-                      username,
-                      email,
-                      displayName,
-                      passwordHash,
-                      role:
-                        String(fd.get("role")) === "ADMIN"
-                          ? UserRole.ADMIN
-                          : UserRole.PLAYER,
-                      playerId,
-                      forcePasswordChange:
-                        fd.get("forcePasswordChange") === "on",
-                      isActive: fd.get("isActive") === "on",
-                    },
-                  });
+                  try {
+                    await prisma.$transaction(async (tx) => {
+                      await tx.$queryRaw`SELECT pg_advisory_xact_lock(734021, 1)::text`;
+                      const duplicateFilters: Prisma.UserWhereInput[] = [
+                        { username: { equals: username, mode: "insensitive" } },
+                        { email: { equals: username, mode: "insensitive" } },
+                      ];
+                      if (email) {
+                        duplicateFilters.push(
+                          { username: { equals: email, mode: "insensitive" } },
+                          { email: { equals: email, mode: "insensitive" } },
+                        );
+                      }
+                      const duplicateUser = await tx.user.findFirst({
+                        where: { OR: duplicateFilters },
+                      });
+                      if (duplicateUser) {
+                        throw new Error(
+                          "A user with that username or email already exists.",
+                        );
+                      }
+                      const playerId = await ensureOwnerForUser(tx, displayName);
+                      await tx.user.create({
+                        data: {
+                          username,
+                          email,
+                          displayName,
+                          passwordHash,
+                          role:
+                            String(fd.get("role")) === "ADMIN"
+                              ? UserRole.ADMIN
+                              : UserRole.PLAYER,
+                          playerId,
+                          forcePasswordChange:
+                            fd.get("forcePasswordChange") === "on",
+                          isActive: fd.get("isActive") === "on",
+                        },
+                      });
+                    });
+                  } catch (error) {
+                    if (error instanceof AccountValidationError)
+                      throw new Error(error.message);
+                    if (isUniqueConstraintError(error))
+                      throw new Error(
+                        "A user with that username, email or display name already exists.",
+                      );
+                    throw error;
+                  }
                   await refresh();
                 }}
                 className="grid gap-3 p-4 md:grid-cols-4"
@@ -419,9 +441,12 @@ export default async function Page({
                           "use server";
                           const actor = await requireAdminMode();
                           const result = await updateAdminAccount(prisma, actor.id, u.id, {
-                            username: String(fd.get("username") ?? "").trim(),
-                            displayName: String(fd.get("displayName") || fd.get("username") || "").trim(),
-                            email: String(fd.get("email") || "").trim().toLowerCase() || null,
+                            username: normalizeUsername(fd.get("username")),
+                            displayName: normalizeDisplayName(
+                              fd.get("displayName"),
+                              fd.get("username"),
+                            ),
+                            email: normalizeEmail(fd.get("email")),
                             role: fd.get("role") === "ADMIN" ? UserRole.ADMIN : UserRole.PLAYER,
                             isActive: fd.get("isActive") === "on",
                             forcePasswordChange: fd.get("forcePasswordChange") === "on",

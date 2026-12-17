@@ -22,6 +22,7 @@ import {
 } from "@/components/filterStyles";
 import { getAccessScope, getCurrentUser, requireLogin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { ACCOUNT_NAME_MAX_LENGTH, AccountValidationError, normalizePublicDisplayName } from "@/lib/account-names";
 import {
   normalizePlayerColor,
 } from "@/lib/player-colors";
@@ -168,7 +169,7 @@ export default async function SettingsPage({
         }
         case "collection": {
           const data = {
-            publicDisplayName: String(fd.get("publicDisplayName") ?? "").trim() || null,
+            publicDisplayName: normalizePublicDisplayName(fd.get("publicDisplayName")),
             inventoryDefaultVisibility: parseDefaultVisibility(fd.get("inventoryDefaultVisibility")),
             deckDefaultVisibility: parseDefaultVisibility(fd.get("deckDefaultVisibility")),
           };
@@ -186,7 +187,7 @@ export default async function SettingsPage({
         beforeJson: before, afterJson: after,
       } });
     }).catch(error => {
-      if (error instanceof DeckTradeWriteError) redirect(`/settings?error=${encodeURIComponent(error.message)}#collection`);
+      if (error instanceof DeckTradeWriteError || error instanceof AccountValidationError) redirect(`/settings?error=${encodeURIComponent(error.message)}#collection`);
       throw error;
     });
     revalidatePath("/", "layout");
@@ -487,11 +488,14 @@ export default async function SettingsPage({
               Public display name
               <input
                 name="publicDisplayName"
-                defaultValue={user.publicDisplayName ?? user.displayName}
+                defaultValue={user.publicDisplayName ?? ""}
+                placeholder={user.displayName}
+                maxLength={ACCOUNT_NAME_MAX_LENGTH}
                 className={cn(filterInputClass, "mt-1 w-full")}
               />
               <span className="app-muted mt-1 block text-xs">
-                Shown beside your cards and decks in public browsing.
+                Shown beside your cards and decks in public browsing. Leave blank
+                to use your display name.
               </span>
             </label>
 

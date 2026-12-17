@@ -107,14 +107,17 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
 export async function login(identifier: string, password: string) {
   const cleanIdentifier = identifier.trim();
-  const user = await prisma.user.findFirst({
-    where: {
-      OR: [
-        { username: { equals: cleanIdentifier, mode: "insensitive" } },
-        { email: { equals: cleanIdentifier, mode: "insensitive" } },
-      ],
-    },
-  });
+  const user =
+    (await prisma.user.findFirst({
+      where: {
+        username: { equals: cleanIdentifier, mode: "insensitive" },
+      },
+    })) ??
+    (await prisma.user.findFirst({
+      where: {
+        email: { equals: cleanIdentifier, mode: "insensitive" },
+      },
+    }));
   const hash = user?.isActive ? user.passwordHash : DUMMY_PASSWORD_HASH;
   const ok = await bcrypt.compare(password, hash);
   if (!user?.isActive || !ok)
