@@ -10,6 +10,6 @@ export function AdminAccountForm({ action, children, className }: {
   const [message, submit, pending] = useActionState(action, "");
   return <form action={submit} className={className} aria-busy={pending}>
     {children}
-    {message && <p role="alert" className="text-sm text-amber-200 md:col-span-6">{message}</p>}
+    {message && <p role="alert" className="text-sm text-amber-200 md:col-span-full">{message}</p>}
   </form>;
 }

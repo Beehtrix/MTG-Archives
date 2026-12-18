@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ensureOwnerForUser, updateAdminAccount } from "../lib/admin-account-update";
+import { createAdminAccount } from "../lib/admin-account-create";
 import { normalizePublicDisplayName } from "../lib/account-names";
 import { loadServerActions } from "./helpers/server-actions";
 
@@ -377,4 +378,168 @@ test("admin user edits and creates normalize names and check cross-field collisi
   assert.match(adminPage, /normalizeDisplayName/);
   assert.match(updateLib, /email: \{ equals: username, mode: "insensitive" \}/);
   assert.match(updateLib, /username: \{ equals: email, mode: "insensitive" \}/);
+});
+
+
+function createFixture(users: FakeUser[] = [], options: { failCreateCode?: string } = {}) {
+  const writes: Array<{ table: string; data: any }> = [];
+  const players: FakePlayer[] = [];
+  const tx = {
+    $queryRaw: async () => [{ pg_advisory_xact_lock: "" }],
+    user: {
+      findFirst: async ({ where }: any) =>
+        users.find((user) => matchesUser(user, where)) ?? null,
+      create: async ({ data }: any) => {
+        if (options.failCreateCode)
+          throw Object.assign(
+            new Error("Unique constraint failed on the fields: (`username`)"),
+            { code: options.failCreateCode },
+          );
+        writes.push({ table: "user-create", data });
+        return data;
+      },
+    },
+    player: {
+      findUnique: async ({ where }: any) => {
+        if (where.name !== undefined)
+          return players.find((player) => player.name === where.name) ?? null;
+        if (where.displayName !== undefined)
+          return (
+            players.find((player) => player.displayName === where.displayName) ??
+            null
+          );
+        return null;
+      },
+      create: async ({ data }: any) => {
+        const player = { id: "p-created", ...data };
+        players.push(player);
+        writes.push({ table: "player-create", data });
+        return player;
+      },
+    },
+  };
+  const db: any = {
+    $transaction: async (run: (client: any) => Promise<unknown>) => run(tx),
+  };
+  return { db, writes, players };
+}
+
+const baseCreate = {
+  username: "alice",
+  email: " Alice@Example.com ",
+  displayName: " Alice ",
+  password: "secret123",
+  confirmPassword: "secret123",
+  role: "PLAYER",
+  forcePasswordChange: true,
+  isActive: true,
+};
+
+async function createResult(
+  db: any,
+  input: typeof baseCreate,
+  hashes: string[] = [],
+): Promise<{ result: string; threw: unknown }> {
+  try {
+    return {
+      result: await createAdminAccount(db, input, async (password) => {
+        hashes.push(password);
+        return "hash-value";
+      }),
+      threw: null,
+    };
+  } catch (error) {
+    return { result: `THREW: ${(error as Error).message}`, threw: error };
+  }
+}
+
+test("creating a user returns validation failures for long names instead of throwing", async () => {
+  for (const [field, message] of [
+    ["username", "Usernames must be 80 characters or fewer."],
+    ["displayName", "Display names must be 80 characters or fewer."],
+  ] as const) {
+    const { db, writes } = createFixture();
+    const hashes: string[] = [];
+    const { result, threw } = await createResult(
+      db,
+      { ...baseCreate, [field]: "x".repeat(81) },
+      hashes,
+    );
+    assert.equal(threw, null);
+    assert.equal(result, message);
+    assert.equal(hashes.length, 0);
+    assert.equal(writes.length, 0);
+  }
+});
+
+test("creating a user returns password mismatch and duplicate errors through form state", async () => {
+  const first = createFixture();
+  const mismatch = await createResult(first.db, {
+    ...baseCreate,
+    confirmPassword: "different123",
+  });
+  assert.equal(mismatch.threw, null);
+  assert.equal(mismatch.result, "Temporary passwords must match.");
+  assert.equal(first.writes.length, 0);
+
+  const existing: FakeUser = {
+    id: "u-existing",
+    username: "alice",
+    email: null,
+    role: "PLAYER",
+    isActive: true,
+    forcePasswordChange: false,
+    playerId: null,
+  };
+  const second = createFixture([existing]);
+  const duplicate = await createResult(second.db, baseCreate);
+  assert.equal(duplicate.threw, null);
+  assert.equal(
+    duplicate.result,
+    "A user with that username or email already exists.",
+  );
+  assert.equal(second.writes.length, 0);
+});
+
+test("creating a user normalizes names and converts P2002 into a friendly form error", async () => {
+  const first = createFixture();
+  const created = await createResult(first.db, baseCreate);
+  assert.equal(created.threw, null);
+  assert.equal(created.result, "");
+  const userWrite = first.writes.find((write) => write.table === "user-create");
+  assert.equal(userWrite?.data?.username, "alice");
+  assert.equal(userWrite?.data?.email, "alice@example.com");
+  assert.equal(userWrite?.data?.displayName, "Alice");
+  assert.equal(userWrite?.data?.passwordHash, "hash-value");
+  assert.equal(userWrite?.data?.forcePasswordChange, true);
+  assert.equal(userWrite?.data?.isActive, true);
+  assert.equal(
+    first.writes.find((write) => write.table === "player-create")?.data?.displayName,
+    "Alice",
+  );
+
+  const second = createFixture([], { failCreateCode: "P2002" });
+  const conflict = await createResult(second.db, baseCreate);
+  assert.equal(conflict.threw, null);
+  assert.equal(
+    conflict.result,
+    "A user with that username, email or display name already exists.",
+  );
+
+  const third = createFixture();
+  third.players.push({ id: "p-taken", name: "taken", displayName: "Taken" });
+  const ownerTaken = await createResult(third.db, {
+    ...baseCreate,
+    username: "carol",
+    displayName: "Taken",
+  });
+  assert.equal(ownerTaken.threw, null);
+  assert.equal(
+    ownerTaken.result,
+    "An owner with that display name already exists. Choose a different display name.",
+  );
+  assert.equal(
+    third.writes.some((write) => write.table === "user-create"),
+    false,
+  );
 });

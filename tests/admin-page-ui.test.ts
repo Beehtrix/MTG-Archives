@@ -21,3 +21,16 @@ test("admin page uses shared compact dark controls instead of raw chunky fields"
   assert.doesNotMatch(adminPage, /className="border p-2 bg-zinc-900"/);
   assert.doesNotMatch(adminPage, /className="border px-3 py-2"/);
 });
+
+
+test("admin create form returns expected failures through inline form state", () => {
+  const createSection = adminPage.slice(
+    adminPage.indexOf("Create user"),
+    adminPage.indexOf("Review account status"),
+  );
+  assert.match(createSection, /<AdminAccountForm[\s\S]*action=\{async \(_previous, fd\) => \{/);
+  assert.match(createSection, /createAdminAccount\(/);
+  assert.match(createSection, /if \(result\) return result;/);
+  assert.match(createSection, /<SubmitButton[\s\S]*Create User[\s\S]*<\/AdminAccountForm>/);
+  assert.doesNotMatch(createSection, /throw new Error\(/);
+});

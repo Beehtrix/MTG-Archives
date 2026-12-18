@@ -1,11 +1,10 @@
 import { AdminAccountForm } from "@/components/AdminAccountForm";
-import { ensureOwnerForUser, isUniqueConstraintError, updateAdminAccount } from "@/lib/admin-account-update";
+import { updateAdminAccount } from "@/lib/admin-account-update";
+import { createAdminAccount } from "@/lib/admin-account-create";
 import {
-  AccountValidationError,
   normalizeDisplayName,
   normalizeEmail,
   normalizeUsername,
-  validateAccountNames,
 } from "@/lib/account-names";
 import { AdminNav } from "@/components/admin/AdminNav";
 import { AcquisitionRerunControl } from "@/components/AcquisitionRerunControl";
@@ -14,7 +13,7 @@ import { hashPassword, requireAdminMode } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { Nav } from "@/components/Nav";
-import { Prisma, UserRole } from "@prisma/client";
+import { UserRole } from "@prisma/client";
 import { SubmitButton } from "@/components/feedback/SubmitButton";
 import {
   getScryfallRuntimeStatus,
@@ -216,75 +215,28 @@ export default async function Page({
                   <span className={buttonClass}>New User</span>
                 </span>
               </summary>
-              <form
-                action={async (fd) => {
+              <AdminAccountForm
+                action={async (_previous, fd) => {
                   "use server";
                   await requireAdminMode();
-                  const password = String(fd.get("password") || "");
-                  const confirm = String(fd.get("confirmPassword") || "");
-                  if (password !== confirm)
-                    throw new Error("Temporary passwords must match.");
-                  const username = normalizeUsername(fd.get("username"));
-                  const email = normalizeEmail(fd.get("email"));
-                  const displayName = normalizeDisplayName(
-                    fd.get("displayName"),
-                    username,
+                  const result = await createAdminAccount(
+                    prisma,
+                    {
+                      username: fd.get("username"),
+                      email: fd.get("email"),
+                      displayName: fd.get("displayName"),
+                      password: fd.get("password"),
+                      confirmPassword: fd.get("confirmPassword"),
+                      role: fd.get("role"),
+                      forcePasswordChange:
+                        fd.get("forcePasswordChange") === "on",
+                      isActive: fd.get("isActive") === "on",
+                    },
+                    hashPassword,
                   );
-                  const nameError = validateAccountNames({
-                    username,
-                    displayName,
-                  });
-                  if (nameError) throw new Error(nameError);
-                  const passwordHash = await hashPassword(password);
-                  try {
-                    await prisma.$transaction(async (tx) => {
-                      await tx.$queryRaw`SELECT pg_advisory_xact_lock(734021, 1)::text`;
-                      const duplicateFilters: Prisma.UserWhereInput[] = [
-                        { username: { equals: username, mode: "insensitive" } },
-                        { email: { equals: username, mode: "insensitive" } },
-                      ];
-                      if (email) {
-                        duplicateFilters.push(
-                          { username: { equals: email, mode: "insensitive" } },
-                          { email: { equals: email, mode: "insensitive" } },
-                        );
-                      }
-                      const duplicateUser = await tx.user.findFirst({
-                        where: { OR: duplicateFilters },
-                      });
-                      if (duplicateUser) {
-                        throw new Error(
-                          "A user with that username or email already exists.",
-                        );
-                      }
-                      const playerId = await ensureOwnerForUser(tx, displayName);
-                      await tx.user.create({
-                        data: {
-                          username,
-                          email,
-                          displayName,
-                          passwordHash,
-                          role:
-                            String(fd.get("role")) === "ADMIN"
-                              ? UserRole.ADMIN
-                              : UserRole.PLAYER,
-                          playerId,
-                          forcePasswordChange:
-                            fd.get("forcePasswordChange") === "on",
-                          isActive: fd.get("isActive") === "on",
-                        },
-                      });
-                    });
-                  } catch (error) {
-                    if (error instanceof AccountValidationError)
-                      throw new Error(error.message);
-                    if (isUniqueConstraintError(error))
-                      throw new Error(
-                        "A user with that username, email or display name already exists.",
-                      );
-                    throw error;
-                  }
+                  if (result) return result;
                   await refresh();
+                  return "";
                 }}
                 className="grid gap-3 p-4 md:grid-cols-4"
               >
@@ -352,7 +304,7 @@ export default async function Page({
                 >
                   Create User
                 </SubmitButton>
-              </form>
+              </AdminAccountForm>
             </details>
           </section>
 
