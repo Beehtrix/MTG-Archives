@@ -33,7 +33,7 @@ test("login checks one password for unknown, disabled and active accounts", asyn
 });
 
 const authSource = readFileSync("lib/auth.ts", "utf8");
-const adminPageSource = readFileSync("app/admin/page.tsx", "utf8");
+const adminCreateSource = readFileSync("lib/admin-account-create.ts", "utf8");
 
 test("login treats username and email identifiers case-insensitively", () => {
   assert.match(
@@ -55,13 +55,13 @@ test("only the stored role grants administrator access", () => {
 
 test("admin user management prevents case-only username duplicates", () => {
   assert.match(
-    adminPageSource,
+    adminCreateSource,
     /username:\s*\{\s*equals:\s*username,\s*mode:\s*"insensitive"/,
   );
   const update = readFileSync("lib/admin-account-update.ts", "utf8");
   assert.match(update, /id:\s*\{\s*not:\s*targetId\s*\}/);
   assert.match(
-    adminPageSource,
+    adminCreateSource,
     /A user with that username or email already exists\./,
   );
 });
